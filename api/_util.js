@@ -1,0 +1,88 @@
+// Ajudantes das funções do servidor (Vercel). Sem dependências: só fetch.
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+export function precisa(...nomes) {
+  const faltando = nomes.filter((n) => !process.env[n]);
+  if (faltando.length) throw new Error('Configuração faltando na Vercel: ' + faltando.join(', '));
+}
+
+// Chamada à API REST do Supabase com a chave de serviço (ignora RLS; só no servidor)
+export async function db(caminho, {method = 'GET', body, headers = {}} = {}) {
+  precisa('SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY');
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${caminho}`, {
+    method, body: body == null ? undefined : JSON.stringify(body),
+    headers: {apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json', ...headers}
+  });
+  if (!r.ok) throw new Error(`Supabase ${method} ${caminho.split('?')[0]}: ${r.status} ${await r.text()}`);
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+
+export async function upsert(tabela, linhas, chave = 'id') {
+  for (let i = 0; i < linhas.length; i += 500) {
+    await db(`${tabela}?on_conflict=${chave}`, {method: 'POST', body: linhas.slice(i, i + 500),
+      headers: {Prefer: 'resolution=merge-duplicates,return=minimal'}});
+  }
+}
+
+// Confere se quem chamou está logado e faz parte da equipe
+export async function usuarioDaEquipe(req) {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) return null;
+  const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, {headers: {apikey: SERVICE_KEY, Authorization: `Bearer ${token}`}});
+  if (!r.ok) return null;
+  const u = await r.json();
+  const eq = await db(`equipe?email=ilike.${encodeURIComponent(u.email)}&select=email,nome`);
+  return eq && eq[0] ? eq[0] : null;
+}
+
+// E-mail transacional pelo Brevo
+export async function enviarEmail({para, assunto, html, responderPara}) {
+  precisa('BREVO_API_KEY', 'EMAIL_REMETENTE');
+  const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json'},
+    body: JSON.stringify({sender: {email: process.env.EMAIL_REMETENTE, name: process.env.EMAIL_NOME || 'Mzen Marketing'},
+      to: [].concat(para).map((email) => ({email})), subject: assunto, htmlContent: html,
+      ...(responderPara ? {replyTo: {email: responderPara}} : {})})
+  });
+  if (!r.ok) throw new Error(`Brevo: ${r.status} ${await r.text()}`);
+  return r.json();
+}
+
+export const hojeSP = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+export function json(res, status, obj) { res.statusCode = status; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.end(JSON.stringify(obj)); }
+export async function corpo(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  let s = ''; for await (const ch of req) s += ch; return s ? JSON.parse(s) : {};
+}
+
+// WhatsApp Business (API oficial da Meta). Mensagens que a empresa inicia precisam de modelo aprovado.
+export async function enviarWhatsapp({para, modelo, parametros = [], idioma = 'pt_BR'}) {
+  precisa('WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID');
+  const numero = String(para || '').replace(/\D/g, '');
+  if (numero.length < 12) throw new Error('Número de WhatsApp inválido: use DDI + DDD + número (ex.: 5511999998888)');
+  const r = await fetch(`https://graph.facebook.com/v21.0/${process.env.WHATSAPP_PHONE_ID}/messages`, {
+    method: 'POST', headers: {Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, 'Content-Type': 'application/json'},
+    body: JSON.stringify({messaging_product: 'whatsapp', to: numero, type: 'template',
+      template: {name: modelo, language: {code: idioma}, components: [{type: 'body', parameters: parametros.map((t) => ({type: 'text', text: String(t).slice(0, 900)}))}]}})
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('WhatsApp: ' + (j.error?.message || r.status));
+  return j;
+}
+
+// Link público do cliente (o mesmo token serve para aprovar o calendário e ver o relatório)
+export async function tokenDoCliente(cliente, criadoPor = 'sistema') {
+  const c = encodeURIComponent(cliente);
+  let [link] = await db(`links_aprovacao?cliente=eq.${c}&ativo=eq.true&select=token&order=criado_em.desc&limit=1`);
+  if (!link) {
+    const {randomBytes} = await import('node:crypto');
+    link = {token: randomBytes(24).toString('base64url')};
+    await db('links_aprovacao', {method: 'POST', body: {token: link.token, cliente, criado_por: criadoPor}, headers: {Prefer: 'return=minimal'}});
+  }
+  return link.token;
+}
+export const baseUrl = (req) => (process.env.APP_URL || `https://${req.headers.host}`).replace(/\/$/, '');

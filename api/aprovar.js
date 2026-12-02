@@ -1,0 +1,53 @@
+// Página pública de aprovação: o cliente abre /aprovar.html?t=TOKEN, sem login.
+// GET  ?t=TOKEN            → peças do calendário enviadas para aprovação
+// POST {t, decisoes:[{id, decisao:'aprovado'|'ajuste', comentario}], nome}
+import {db, enviarEmail, esc, json, corpo} from './_util.js';
+
+async function linkValido(token) {
+  if (!token || !/^[A-Za-z0-9_-]{20,80}$/.test(token)) return null;
+  const r = await db(`links_aprovacao?token=eq.${token}&ativo=eq.true&select=cliente,periodo`);
+  return r && r[0] ? r[0] : null;
+}
+
+export default async function handler(req, res) {
+  try {
+    if (req.method === 'GET') {
+      const t = new URL(req.url, 'http://x').searchParams.get('t');
+      const link = await linkValido(t);
+      if (!link) return json(res, 404, {erro: 'Link inválido ou desativado.'});
+      const [cli] = await db(`clientes?nome=eq.${encodeURIComponent(link.cliente)}&select=nome,nome_exibicao`);
+      const posts = await db(`calendario?cliente=eq.${encodeURIComponent(link.cliente)}&status=in.(enviado,aprovado,ajuste)` +
+        `&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,status,comentario_cliente&order=data.asc`);
+      return json(res, 200, {cliente: cli?.nome_exibicao || link.cliente, periodo: link.periodo, posts});
+    }
+    if (req.method === 'POST') {
+      const b = await corpo(req);
+      const link = await linkValido(b.t);
+      if (!link) return json(res, 404, {erro: 'Link inválido ou desativado.'});
+      const nome = String(b.nome || 'Cliente').slice(0, 80);
+      const feitas = [];
+      for (const d of (b.decisoes || []).slice(0, 200)) {
+        if (!['aprovado', 'ajuste'].includes(d.decisao) || !/^[\w-]{1,80}$/.test(d.id)) continue;
+        await db(`calendario?id=eq.${d.id}&cliente=eq.${encodeURIComponent(link.cliente)}&status=in.(enviado,aprovado,ajuste)`, {method: 'PATCH',
+          body: {status: d.decisao, comentario_cliente: d.decisao === 'ajuste' ? String(d.comentario || '').slice(0, 2000) : null,
+            decidido_em: new Date().toISOString(), decidido_por: nome}, headers: {Prefer: 'return=minimal'}});
+        feitas.push(d);
+      }
+      if (feitas.length && process.env.EMAIL_AVISOS) {
+        const ajustes = feitas.filter((d) => d.decisao === 'ajuste');
+        const posts = await db(`calendario?id=in.(${feitas.map((d) => d.id).join(',')})&select=id,data,tema,formato`);
+        const tema = Object.fromEntries(posts.map((p) => [p.id, p]));
+        const html = `<div style="font-family:Arial,sans-serif;max-width:600px">
+          <div style="height:5px;background:linear-gradient(90deg,#7B2BE9,#4A78E2,#2DB7E0)"></div>
+          <h2>${esc(link.cliente)} respondeu o calendário</h2>
+          <p>${esc(nome)} aprovou ${feitas.length - ajustes.length} e pediu ajuste em ${ajustes.length} ${ajustes.length === 1 ? 'peça' : 'peças'}.</p>
+          ${ajustes.map((d) => `<p style="border-left:3px solid #F5A524;padding-left:10px"><b>${esc(tema[d.id]?.data?.slice(8, 10) + '/' + tema[d.id]?.data?.slice(5, 7))} · ${esc(tema[d.id]?.tema)}</b><br>${esc(d.comentario)}</p>`).join('')}
+          ${process.env.APP_URL ? `<p><a href="${process.env.APP_URL}#/calendario/${encodeURIComponent(link.cliente)}">Ver no app</a></p>` : ''}</div>`;
+        await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
+          assunto: `${ajustes.length ? '✏️' : '✅'} ${link.cliente} · ${feitas.length - ajustes.length} aprovadas, ${ajustes.length} com ajuste`, html}).catch(() => {});
+      }
+      return json(res, 200, {ok: true, salvas: feitas.length});
+    }
+    json(res, 405, {erro: 'Método não permitido'});
+  } catch (e) { json(res, 500, {erro: e.message}); }
+}

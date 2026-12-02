@@ -1,0 +1,464 @@
+// Mzen · app da equipe (gestão, relatórios de clientes e calendários)
+import * as L from './logic.js';
+import {htmlRelatorio} from './relatorio-email.js';
+import {SUPABASE_URL, SUPABASE_ANON_KEY} from './config.js';
+
+const DEMO = new URLSearchParams(location.search).has('demo');
+const $ = (s, el = document) => el.querySelector(s);
+const h = (tag, attrs = {}, ...filhos) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'style' && typeof v === 'object') for (const [p, x] of Object.entries(v)) { if (p.startsWith('--')) el.style.setProperty(p, x); else el.style[p] = x; }
+    else if (k === 'html') el.innerHTML = v; // só usado com HTML gerado por nós (SVG e e-mail)
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const f of filhos.flat(Infinity)) if (f != null && f !== false) el.append(f.nodeType ? f : document.createTextNode(String(f)));
+  return el;
+};
+const cores = {roxo: '#7B2BE9', azul: '#4A78E2', ciano: '#2DB7E0'};
+const corPessoa = (p) => cores[p.cor] || cores.azul;
+const corStatus = {'Crítico': 'var(--bad)', 'Atenção': 'var(--warn)', 'Em dia': 'var(--ok)'};
+const corNivel = {alta: 'var(--bad)', media: 'var(--warn)', baixa: '#B4B1C3'};
+const pct = (v) => (v == null ? '—' : v + '%');
+function toast(msg) { const t = h('div', {class: 'toast'}, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); }
+
+// ---------------- dados ----------------
+let sb = null, sessao = null;
+const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], sinc: null, hoje: null};
+
+async function carregarSupabase() {
+  const {createClient} = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+}
+async function tudo(tabela, consulta = (q) => q) {
+  const out = [];
+  for (let de = 0; ; de += 1000) {
+    const {data, error} = await consulta(sb.from(tabela).select('*')).range(de, de + 999);
+    if (error) throw error;
+    out.push(...data); if (data.length < 1000) break;
+  }
+  return out;
+}
+async function carregarDados() {
+  if (DEMO) {
+    const j = (n) => fetch(`demo/${n}.json`).then((r) => (r.ok ? r.json() : []));
+    const [cards, acoes, itens, clientes, calendario] = await Promise.all(['cards', 'acoes', 'checklist_itens', 'clientes', 'calendario'].map(j));
+    Object.assign(estado, {cards, acoes, itens, clientes, calendario, redes: [], notas: [], hoje: '2026-12-02',
+      sinc: {em: '2026-12-02T20:50:00Z', ok: true, detalhe: 'dados de demonstração'}});
+  } else {
+    const desde = new Date(Date.now() - 40 * 864e5).toISOString();
+    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc] = await Promise.all([
+      tudo('cards'), tudo('acoes', (q) => q.gte('data', desde)), tudo('checklist_itens'), tudo('clientes'), tudo('social_metricas'),
+      tudo('relatorio_notas'), tudo('calendario'), sb.from('sincronizacoes').select('*').order('em', {ascending: false}).limit(1).then((r) => r.data?.[0])]);
+    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
+  }
+  estado.cp = L.comPrazo(estado.cards);
+}
+async function chamarApi(caminho, corpo) {
+  if (DEMO) throw new Error('No modo demonstração isso fica desligado.');
+  const r = await fetch(caminho, {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${sessao.access_token}`}, body: JSON.stringify(corpo || {})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.erro || `Erro ${r.status}`);
+  return j;
+}
+async function salvar(tabela, linhas, conflito) {
+  if (DEMO) { toast('Modo demonstração: nada foi salvo.'); return; }
+  const {error} = await sb.from(tabela).upsert(linhas, conflito ? {onConflict: conflito} : undefined);
+  if (error) throw error;
+}
+const nomeCliente = (n) => estado.clientes.find((c) => c.nome === n)?.nome_exibicao || n;
+
+// ---------------- gráficos (SVG) ----------------
+function barras(series, {altura = 220, cores: cs = [cores.roxo, cores.ciano], rotulos} = {}) {
+  const W = 640, H = altura, m = {t: 22, r: 8, b: 26, l: 8};
+  const grupos = series.length, chaves = Object.keys(series[0] || {}).filter((k) => k !== 'x');
+  const max = Math.max(1, ...series.flatMap((s) => chaves.map((k) => s[k])));
+  const gw = (W - m.l - m.r) / grupos, bw = Math.min(34, (gw * 0.7) / chaves.length);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="gráfico de barras">`;
+  for (let i = 0; i <= 3; i++) { const y = m.t + (H - m.t - m.b) * i / 3; svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="#EEEAF7"/>`; }
+  series.forEach((s, i) => {
+    const cx = m.l + gw * i + gw / 2;
+    chaves.forEach((k, j) => {
+      const v = s[k], hgt = (H - m.t - m.b) * v / max, x = cx - (chaves.length * bw) / 2 + j * bw, y = H - m.b - hgt;
+      svg += `<rect x="${x + 2}" y="${y}" width="${bw - 4}" height="${hgt}" rx="4" fill="${cs[j % cs.length]}"><title>${k}: ${v}</title></rect>`;
+      svg += `<text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" style="fill:#3C3950;font-weight:600">${v}</text>`;
+    });
+    svg += `<text x="${cx}" y="${H - 7}" text-anchor="middle">${(rotulos ? rotulos(s.x) : s.x)}</text>`;
+  });
+  return h('div', {class: 'barras', html: svg + '</svg>'});
+}
+function donut(dados) {
+  const total = dados.reduce((s, [, n]) => s + n, 0) || 1;
+  const pal = [cores.roxo, cores.ciano, cores.azul, '#B48CF5', '#7FD3EC', '#F5A524', '#9AA6F0', '#E5484D'];
+  let a = -Math.PI / 2, svg = '<svg viewBox="0 0 120 120" width="140" height="140" role="img" aria-label="formatos entregues">';
+  dados.forEach(([, n], i) => {
+    const b = a + 2 * Math.PI * n / total, g = b - a > Math.PI ? 1 : 0;
+    const p = (r, t) => `${60 + r * Math.cos(t)} ${60 + r * Math.sin(t)}`;
+    svg += dados.length === 1 ? `<circle cx="60" cy="60" r="44" fill="none" stroke="${pal[0]}" stroke-width="22"/>`
+      : `<path d="M ${p(55, a)} A 55 55 0 ${g} 1 ${p(55, b)} L ${p(33, b)} A 33 33 0 ${g} 0 ${p(33, a)} Z" fill="${pal[i % pal.length]}"/>`;
+    a = b;
+  });
+  svg += `<text x="60" y="58" text-anchor="middle" style="font-size:20px;font-weight:700;fill:#17151F">${total}</text><text x="60" y="74" text-anchor="middle" style="font-size:9px;fill:#6B6880">peças</text></svg>`;
+  return h('div', {class: 'donut'}, h('div', {html: svg}),
+    h('div', {class: 'legenda'}, dados.map(([f, n], i) => h('span', {}, h('i', {style: {background: pal[i % pal.length]}}), `${f} · `, h('b', {}, n)))));
+}
+
+// ---------------- telas ----------------
+const MENU = [['#/', 'Visão geral'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'], ['#/envios', 'Relatórios e envios'], ['#/config', 'Configurações']];
+
+function casca(titulo, sub, acoes, ...conteudo) {
+  const rota = location.hash || '#/';
+  const ativo = MENU.filter(([r]) => r === '#/' ? rota === '#/' : rota.startsWith(r)).map(([r]) => r)[0] ||
+    (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : '#/');
+  return h('div', {class: 'app'},
+    h('nav', {class: 'side'}, h('div', {class: 'marca'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'})),
+      MENU.map(([r, t]) => h('a', {href: r, class: r === ativo ? 'on' : null}, t)),
+      h('div', {class: 'rodape'}, estado.sinc ? `Trello lido em ${new Date(estado.sinc.em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})}` : '',
+        h('br'), DEMO ? 'Modo demonstração' : h('button', {onclick: async () => { await sb.auth.signOut(); location.reload(); }}, 'Sair'))),
+    h('main', {class: 'main'},
+      DEMO ? h('div', {class: 'demo-aviso'}, 'Modo demonstração com a foto do Trello de 02/12. Nada é salvo nem enviado.') : null,
+      h('div', {class: 'topo'}, h('div', {}, h('h1', {}, titulo), sub ? h('div', {class: 'sub'}, sub) : null), h('div', {class: 'acoes-topo'}, acoes || [])),
+      ...conteudo));
+}
+
+function kpi(rotulo, valor, nota, cor, cls) {
+  return h('div', {class: 'card kpi', style: {'--c': cor}}, h('div', {class: 'lbl'}, rotulo), h('div', {class: 'val num ' + (cls || '')}, valor), h('div', {class: 'nota'}, nota));
+}
+function listaAlertas(av, limite = 40) {
+  if (!av.length) return h('p', {class: 'muted'}, 'Nenhum aviso. Tudo no prazo. 🎉');
+  return h('div', {}, av.slice(0, limite).map((a) => h('div', {class: 'alerta'}, h('span', {class: 'ponto', style: {background: corNivel[a.nivel]}}),
+    h('div', {}, h('div', {class: 't'}, h('b', {}, a.cliente ? nomeCliente(a.cliente) : a.quem), ' · ', a.texto),
+      h('div', {class: 'a'}, '→ ' + a.acao, h('span', {class: 'tag'}, a.quem), h('span', {class: 'tag ' + (a.nivel === 'alta' ? 'bad' : a.nivel === 'media' ? 'warn' : 'cinza')}, a.tipo))))));
+}
+
+function telaGeral() {
+  const {cp, itens, hoje} = estado;
+  const ind = L.indicadores(cp, itens, hoje);
+  const av = L.alertas(cp, itens, hoje);
+  const fx = L.fluxo(cp);
+  const saude = L.saudeClientes(cp, hoje);
+  const fora = cp.filter((c) => c.fora_prazo).sort((a, b) => b.dias_na_etapa - a.dias_na_etapa);
+  return casca('Visão geral', `Fluxo da agência em ${L.fmtData(hoje)}`, [
+      h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
+    h('div', {class: 'grid g4'},
+      kpi('Pontualidade da equipe', pct(ind.pontualidade), 'entregas de 30 dias ÷ (entregas + atrasos da Mzen)', 'var(--grad)'),
+      kpi('Fora do prazo (Mzen)', ind.fora_mzen, 'fila, produção, ajustes, aprovação interna ou postagem', 'var(--bad)', ind.fora_mzen ? 'bad' : ''),
+      kpi('Aprovados e não postados', ind.sem_postar, 'aprovados pelo cliente há mais de 1 dia', 'var(--bad)', ind.sem_postar ? 'bad' : ''),
+      kpi('Esperando o cliente', ind.esperando_cliente, 'enviados para aprovação há mais de 3 dias', 'var(--warn)', ind.esperando_cliente ? 'warn' : '')),
+    h('div', {class: 'grid g2 sec'},
+      h('div', {class: 'card'}, h('h2', {}, 'O que fazer hoje'), h('div', {class: 'sub'}, 'Avisos do fluxo: o que passou do prazo, com quem está e o que fazer'), listaAlertas(av, 12)),
+      h('div', {class: 'card'}, h('h2', {}, 'Saúde dos clientes'), h('div', {class: 'sub'}, 'Clique para abrir o relatório do cliente'),
+        h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Cliente', 'Pontual.', 'Entregues', 'Atrasos', 'Esperando'].map((t, i) => h('th', {class: i ? 'r' : null}, t)))),
+          h('tbody', {}, saude.map((s) => h('tr', {class: 'clica', onclick: () => (location.hash = '#/cliente/' + encodeURIComponent(s.cliente))},
+            h('td', {style: {whiteSpace: 'nowrap'}}, h('span', {class: 'ponto', style: {background: corStatus[s.status]}}), nomeCliente(s.cliente)), h('td', {class: 'r num'}, pct(s.pontualidade)),
+            h('td', {class: 'r num'}, s.entregues), h('td', {class: 'r num ' + (s.fora_mzen ? 'bad' : '')}, s.fora_mzen), h('td', {class: 'r num ' + (s.esperando ? 'warn' : '')}, s.esperando)))))))),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Fluxo de trabalho'), h('div', {class: 'sub'}, 'Cada etapa tem dono e prazo. Em vermelho, as etapas com cards atrasados.'),
+      h('div', {class: 'fluxo'}, fx.map((f) => h('div', {class: 'etapa' + (f.fora_prazo ? ' alerta-e' : '')}, h('span', {class: 'n'}, f.ordem), h('div', {class: 'nome'}, f.etapa),
+        h('div', {class: 'qtd num'}, f.agora), h('div', {class: 'p ' + (f.fora_prazo ? 'bad' : 'ok')}, h('b', {}, f.fora_prazo), ' fora do prazo'),
+        h('div', {class: 'p'}, f.dono), h('div', {class: 'p'}, 'Prazo: ' + f.prazoTxt))))),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Cards fora do prazo'), h('div', {class: 'sub'}, `${fora.length} cards · clique para abrir no Trello`),
+      h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Dias na etapa', 'Prazo', 'Com quem', 'Cliente', 'Card', 'Etapa'].map((t, i) => h('th', {class: i < 2 ? 'r' : null}, t)))),
+        h('tbody', {}, fora.map((c) => h('tr', {}, h('td', {class: 'r num bad'}, c.dias_na_etapa), h('td', {class: 'r num'}, c.prazo_dias), h('td', {}, h('span', {class: 'tag'}, c.dono)),
+          h('td', {}, nomeCliente(c.cliente)), h('td', {}, h('a', {href: c.link, target: '_blank', rel: 'noopener'}, c.card)), h('td', {}, c.etapa))))))));
+}
+
+function telaEquipe() {
+  const {cp, acoes, itens, hoje} = estado;
+  const pe = L.pessoas(acoes, cp, itens, hoje);
+  const ms = L.mensal(cp, hoje);
+  const nomes = {'01': 'jan', '02': 'fev', '03': 'mar', '04': 'abr', '05': 'mai', '06': 'jun', '07': 'jul', '08': 'ago', '09': 'set', '10': 'out', '11': 'nov', '12': 'dez'};
+  return casca('Equipe', 'Performance por pessoa nos últimos 30 dias, pelo histórico do Trello', null,
+    h('div', {class: 'grid g3'}, pe.map((p) => {
+      const max = Math.max(1, ...p.serie.map((s) => s.n));
+      return h('div', {class: 'card pessoa', style: {'--c': corPessoa(p)}},
+        h('div', {class: 'cab'}, h('div', {class: 'avatar'}, p.pessoa.split(' ').map((x) => x[0]).slice(0, 2).join('')),
+          h('div', {}, h('h3', {}, p.pessoa), h('div', {class: 'muted'}, p.papel))),
+        h('div', {class: 'big num'}, p.destaque.valor, h('span', {class: 'muted', style: {fontSize: '15px', fontWeight: 500}}, ' ' + p.destaque.rotulo + ' em 30 dias')),
+        h('dl', {class: 'metricas'}, p.metricas.flatMap((m) => [h('dt', {}, m.nome),
+          h('dd', {class: 'num ' + (m.valor != null && m.ruim && m.ruim(m.valor) ? 'bad' : '')}, m.valor == null ? '—' : m.valor + (m.unidade === '%' ? '%' : ' ' + m.unidade))])),
+        h('div', {class: 'spark'}, p.serie.map((s) => h('div', {title: `${s.n} na semana de ${L.fmtData(s.semana)}`}, h('span', {}, s.n), h('b', {style: {height: Math.max(3, 56 * s.n / max) + 'px'}}), L.fmtData(s.semana)))));
+    })),
+    h('p', {class: 'muted', style: {fontSize: '13px'}}, 'Quem não move os próprios cards no Trello (como o Leo) não aparece separado. Para entrar na conta, basta mover o card ao começar e ao terminar.'),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Entregas postadas por mês'), h('div', {class: 'sub'}, h('span', {class: 'tag', style: {background: cores.roxo, color: '#fff'}}, 'Edição de vídeo'), ' ', h('span', {class: 'tag', style: {background: cores.ciano, color: '#fff'}}, 'Design')),
+      barras(ms.map((m) => ({x: m.mes, 'Edição de vídeo': m['Edição de vídeo'], 'Design': m['Design']})), {rotulos: (x) => nomes[x.slice(5)] + '/' + x.slice(2, 4)})));
+}
+
+function telaClientes() {
+  const {cp, hoje} = estado;
+  const saude = L.saudeClientes(cp, hoje);
+  const nomes = [...new Set([...estado.clientes.filter((c) => c.ativo !== false).map((c) => c.nome), ...saude.map((s) => s.cliente)])].filter((n) => n !== 'E-MAIL');
+  return casca('Clientes', 'Abra um cliente para ver e enviar o relatório', null,
+    h('div', {class: 'grid g3'}, nomes.map((n) => {
+      const s = saude.find((x) => x.cliente === n) || {status: 'Em dia', entregues: 0, abertos: 0, esperando: 0};
+      const cal = estado.calendario.filter((p) => p.cliente === n);
+      return h('div', {class: 'card cli-card', onclick: () => (location.hash = '#/cliente/' + encodeURIComponent(n))},
+        h('div', {style: {display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}, h('div', {class: 'nome'}, nomeCliente(n)),
+          h('span', {class: 'tag ' + (s.status === 'Crítico' ? 'bad' : s.status === 'Atenção' ? 'warn' : 'ok')}, s.status)),
+        h('div', {class: 'mini'}, h('span', {}, h('b', {}, s.entregues), ' entregues'), h('span', {}, h('b', {}, s.abertos), ' em aberto'), h('span', {}, h('b', {}, s.esperando), ' esperando aprovação')),
+        cal.length ? h('div', {class: 'mini'}, `Calendário: ${cal.filter((p) => p.status === 'aprovado').length}/${cal.length} peças aprovadas`) : null);
+    })));
+}
+
+function telaCliente(nome) {
+  const {cp, itens, redes, hoje} = estado;
+  let dias = 30;
+  const periodo = hoje.slice(0, 7);
+  const notas = estado.notas.find((n) => n.cliente === nome && n.periodo === periodo) || {cliente: nome, periodo, destaques: '', proximos: ''};
+  const conteudo = h('div', {});
+  const desenhar = () => {
+    const r = L.relatorioCliente(nome, cp, itens, redes, hoje, dias);
+    const cal = estado.calendario.filter((p) => p.cliente === nome && p.data >= hoje).slice(0, 8);
+    const item = (d, t, s) => h('div', {class: 'linha-item'}, h('span', {class: 'd'}, d), h('span', {}, t), s ? h('span', {class: 's'}, s) : null);
+    const proximos = r.proximos.length ? r.proximos : cal.map((p) => ({data_post: p.data, card: p.tema, etapa: p.status === 'aprovado' ? 'Aprovado, falta postar' : 'Aguardando cliente', _cal: p}));
+    conteudo.replaceChildren(h('article', {class: 'rel'},
+      h('header', {class: 'rel-hero'}, h('div', {class: 'eyebrow'}, 'Relatório de trabalho'), h('h1', {}, nomeCliente(nome)),
+        h('div', {class: 'per'}, `${L.fmtData(r.inicio)} a ${L.fmtData(r.fim)} · últimos ${dias} dias`), h('img', {class: 'logo', src: 'assets/logo.png', alt: 'Mzen'})),
+      h('div', {class: 'rel-body'},
+        h('div', {class: 'rel-resumo'}, 'Neste período a Mzen entregou ', h('b', {}, `${r.entregues.length} peças`), ' para você',
+          r.videos ? ` (${r.videos} ${r.videos === 1 ? 'vídeo' : 'vídeos'} e ${r.design} de design)` : '', ' e registrou ', h('b', {}, `${r.acoes.length} ${r.acoes.length === 1 ? 'ação' : 'ações'} de acompanhamento`), '.',
+          r.aguardando.length ? [' ', h('b', {}, `${r.aguardando.length} ${r.aguardando.length === 1 ? 'peça está pronta' : 'peças estão prontas'}`), ' esperando a sua aprovação para publicar.'] : ''),
+        h('div', {class: 'rel-kpis'}, [[r.entregues.length, 'peças entregues', cores.roxo], [r.producao.length, 'em produção agora', cores.azul],
+          [r.aguardando.length, 'esperando sua aprovação', 'var(--warn)'], [r.acoes.length, 'ações da equipe', cores.ciano]].map(([v, l, c]) => h('div', {class: 'k', style: {'--c': c}}, h('div', {class: 'v num'}, v), h('div', {class: 'l'}, l)))),
+        h('h3', {}, 'Destaques do período'),
+        h('div', {class: 'notas-edit'}, h('textarea', {id: 'n-dest', placeholder: 'Escreva os destaques do mês para o cliente (resultados, campanhas, conquistas)…'}, notas.destaques || '')),
+        h('div', {class: 'rel-2'},
+          h('div', {}, h('h3', {}, 'O que foi entregue'), r.formatos.length ? donut(r.formatos) : h('div', {class: 'vazio'}, 'Sem entregas no período.')),
+          h('div', {}, h('h3', {}, 'Ritmo semanal'), barras(r.porSemana.map((s) => ({x: s.semana, Entregas: s.n})), {altura: 170, cores: [cores.roxo], rotulos: (x) => 'até ' + L.fmtData(x)}))),
+        r.aguardando.length ? [h('h3', {}, 'Esperando a sua aprovação'), r.aguardando.map((c) => item(L.fmtData(c.data_post), L.tituloPeca(c), h('span', {class: 'tag warn'}, c.dias_na_etapa ? `há ${c.dias_na_etapa} ${c.dias_na_etapa === 1 ? 'dia' : 'dias'}` : 'enviado hoje')))] : null,
+        h('h3', {}, 'Entregue'), r.entregues.length ? r.entregues.map((c) => item(L.fmtData(c.data_post), L.tituloPeca(c), h('span', {class: 'tag'}, L.formatoPeca(c)))) : h('div', {class: 'vazio'}, 'Nenhuma entrega no período.'),
+        h('div', {class: 'rel-2'},
+          h('div', {}, h('h3', {}, 'Em produção'), r.producao.length ? r.producao.map((c) => item('', L.tituloPeca(c), h('span', {class: 'tag cinza'}, L.ETAPA_CLIENTE[c.etapa]))) : h('div', {class: 'vazio'}, 'Nada em produção agora.')),
+          h('div', {}, h('h3', {}, 'Ações da equipe'), r.acoes.length ? r.acoes.slice(0, 12).map((i) => item(L.fmtData(i.data), i.tarefa)) : h('div', {class: 'vazio'}, 'Sem ações registradas.'))),
+        h('h3', {}, 'Próximas publicações'), proximos.length ? proximos.map((c) => item(L.fmtData(c.data_post), L.tituloPeca(c), h('span', {class: 'tag ' + (c._cal?.status === 'aprovado' ? 'ok' : 'cinza')}, c._cal ? (c._cal.status === 'aprovado' ? 'Aprovado' : 'No calendário') : L.ETAPA_CLIENTE[c.etapa])))
+          : h('div', {class: 'vazio'}, 'Importe o calendário do cliente para mostrar a programação.'),
+        h('h3', {}, 'Resultados nas redes'), r.redes.length ? h('div', {class: 'redes'}, r.redes.slice(0, 6).map((m) => h('div', {class: 'rede'}, h('b', {}, m.rede), h('div', {class: 'muted'}, L.fmtData(m.mes).slice(3)),
+          h('div', {}, `${(m.seguidores ?? '—').toLocaleString?.('pt-BR') ?? m.seguidores} seguidores`), h('div', {}, `${(m.alcance ?? '—').toLocaleString?.('pt-BR') ?? '—'} de alcance`), h('div', {}, `${(m.engajamento ?? '—').toLocaleString?.('pt-BR') ?? '—'} interações`))))
+          : h('div', {class: 'vazio no-print'}, 'Cadastre os números do mês em Configurações → Resultados nas redes (ou conecte o Instagram).'),
+        h('h3', {}, 'Próximos passos'),
+        h('div', {class: 'notas-edit'}, h('textarea', {id: 'n-prox', placeholder: 'O que vem a seguir para este cliente…'}, notas.proximos || ''),
+          h('div', {class: 'no-print', style: {marginTop: '8px'}}, h('button', {class: 'btn sec', onclick: async () => {
+            try { await salvar('relatorio_notas', [{cliente: nome, periodo, destaques: $('#n-dest').value, proximos: $('#n-prox').value}], 'cliente,periodo'); if (!DEMO) toast('Textos salvos.'); } catch (e) { toast('Não salvou: ' + e.message); }
+          }}, 'Salvar textos'))),
+        h('footer', {class: 'rel-rodape'}, h('span', {}, 'Relatório preparado pela Mzen Marketing com os registros de produção da equipe.'), h('img', {src: 'assets/logo.png', alt: 'Mzen'})))));
+  };
+  desenhar();
+  const sel = h('select', {onchange: (e) => { dias = +e.target.value; desenhar(); }}, [7, 15, 30, 60].map((d) => h('option', {value: d, selected: d === 30}, `Últimos ${d} dias`)));
+  return casca(nomeCliente(nome), 'Relatório do cliente', [sel,
+    h('a', {class: 'btn sec', href: '#/calendario/' + encodeURIComponent(nome)}, 'Calendário'),
+    h('button', {class: 'btn sec', onclick: () => window.print()}, 'Baixar PDF'),
+    h('button', {class: 'btn', onclick: () => modalEnvio(nome, dias)}, 'Enviar por e-mail')], conteudo);
+}
+
+function modalEnvio(nome, dias) {
+  const cli = estado.clientes.find((c) => c.nome === nome) || {};
+  const r = L.relatorioCliente(nome, estado.cp, estado.itens, estado.redes, estado.hoje, dias);
+  const notas = {destaques: $('#n-dest')?.value, proximos: $('#n-prox')?.value};
+  const prev = h('iframe', {style: {width: '100%', height: '320px', border: '1px solid var(--line)', borderRadius: '10px'}});
+  const para = h('input', {value: cli.emails || '', placeholder: 'email@cliente.com.br, outro@cliente.com.br', style: {width: '100%'}});
+  const zap = h('input', {type: 'checkbox', checked: !!cli.whatsapp, disabled: !cli.whatsapp});
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '720px'}},
+    h('h2', {}, `Enviar relatório para ${nomeCliente(nome)}`), h('p', {class: 'muted'}, 'Confira a prévia. Nada sai até você clicar em Aprovar e enviar.'),
+    h('label', {}, 'E-mail para', para),
+    h('label', {style: {display: 'flex', gap: '8px', alignItems: 'center', margin: '10px 0'}}, zap,
+      cli.whatsapp ? `Também mandar o link do relatório por WhatsApp (${cli.whatsapp})` : 'WhatsApp: cadastre o número do cliente em Configurações'),
+    prev,
+    h('div', {class: 'linha'}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'),
+      h('button', {class: 'btn', onclick: async (e) => {
+        e.target.disabled = true;
+        try {
+          await salvar('relatorio_notas', [{cliente: nome, periodo: estado.hoje.slice(0, 7), ...notas}], 'cliente,periodo');
+          const j = await chamarApi('/api/enviar-relatorio', {cliente: nome, para: para.value.split(',').filter((x) => x.trim()), whatsapp: zap.checked, dias, periodo: estado.hoje.slice(0, 7)});
+          toast(`Relatório enviado (${j.enviados} ${j.enviados === 1 ? 'envio' : 'envios'}).`); m.remove();
+        } catch (err) { toast(err.message); e.target.disabled = false; }
+      }}, 'Aprovar e enviar'))));
+  document.body.append(m);
+  prev.srcdoc = htmlRelatorio(r, {nomeExibicao: cli.nome_exibicao, notas, logoUrl: new URL('assets/logo.png', location.href).href});
+}
+
+function telaCalendarios() {
+  const porCliente = {};
+  for (const p of estado.calendario) (porCliente[p.cliente] ||= []).push(p);
+  const input = h('input', {type: 'file', accept: '.xlsx', multiple: true, style: {display: 'none'}, onchange: (e) => importarPlanilhas([...e.target.files])});
+  return casca('Calendários', 'Programação de conteúdo e aprovação do cliente', [input, h('button', {class: 'btn', onclick: () => input.click()}, '⬆ Importar planilha (.xlsx)')],
+    Object.keys(porCliente).length ? h('div', {class: 'grid g3'}, Object.entries(porCliente).map(([c, ps]) => {
+      const cont = (s) => ps.filter((p) => p.status === s).length;
+      return h('div', {class: 'card cli-card', onclick: () => (location.hash = '#/calendario/' + encodeURIComponent(c))},
+        h('div', {class: 'nome'}, nomeCliente(c)), h('div', {class: 'muted'}, `${L.fmtData(ps.map((p) => p.data).sort()[0])} a ${L.fmtData(ps.map((p) => p.data).sort().at(-1))} · ${ps.length} peças`),
+        h('div', {class: 'mini'}, h('span', {class: 'tag ok'}, `${cont('aprovado')} aprovadas`), h('span', {class: 'tag warn'}, `${cont('ajuste')} com ajuste`),
+          h('span', {class: 'tag'}, `${cont('enviado')} esperando`), h('span', {class: 'tag cinza'}, `${cont('rascunho')} rascunho`)));
+    })) : h('div', {class: 'card vazio'}, 'Nenhum calendário ainda. Importe a planilha do mês (aba "Calendário").'));
+}
+
+async function importarPlanilhas(arquivos) {
+  try {
+    const XLSX = await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm');
+    let total = 0;
+    for (const arq of arquivos) {
+      const wb = XLSX.read(await arq.arrayBuffer(), {cellDates: true});
+      const aba = wb.SheetNames.find((n) => /^calend[áa]rio$/i.test(n.trim())) || wb.SheetNames[0];
+      const linhas = XLSX.utils.sheet_to_json(wb.Sheets[aba], {header: 1, raw: true, defval: null});
+      const posts = lerCalendario(linhas, arq.name);
+      if (!posts.length) { toast(`Não achei a tabela do calendário em ${arq.name}.`); continue; }
+      if (!DEMO) await salvar('calendario', posts.map(({status, ...p}) => p), 'id');
+      else estado.calendario.push(...posts);
+      total += posts.length;
+    }
+    if (!DEMO) await carregarDados();
+    toast(`${total} peças importadas.`); rotear();
+  } catch (e) { toast('Erro ao importar: ' + e.message); }
+}
+export function lerCalendario(linhas, nomeArquivo) {
+  const ih = linhas.findIndex((l) => l && l.some((v) => String(v || '').trim().toLowerCase() === 'data') && l.some((v) => /formato/i.test(String(v || ''))));
+  if (ih < 0) return [];
+  const cab = linhas[ih].map((v) => String(v || '').trim().toLowerCase());
+  const col = (re) => cab.findIndex((v) => re.test(v));
+  const ci = {semana: col(/^semana|^week/), data: col(/^data$|^date$/), formato: col(/^formato|^format/), publico: col(/^p[úu]blico|^audience/), pilar: col(/^pilar|^pillar/),
+    tema: col(/^tema|^topic/), texto: col(/^texto|copy|script/), legenda: col(/^legenda|caption/), hashtags: col(/^hashtag/), obs: col(/^observa|notes/)};
+  const titulo = String(linhas[0]?.[0] || nomeArquivo);
+  const cli = clienteDoTitulo(titulo + ' ' + nomeArquivo);
+  const out = []; const n = {};
+  for (const l of linhas.slice(ih + 1)) {
+    let d = l[ci.data];
+    if (!d) continue;
+    if (d instanceof Date) d = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    else if (typeof d === 'number') d = new Date(Math.round((d - 25569) * 864e5)).toISOString().slice(0, 10);
+    else if (/^\d{2}\/\d{2}\/\d{4}/.test(d)) d = `${d.slice(6, 10)}-${d.slice(3, 5)}-${d.slice(0, 2)}`;
+    else d = String(d).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    const k = cli + '-' + d; n[k] = (n[k] || 0) + 1;
+    const v = (i) => (i >= 0 && l[i] != null ? String(l[i]).trim() : null);
+    out.push({id: `${cli}-${d}-${n[k]}`.replace(/[^\w-]/g, ''), cliente: cli, data: d, semana: v(ci.semana), formato: v(ci.formato), publico: v(ci.publico), pilar: v(ci.pilar),
+      tema: v(ci.tema), texto: v(ci.texto), legenda: v(ci.legenda), hashtags: v(ci.hashtags), observacoes: v(ci.obs), status: 'rascunho'});
+  }
+  return out;
+}
+function clienteDoTitulo(t) {
+  const s = t.toUpperCase();
+  const conhecido = estado.clientes.map((c) => c.nome).find((n) => s.includes(n) || s.includes((nomeCliente(n) || '').toUpperCase()));
+  return conhecido || L.cliente(t.split('|')[0].replace(/\.xlsx$/i, '').replace(/_/g, ' '));
+}
+
+function telaCalendario(nome) {
+  const ps = estado.calendario.filter((p) => p.cliente === nome).sort((a, b) => (a.data < b.data ? -1 : 1));
+  const semanas = {};
+  for (const p of ps) (semanas[p.semana || 'Semana'] ||= []).push(p);
+  const badge = {rascunho: ['cinza', 'Rascunho'], enviado: ['', 'Esperando o cliente'], aprovado: ['ok', 'Aprovado'], ajuste: ['warn', 'Pediu ajuste']};
+  const diaSem = (d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][L.dia(d).getUTCDay()];
+  return casca(`Calendário · ${nomeCliente(nome)}`, `${ps.length} peças · ${ps.filter((p) => p.status === 'aprovado').length} aprovadas`, [
+      h('a', {class: 'btn sec', href: '#/cliente/' + encodeURIComponent(nome)}, 'Relatório'),
+      h('button', {class: 'btn', onclick: async (e) => {
+        e.target.disabled = true;
+        try {
+          const j = await chamarApi('/api/link-aprovacao', {cliente: nome, periodo: ps[0]?.data?.slice(0, 7)});
+          await navigator.clipboard.writeText(j.url).catch(() => {});
+          const cli = estado.clientes.find((c) => c.nome === nome) || {};
+          modalTexto('Link de aprovação', 'O cliente aprova ou pede ajuste em cada peça, sem login. Você recebe um e-mail a cada resposta.', j.url,
+            cli.whatsapp ? h('button', {class: 'btn ok', onclick: async (ev) => { ev.target.disabled = true; try { await chamarApi('/api/whatsapp', {cliente: nome}); toast('Enviado no WhatsApp do cliente.'); } catch (err) { toast(err.message); ev.target.disabled = false; } }}, 'Enviar por WhatsApp') : null);
+          await carregarDados(); rotear();
+        } catch (err) { toast(err.message); e.target.disabled = false; }
+      }}, 'Enviar para aprovação')],
+    Object.entries(semanas).map(([s, lista]) => h('section', {class: 'semana'}, h('h4', {}, s),
+      h('div', {class: 'posts'}, lista.map((p) => h('div', {class: 'post'},
+        h('div', {class: 'topo-p'}, h('span', {class: 'data'}, `${L.fmtData(p.data)} · ${diaSem(p.data)}`), h('span', {class: 'tag ' + badge[p.status][0]}, badge[p.status][1])),
+        h('div', {class: 'tema'}, p.tema), h('div', {class: 'fmt'}, [p.formato, p.pilar, p.publico].filter(Boolean).join(' · ')),
+        p.comentario_cliente ? h('div', {class: 'coment'}, h('b', {}, `${p.decidido_por || 'Cliente'}: `), p.comentario_cliente) : null,
+        p.texto ? h('details', {}, h('summary', {}, 'Texto da arte'), h('pre', {}, p.texto)) : null,
+        p.legenda ? h('details', {}, h('summary', {}, 'Legenda'), h('pre', {}, p.legenda)) : null,
+        p.observacoes ? h('details', {}, h('summary', {}, 'Observações'), h('pre', {}, p.observacoes)) : null))))));
+}
+function modalTexto(titulo, texto, valor, extra) {
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa'}, h('h2', {}, titulo), h('p', {class: 'muted'}, texto),
+    h('input', {value: valor, readonly: true, style: {width: '100%'}, onclick: (e) => e.target.select()}),
+    h('div', {class: 'linha'}, extra, h('button', {class: 'btn', onclick: () => { navigator.clipboard.writeText(valor).catch(() => {}); toast('Link copiado.'); m.remove(); }}, 'Copiar link'))));
+  document.body.append(m);
+}
+
+function telaEnvios() {
+  const {cp, hoje} = estado;
+  const saude = L.saudeClientes(cp, hoje);
+  return casca('Relatórios e envios', 'Toda segunda-feira, revise e envie o relatório de cada cliente', null,
+    h('div', {class: 'card'}, h('h2', {}, 'Relatórios prontos para revisar'), h('div', {class: 'sub'}, 'Abra, escreva os destaques e clique em Enviar por e-mail. Nada sai sem a sua aprovação.'),
+      h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Cliente', 'Entregues 30d', 'Esperando aprovação', 'E-mail', 'WhatsApp', ''].map((t) => h('th', {}, t)))),
+        h('tbody', {}, saude.filter((s) => s.cliente !== 'E-MAIL').map((s) => {
+          const c = estado.clientes.find((x) => x.nome === s.cliente);
+          return h('tr', {}, h('td', {}, h('b', {}, nomeCliente(s.cliente))), h('td', {class: 'num'}, s.entregues), h('td', {class: 'num'}, s.esperando),
+            h('td', {class: c?.emails ? '' : 'muted'}, c?.emails || 'cadastre em Configurações'), h('td', {class: c?.whatsapp ? '' : 'muted'}, c?.whatsapp || '—'), h('td', {}, h('a', {class: 'btn sec', href: '#/cliente/' + encodeURIComponent(s.cliente)}, 'Revisar')));
+        }))))));
+}
+
+function telaConfig() {
+  const linhas = estado.clientes.map((c) => ({...c}));
+  const mes = estado.hoje.slice(0, 7) + '-01';
+  const redes = ['Instagram', 'LinkedIn', 'Facebook', 'TikTok'];
+  const campos = ['seguidores', 'novos_seguidores', 'alcance', 'engajamento', 'posts'];
+  const campo = (c, k, ph, w) => h('input', {value: c[k] || '', placeholder: ph, style: {width: w || '100%'}, oninput: (e) => (c[k] = e.target.value)});
+  const tab = h('table', {}, h('thead', {}, h('tr', {}, ['Código (Trello)', 'Nome no relatório', 'Contato', 'E-mails', 'WhatsApp', 'Instagram', 'Ativo'].map((t) => h('th', {}, t)))),
+    h('tbody', {}, linhas.map((c) => h('tr', {}, h('td', {}, h('b', {}, c.nome)),
+      h('td', {}, campo(c, 'nome_exibicao', '', '160px')), h('td', {}, campo(c, 'contato', 'Nome', '110px')),
+      h('td', {}, campo(c, 'emails', 'a@cliente.com, b@cliente.com', '220px')), h('td', {}, campo(c, 'whatsapp', '5511999998888', '140px')),
+      h('td', {}, campo(c, 'instagram', '@conta', '130px')),
+      h('td', {}, h('input', {type: 'checkbox', checked: c.ativo !== false, onchange: (e) => (c.ativo = e.target.checked)}))))));
+  const selCli = h('select', {}, linhas.map((c) => h('option', {value: c.nome}, nomeCliente(c.nome))));
+  const grade = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Rede'), campos.map((c) => h('th', {}, c.replace('_', ' '))))),
+    h('tbody', {}, redes.map((r) => h('tr', {'data-rede': r}, h('td', {}, h('b', {}, r)), campos.map((c) => h('td', {}, h('input', {type: 'number', min: 0, 'data-c': c, style: {width: '110px'}})))))));
+  return casca('Configurações', 'Clientes, e-mails e resultados das redes', null,
+    h('div', {class: 'card'}, h('h2', {}, 'Clientes'), h('div', {class: 'sub'}, 'O código precisa ser igual ao nome usado nos cards do Trello.'), h('div', {class: 'tabela'}, tab),
+      h('div', {style: {marginTop: '12px'}}, h('button', {class: 'btn', onclick: async () => { try { await salvar('clientes', linhas, 'nome'); if (!DEMO) toast('Clientes salvos.'); } catch (e) { toast(e.message); } }}, 'Salvar clientes'))),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Resultados nas redes do mês'), h('div', {class: 'sub'}, `Preencha os números de ${L.fmtData(mes).slice(3)} enquanto o Instagram não está conectado. Eles aparecem no relatório do cliente.`),
+      h('div', {class: 'acoes-topo', style: {marginBottom: '10px'}}, 'Cliente', selCli), h('div', {class: 'tabela'}, grade),
+      h('div', {style: {marginTop: '12px'}}, h('button', {class: 'btn', onclick: async () => {
+        const ls = [...grade.querySelectorAll('tr[data-rede]')].map((tr) => ({cliente: selCli.value, rede: tr.dataset.rede, mes,
+          ...Object.fromEntries([...tr.querySelectorAll('input')].map((i) => [i.dataset.c, i.value === '' ? null : +i.value]))}))
+          .filter((l) => campos.some((c) => l[c] != null));
+        if (!ls.length) return toast('Preencha ao menos um número.');
+        try { await salvar('social_metricas', ls, 'cliente,rede,mes'); if (!DEMO) { toast('Resultados salvos.'); await carregarDados(); } } catch (e) { toast(e.message); }
+      }}, 'Salvar resultados'))));
+}
+
+async function sincronizarAgora(e) {
+  e.target.disabled = true; e.target.textContent = 'Lendo o Trello…';
+  try { const j = await chamarApi('/api/sync'); toast(`Atualizado: ${j.cards} cards.`); await carregarDados(); rotear(); }
+  catch (err) { toast(err.message); e.target.disabled = false; e.target.textContent = '↻ Atualizar do Trello'; }
+}
+
+// ---------------- rotas e login ----------------
+function rotear() {
+  const r = decodeURIComponent(location.hash || '#/');
+  let tela;
+  if (r.startsWith('#/cliente/')) tela = telaCliente(r.slice(10));
+  else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
+  else tela = ({'#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  document.body.replaceChildren(tela);
+  window.scrollTo(0, 0);
+}
+
+function telaLogin(msg) {
+  const email = h('input', {type: 'email', placeholder: 'seu e-mail da Mzen', required: true});
+  const info = h('p', {class: 'muted'}, msg || 'Você recebe um link de acesso no e-mail. Só a equipe cadastrada entra.');
+  document.body.replaceChildren(h('div', {class: 'login'}, h('form', {class: 'caixa', onsubmit: async (e) => {
+    e.preventDefault();
+    const {error} = await sb.auth.signInWithOtp({email: email.value, options: {emailRedirectTo: location.origin + location.pathname}});
+    info.textContent = error ? 'Não foi possível enviar: ' + error.message : 'Pronto! Abra o link que enviamos para ' + email.value + '.';
+  }}, h('img', {src: 'assets/logo.png', alt: 'Mzen'}), h('h2', {}, 'Entrar no painel'), info, email, h('button', {class: 'btn', style: {width: '100%', justifyContent: 'center'}}, 'Receber link de acesso'))));
+}
+
+async function iniciar() {
+  document.body.replaceChildren(h('div', {class: 'carregando'}, 'Carregando…'));
+  try {
+    if (!DEMO) {
+      await carregarSupabase();
+      sessao = (await sb.auth.getSession()).data.session;
+      sb.auth.onAuthStateChange((_e, s) => { const antes = !!sessao; sessao = s; if (!antes && s) iniciar(); });
+      if (!sessao) return telaLogin();
+    }
+    await carregarDados();
+    if (!DEMO && !estado.clientes.length && !estado.cards.length) return telaLogin('Seu e-mail ainda não está na equipe. Peça para a Cilene incluir você.');
+    window.addEventListener('hashchange', rotear);
+    rotear();
+  } catch (e) {
+    document.body.replaceChildren(h('div', {class: 'carregando'}, 'Não foi possível carregar: ' + e.message));
+  }
+}
+iniciar();

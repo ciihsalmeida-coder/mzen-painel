@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Aprovação de conteúdo · Mzen</title>
+  <link rel="icon" href="assets/icone.png">
+  <link rel="stylesheet" href="assets/styles.css">
+  <style>
+    body{background:var(--bg)}
+    .ap-hero{background:var(--grad);color:#fff;padding:28px 20px 70px}
+    .ap-hero .in,.ap-main{max-width:860px;margin:0 auto}
+    .ap-hero img{height:30px;background:#fff;border-radius:8px;padding:5px 8px}
+    .ap-hero h1{font-size:30px;margin:18px 0 6px}
+    .ap-main{margin-top:-46px;padding:0 16px 120px}
+    .ap-barra{position:sticky;top:0;z-index:5;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:var(--sh);margin-bottom:18px}
+    .ap-barra .prog{flex:1;min-width:160px}
+    .ap-barra .trilho{height:8px;border-radius:99px;background:#EEEAF7;overflow:hidden}
+    .ap-barra .trilho b{display:block;height:100%;background:var(--grad)}
+    .ap-post{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:var(--sh)}
+    .ap-post.aprovado{border-color:#BFE8D7} .ap-post.ajuste{border-color:#F7D9A8}
+    .ap-post h3{font-size:17px;margin:6px 0 2px}
+    .ap-post pre{white-space:pre-wrap;font-family:inherit;background:#FAF9FD;border-radius:10px;padding:12px;margin:8px 0 0;font-size:14px}
+    .ap-post .lbl{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-top:12px;font-weight:600}
+    .ap-acoes{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+    .ap-acoes .btn{flex:1;justify-content:center;min-width:140px}
+    .ap-fim{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px;display:flex;justify-content:center;gap:10px;z-index:6}
+  </style>
+</head>
+<body>
+  <script type="module" src="assets/aprovar.js"></script>
+</body>
+</html>
