@@ -1,7 +1,6 @@
 // Mzen · app da equipe (gestão, relatórios de clientes e calendários)
 import * as L from './logic.js';
 import {htmlRelatorio} from './relatorio-email.js';
-import {SUPABASE_URL, SUPABASE_ANON_KEY} from './config.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const $ = (s, el = document) => el.querySelector(s);
@@ -29,6 +28,8 @@ let sb = null, sessao = null;
 const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], sinc: null, hoje: null};
 
 async function carregarSupabase() {
+  const {SUPABASE_URL, SUPABASE_ANON_KEY} = await import('/api/config');
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error('Faltam SUPABASE_URL e SUPABASE_ANON_KEY nas variáveis da Vercel.');
   const {createClient} = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 }
@@ -403,7 +404,15 @@ function telaConfig() {
   const selCli = h('select', {}, linhas.map((c) => h('option', {value: c.nome}, nomeCliente(c.nome))));
   const grade = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Rede'), campos.map((c) => h('th', {}, c.replace('_', ' '))))),
     h('tbody', {}, redes.map((r) => h('tr', {'data-rede': r}, h('td', {}, h('b', {}, r)), campos.map((c) => h('td', {}, h('input', {type: 'number', min: 0, 'data-c': c, style: {width: '110px'}})))))));
-  return casca('Configurações', 'Clientes, e-mails e resultados das redes', null,
+  const novaPessoa = {email: '', nome: '', papel: ''};
+  const equipeBox = h('div', {class: 'card sec'}, h('h2', {}, 'Equipe com acesso ao painel'), h('div', {class: 'sub'}, 'Quem estiver aqui entra no painel com o próprio e-mail.'),
+    h('div', {class: 'acoes-topo'}, h('input', {placeholder: 'e-mail', oninput: (e) => (novaPessoa.email = e.target.value.trim())}),
+      h('input', {placeholder: 'nome', oninput: (e) => (novaPessoa.nome = e.target.value)}), h('input', {placeholder: 'função', oninput: (e) => (novaPessoa.papel = e.target.value)}),
+      h('button', {class: 'btn', onclick: async () => {
+        if (!/^[^@\s]+@[^@\s]+$/.test(novaPessoa.email) || !novaPessoa.nome) return toast('Preencha e-mail e nome.');
+        try { await salvar('equipe', [novaPessoa], 'email'); if (!DEMO) toast(`${novaPessoa.nome} pode entrar no painel.`); } catch (e) { toast(e.message); }
+      }}, 'Dar acesso')));
+  return casca('Configurações', 'Clientes, equipe e resultados das redes', null, equipeBox,
     h('div', {class: 'card'}, h('h2', {}, 'Clientes'), h('div', {class: 'sub'}, 'O código precisa ser igual ao nome usado nos cards do Trello.'), h('div', {class: 'tabela'}, tab),
       h('div', {style: {marginTop: '12px'}}, h('button', {class: 'btn', onclick: async () => { try { await salvar('clientes', linhas, 'nome'); if (!DEMO) toast('Clientes salvos.'); } catch (e) { toast(e.message); } }}, 'Salvar clientes'))),
     h('div', {class: 'card sec'}, h('h2', {}, 'Resultados nas redes do mês'), h('div', {class: 'sub'}, `Preencha os números de ${L.fmtData(mes).slice(3)} enquanto o Instagram não está conectado. Eles aparecem no relatório do cliente.`),

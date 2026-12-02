@@ -151,16 +151,15 @@ begin
     execute format('drop policy if exists equipe_le on %I', t);
     execute format('create policy equipe_le on %I for select to authenticated using (public.eh_equipe())', t);
   end loop;
-  foreach t in array array['clientes','social_metricas','relatorio_notas','calendario','links_aprovacao'] loop
+  foreach t in array array['equipe','clientes','social_metricas','relatorio_notas','calendario','links_aprovacao'] loop
     execute format('drop policy if exists equipe_escreve on %I', t);
     execute format('create policy equipe_escreve on %I for all to authenticated using (public.eh_equipe()) with check (public.eh_equipe())', t);
   end loop;
 end $$;
 
--- Equipe inicial: troque pelos e-mails reais antes de rodar
+-- Primeiro acesso: a Cilene. O resto da equipe ela libera depois em Configurações → Equipe.
 insert into equipe (email, nome, papel) values
-  ('cilene@SEU-DOMINIO.com.br', 'Cilene Almeida', 'Gestão'),
-  ('luana@SEU-DOMINIO.com.br',  'Luana Brito',    'Atendimento e postagem')
+  ('cilene@mzen.com.br', 'Cilene Almeida', 'Gestão')
 on conflict (email) do nothing;
 
 insert into clientes (nome, nome_exibicao) values

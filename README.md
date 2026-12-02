@@ -27,10 +27,9 @@ Abra `index.html?demo` e `aprovar.html?demo` num servidor local (por exemplo `np
 
 ### 1. Supabase
 1. Crie um projeto em supabase.com (ou use o que já existe).
-2. **SQL Editor → New query**: cole o conteúdo de `supabase/schema.sql`. **Antes de rodar, troque os dois e-mails da equipe no fim do arquivo** pelos reais. Depois clique em **Run**.
+2. **SQL Editor → New query**: cole o conteúdo de `supabase/schema.sql` e clique em **Run**. O primeiro acesso é do e-mail `cilene@mzen.com.br` (troque no fim do arquivo se for outro). O resto da equipe você libera depois em **Configurações → Equipe**.
 3. **Authentication → URL Configuration**: em *Site URL* coloque o endereço do app (ex.: `https://painel.mzen.com.br`).
-4. **Project Settings → API**: copie a *Project URL*, a chave *anon* e a chave *service_role*.
-5. Cole a URL e a chave *anon* em `assets/config.js`.
+4. **Project Settings → API**: copie a *Project URL*, a chave *anon* e a chave *service_role*. Elas vão nas variáveis da Vercel (não é preciso editar nenhum arquivo).
 
 ### 2. Trello
 1. Entre em https://trello.com/power-ups/admin, crie um Power-Up (pode ser "Mzen Painel") e gere a **API key**.
