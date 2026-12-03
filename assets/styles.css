@@ -249,3 +249,31 @@ tr.clica{cursor:pointer} tr.clica:hover td{background:#FAF8FF}
 .cli-saude ul{list-style:none;margin:0;padding:0;font-size:13px;display:flex;flex-direction:column;gap:3px}
 .cli-saude li{display:flex;justify-content:space-between;gap:8px} .cli-saude li span{color:var(--muted)}
 .cli-saude .dica{margin-top:8px;font-size:13px;font-weight:600;background:var(--soft);border-radius:8px;padding:6px 8px}
+
+/* ---------- Gestão ---------- */
+.menu-sec{margin:16px 12px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#8E88A8}
+.termometro{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;margin-top:12px}
+.termo{border:1px solid var(--line);border-left:5px solid var(--c);border-radius:14px;padding:12px;background:#fff;animation:sobe .45s both;display:flex;flex-direction:column;gap:6px}
+.termo .cab{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.gauge{text-align:center;min-width:64px} .gauge b{display:block;font-size:26px;font-weight:900;color:var(--c);line-height:1} .gauge span{font-size:11px;color:var(--c);font-weight:700;text-transform:uppercase}
+.termo .barrinha i{background:var(--c)}
+.motivos{margin:0;padding-left:16px;font-size:13px;color:var(--muted)}
+.termo .dica{font-size:13px;font-weight:600;background:var(--soft);border-radius:8px;padding:6px 8px}
+.acoes-mini{display:flex;gap:6px;flex-wrap:wrap} .acoes-mini .btn{padding:6px 10px;font-size:12px}
+.aviso-g{background:#FFF5E5;border:1px solid #F7D9A8;border-radius:12px;padding:10px 14px;margin-top:14px;font-size:14px}
+.mini-barra{width:90px;height:8px;background:var(--line);border-radius:99px;overflow:hidden} .mini-barra i{display:block;height:100%;border-radius:99px}
+.rodape-conta{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.rodape-conta>div{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+.rodape-conta b{font-size:18px;color:var(--fg)} .rodape-conta .total{background:#E9F8F1} .rodape-conta .total b.bad{color:var(--bad)} .rodape-conta .total b.ok{color:var(--ok)}
+.rateio input{text-align:right} .rateio tfoot td{border-top:2px solid var(--line)}
+.lista-g{list-style:none;margin:8px 0 12px;padding:0;display:flex;flex-direction:column;gap:6px}
+.lista-g li{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed var(--line);padding-bottom:6px}
+button.link{background:none;border:0;color:var(--roxo);padding:0 4px;font-size:12px} button.link.bad{color:var(--bad);font-size:14px}
+.form{display:flex;flex-direction:column;gap:10px} .form.duas{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)} .form label.check{flex-direction:row;align-items:center;gap:8px;margin-top:18px}
+.form input,.form select{width:100%}
+.custos{display:flex;flex-direction:column;gap:6px} .linha-custo{display:flex;gap:6px;align-items:center} .linha-custo input:first-child{flex:1}
+.resumo-ev{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:14px;background:var(--soft);border-radius:10px;padding:8px 12px}
+.preco{background:var(--soft);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;gap:8px}
+.modal .caixa{max-height:90vh;overflow:auto}
+@media (max-width:900px){.rodape-conta{grid-template-columns:1fr 1fr}.form.duas{grid-template-columns:1fr}}

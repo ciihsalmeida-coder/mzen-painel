@@ -482,3 +482,111 @@ export function carteira(cards, metricas, hoje) {
   }
   return out.sort((a, b) => a.nota - b.nota || b.esperando - a.esperando);
 }
+
+// =================== GESTÃO (só Cilene) ===================
+export const SEMAFORO = (pct) => (pct == null ? 'cinza' : pct >= 40 ? 'ok' : pct >= 25 ? 'warn' : 'bad');
+const ATIVO = (c) => c.status !== 'encerrado';
+
+// Estimativa de % do tempo de cada pessoa por cliente, pelo volume de cards dos últimos 30 dias
+export function estimarAlocacao(cards, hoje) {
+  const i30 = mais(hoje, -30);
+  const conta = (filtro) => {
+    const m = {};
+    for (const c of cards) {
+      if (!ehCliente(c.cliente) || !filtro(c)) continue;
+      const recente = c.aberto || (c.etapa === 'Postado' && c.data_post && c.data_post > i30 && c.data_post <= hoje);
+      if (recente) m[c.cliente] = (m[c.cliente] || 0) + 1;
+    }
+    const tot = Object.values(m).reduce((a, b) => a + b, 0) || 1;
+    return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Math.round(1000 * v / tot) / 10]));
+  };
+  return {'Débora': conta((c) => c.area === 'Design'), 'Tom': conta((c) => c.area === 'Edição de vídeo'), 'Luana': conta(() => true)};
+}
+
+export function rentabilidade({contratos = [], fornecedores = [], alocacao = [], despesas = [], parametros = {}, cards = [], hoje}) {
+  const aliq = (parametros.aliquota_simples ?? 0) / 100, hora = parametros.valor_hora_cilene ?? 0;
+  const est = estimarAlocacao(cards, hoje);
+  const forn = fornecedores.filter((f) => f.ativo !== false);
+  // por fornecedor: usa o que foi preenchido à mão; se nada foi preenchido para ele, usa a estimativa do Trello
+  const pctDe = {}; const origem = {};
+  for (const f of forn) {
+    const manual = alocacao.filter((a) => a.fornecedor === f.nome && a.pct != null);
+    if (manual.length) { pctDe[f.nome] = Object.fromEntries(manual.map((a) => [a.cliente, +a.pct])); origem[f.nome] = 'manual'; }
+    else if (est[f.nome]) { pctDe[f.nome] = est[f.nome]; origem[f.nome] = 'estimativa'; }
+    else { pctDe[f.nome] = {}; origem[f.nome] = 'sem rateio'; }
+  }
+  const horasCilene = Object.fromEntries(alocacao.filter((a) => a.fornecedor === 'Cilene' && a.horas != null).map((a) => [a.cliente, +a.horas]));
+  const nomes = [...new Set([...contratos.filter(ATIVO).map((c) => c.cliente), ...Object.values(pctDe).flatMap(Object.keys)])];
+  const linhas = nomes.map((cli) => {
+    const ct = contratos.find((c) => c.cliente === cli);
+    const receita = ct && ATIVO(ct) ? +ct.valor_mes || 0 : 0;
+    const imposto = receita * aliq;
+    const equipe = forn.map((f) => ({nome: f.nome, pct: pctDe[f.nome][cli] || 0, valor: (+f.valor_mes || 0) * (pctDe[f.nome][cli] || 0) / 100})).filter((x) => x.valor > 0);
+    const custoEquipe = equipe.reduce((a, x) => a + x.valor, 0);
+    const hc = horasCilene[cli] || 0, custoCilene = hc * hora;
+    const extra = +ct?.custo_extra || 0;
+    const margemCaixa = receita - imposto - custoEquipe - extra;
+    const margem = margemCaixa - custoCilene;
+    return {cliente: cli, contrato: ct || null, receita, imposto, equipe, custoEquipe, horasCilene: hc, custoCilene, extra, margemCaixa, margem,
+      pct: receita ? Math.round(100 * margem / receita) : null, semHoras: !hc && receita > 0};
+  }).sort((a, b) => (a.pct ?? -999) - (b.pct ?? -999));
+  const receita = linhas.reduce((a, l) => a + l.receita, 0);
+  const totalForn = forn.reduce((a, f) => a + (+f.valor_mes || 0), 0);
+  const alocado = linhas.reduce((a, l) => a + l.custoEquipe, 0);
+  const fixas = despesas.reduce((a, d) => a + (+d.valor || 0), 0) + (+parametros.parcela_tributaria || 0);
+  const impostos = linhas.reduce((a, l) => a + l.imposto, 0), extras = linhas.reduce((a, l) => a + l.extra, 0);
+  const lucroCaixa = receita - impostos - totalForn - extras - fixas;
+  const horasCil = linhas.reduce((a, l) => a + l.horasCilene, 0);
+  return {linhas, origem, resumo: {receita, totalForn, naoAlocado: totalForn - alocado, fixas, impostos, extras, lucroCaixa,
+    lucroPct: receita ? Math.round(100 * lucroCaixa / receita) : null, equipePct: receita ? Math.round(100 * totalForn / receita) : null,
+    horasCilene: horasCil, valorHorasCilene: horasCil * hora,
+    maior: linhas.filter((l) => l.receita).sort((a, b) => b.receita - a.receita)[0] || null}};
+}
+
+// Risco de perder o cliente (0 = tranquilo, 100 = saindo)
+export function retencao({contratos = [], cards = [], envios = [], reunioes = [], hoje, rent}) {
+  const i30 = mais(hoje, -30);
+  return contratos.filter((c) => c.status !== 'encerrado').map((ct) => {
+    const cli = ct.cliente; const cs = cards.filter((c) => c.cliente === cli);
+    const motivos = []; let r = 0;
+    if (ct.status === 'cancelando') { r = 100; motivos.push('Avisou que vai sair'); }
+    if (ct.status === 'aviso') { r += 40; motivos.push('Em aviso / renegociação'); }
+    if (ct.risco_manual === 'alto') { r += 35; motivos.push('Você marcou risco alto'); } else if (ct.risco_manual === 'medio') { r += 15; motivos.push('Você marcou risco médio'); }
+    const rel = envios.filter((e) => e.cliente === cli && e.tipo === 'relatorio').map((e) => String(e.enviado_em).slice(0, 10)).sort().pop();
+    const diasRel = rel ? difDias(hoje, rel) : null;
+    if (diasRel == null) { r += 20; motivos.push('Nunca recebeu relatório pelo painel'); } else if (diasRel > 35) { r += 20; motivos.push(`Último relatório há ${diasRel} dias`); }
+    const reu = reunioes.filter((x) => x.cliente === cli).map((x) => x.data).sort().pop();
+    const diasReu = reu ? difDias(hoje, reu) : null;
+    if (diasReu == null || diasReu > 30) { r += 10; motivos.push(diasReu == null ? 'Sem contato registrado' : `Último contato há ${diasReu} dias`); }
+    const entregues = cs.filter((c) => c.etapa === 'Postado' && c.data_post > i30 && c.data_post <= hoje).length;
+    const abertos = cs.filter((c) => c.aberto).length;
+    if (!entregues && abertos) { r += 20; motivos.push('Nenhuma entrega no mês (cliente sente que "não teve nada")'); }
+    const atrasos = cs.filter((c) => c.fora_prazo && c.etapa !== 'Aguardando cliente').length;
+    if (atrasos >= 3) { r += 15; motivos.push(`${atrasos} atrasos da Mzen`); } else if (atrasos) { r += 5; motivos.push(`${atrasos} ${atrasos === 1 ? 'atraso' : 'atrasos'} da Mzen`); }
+    const esp = cs.filter((c) => c.aberto && c.etapa === 'Aguardando cliente');
+    const maxEsp = Math.max(0, ...esp.map((c) => c.dias_na_etapa));
+    if (maxEsp > 14) { r += 10; motivos.push(`Cliente sem aprovar há ${maxEsp} dias (desengajado?)`); }
+    if (ct.renovacao) { const d = difDias(ct.renovacao, hoje); if (d >= 0 && d <= 45) { r += 10; motivos.push(`Renovação em ${d} dias`); } }
+    const rr = rent?.linhas.find((l) => l.cliente === cli);
+    r = Math.min(100, r);
+    const nivel = r >= 60 ? 'Risco' : r >= 30 ? 'Atenção' : 'Saudável';
+    const acao = ct.status === 'cancelando' ? 'Entrevista de saída + proposta de reativação em 60 dias'
+      : diasRel == null || diasRel > 35 ? 'Mandar o relatório do mês com os números'
+      : !entregues && abertos ? 'Mostrar o que está em produção (relatório parcial)'
+      : diasReu == null || diasReu > 30 ? 'Marcar uma conversa de 20 min'
+      : maxEsp > 14 ? 'Ligar e aprovar em lote'
+      : atrasos >= 3 ? 'Resolver os atrasos antes do cliente perceber'
+      : r >= 30 ? 'Reunião de alinhamento + entregar algo além do escopo' : 'Manter o ritmo';
+    return {cliente: cli, valor: +ct.valor_mes || 0, status: ct.status, risco: r, nivel, motivos, acao, diasRel, diasReu, entregues, atrasos, maxEsp,
+      margemPct: rr?.pct ?? null, renovacao: ct.renovacao};
+  }).sort((a, b) => b.risco - a.risco || b.valor - a.valor);
+}
+
+export const DIARIAS = [['Foto', 700], ['Vídeo', 700], ['Editor', 700], ['Social', 600], ['Assistente', 500]];
+export const PRODUTOS = [['Pontual Essencial', 3800], ['Pontual Pro (mesmo dia)', 6500], ['Pontual Premium (multicâmera)', 11500], ['Anual · 4 eventos (mês)', 4000], ['Anual · 8 eventos (mês)', 5500], ['Anual · 12+ eventos (mês)', 7500], ['Avulso', 0]];
+export function contaEvento(ev, aliquota = 0) {
+  const custo = (ev.custos || []).reduce((a, c) => a + (+c.qtd || 1) * (+c.valor || 0), 0);
+  const imposto = (+ev.valor || 0) * aliquota / 100;
+  const margem = (+ev.valor || 0) - custo - imposto;
+  return {custo, imposto, margem, pct: +ev.valor ? Math.round(100 * margem / ev.valor) : null};
+}

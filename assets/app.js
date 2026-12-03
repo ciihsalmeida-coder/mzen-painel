@@ -25,7 +25,8 @@ function toast(msg) { const t = h('div', {class: 'toast'}, msg); document.body.a
 
 // ---------------- dados ----------------
 let sb = null, sessao = null;
-const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], eu: null, sinc: null, hoje: null};
+const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], eu: null, sinc: null, hoje: null,
+  g: {contratos: [], fornecedores: [], alocacao: [], despesas: [], parametros: {}, reunioes: [], eventos: [], envios: []}};
 
 async function carregarSupabase() {
   const {SUPABASE_URL, SUPABASE_ANON_KEY} = await import('/api/config');
@@ -48,8 +49,9 @@ async function carregarDados() {
     const [cards, acoes, itens, clientes, calendario] = await Promise.all(['cards', 'acoes', 'checklist_itens', 'clientes', 'calendario'].map(j));
     Object.assign(estado, {cards, acoes, itens, clientes, calendario, redes: [], notas: [], hoje: '2026-12-02',
       recados: [{id: 1, para: 'todos', de: 'Cilene', texto: 'Luana, prioridade hoje: postar os aprovados da Feaduaneiros e ligar para a First. 💜', criado_em: '2026-12-02T11:00:00Z'}],
-      eu: {email: 'demo', nome: new URLSearchParams(location.search).get('demo') || 'Cilene Almeida'},
+      eu: {email: 'demo', nome: new URLSearchParams(location.search).get('demo') || 'Cilene Almeida', papel: 'Gestão'},
       sinc: {em: '2026-12-02T20:50:00Z', ok: true, detalhe: 'dados de demonstração'}});
+    const g = await j('gestao'); if (g && !Array.isArray(g)) estado.g = g;
   } else {
     const desde = new Date(Date.now() - 40 * 864e5).toISOString();
     const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe] = await Promise.all([
@@ -60,6 +62,12 @@ async function carregarDados() {
     Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe,
       eu: equipe.find((e) => e.email.toLowerCase() === meuEmail) || {email: meuEmail, nome: meuEmail},
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
+    if (souGestao()) {
+      const t = (n, q) => tudo(n, q).catch(() => []);
+      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios] = await Promise.all([
+        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios')]);
+      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
+    }
   }
   estado.cp = L.comPrazo(estado.cards);
 }
@@ -115,15 +123,19 @@ function donut(dados) {
 // ---------------- telas ----------------
 const MENU = [['#/', 'Visão geral'], ['#/luana', 'Jornada da Luana 🎮'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'],
   ['#/semana', 'Programação da semana'], ['#/envios', 'Relatórios e envios'], ['#/config', 'Configurações']];
+const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
+const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
+const MENU_GESTAO = [['#/carteira', 'Carteira e retenção 🛡️'], ['#/rentabilidade', 'Rentabilidade 💰'], ['#/produtora', 'Produtora 🎬']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
 function casca(titulo, sub, acoes, ...conteudo) {
   const rota = location.hash || '#/';
   const ativo = MENU.filter(([r]) => r === '#/' ? rota === '#/' : rota.startsWith(r)).map(([r]) => r)[0] ||
-    (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : '#/');
+    (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : MENU_GESTAO.some(([r]) => rota.startsWith(r)) ? null : '#/');
   return h('div', {class: 'app'},
     h('nav', {class: 'side'}, h('div', {class: 'marca'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'})),
       MENU.map(([r, t]) => h('a', {href: r, class: r === ativo ? 'on' : null}, t)),
+      souGestao() ? [h('div', {class: 'menu-sec'}, 'Só você vê'), MENU_GESTAO.map(([r, t]) => h('a', {href: r, class: rota.startsWith(r) ? 'on' : null}, t))] : null,
       h('div', {class: 'rodape'}, estado.sinc ? `Trello lido em ${new Date(estado.sinc.em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})}` : '',
         h('br'), DEMO ? 'Modo demonstração' : h('button', {onclick: async () => { await sb.auth.signOut(); location.reload(); }}, 'Sair'))),
     h('main', {class: 'main'},
@@ -590,6 +602,225 @@ function telaSemana() {
     sem.length ? h('p', {class: 'muted sec'}, 'Sem posts nesta semana: ' + sem.map((x) => nomeCliente(x.c.nome)).join(', ') + '.') : null);
 }
 
+// =================== GESTÃO (só a Cilene vê) ===================
+const brl = (v) => (v == null || isNaN(v) ? '—' : Number(v).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL', maximumFractionDigits: 0}));
+const corSem = {ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)', cinza: '#B4B1C3'};
+const corRisco = {'Risco': 'var(--bad)', 'Atenção': 'var(--warn)', 'Saudável': 'var(--ok)'};
+const calcRent = () => L.rentabilidade({...estado.g, cards: estado.cp, hoje: estado.hoje});
+async function recarregar(msg) { if (msg && !DEMO) toast(msg); if (!DEMO) await carregarDados(); rotear(); }
+
+function modalForm(titulo, campos, aoSalvar) {
+  const vals = {};
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '520px'}}, h('h2', {}, titulo),
+    h('div', {class: 'form'}, campos.map((c) => {
+      vals[c.k] = c.v ?? '';
+      const el = c.opcoes ? h('select', {onchange: (e) => (vals[c.k] = e.target.value)}, c.opcoes.map(([v, t]) => h('option', {value: v, selected: String(v) === String(c.v ?? '')}, t)))
+        : c.tipo === 'area' ? h('textarea', {rows: 3, oninput: (e) => (vals[c.k] = e.target.value)}, c.v || '')
+        : h('input', {type: c.tipo || 'text', value: c.v ?? '', placeholder: c.ph || '', oninput: (e) => (vals[c.k] = e.target.value)});
+      return h('label', {}, h('span', {}, c.t), el);
+    })),
+    h('div', {class: 'linha', style: {display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px'}},
+      h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'),
+      h('button', {class: 'btn', onclick: async () => { try { await aoSalvar(vals); m.remove(); } catch (e) { toast(e.message); } }}, 'Salvar'))));
+  document.body.append(m);
+}
+const num = (v) => (v === '' || v == null ? null : +String(v).replace(',', '.'));
+
+function telaCarteira() {
+  const rent = calcRent();
+  const ret = L.retencao({...estado.g, cards: estado.cp, hoje: estado.hoje, rent});
+  const rec = rent.resumo.receita;
+  const emRisco = ret.filter((r) => r.nivel === 'Risco');
+  const valorRisco = emRisco.reduce((a, r) => a + r.valor, 0);
+  const maior = rent.resumo.maior;
+  const renov = estado.g.contratos.filter((c) => c.renovacao && L.difDias(c.renovacao, estado.hoje) >= 0 && L.difDias(c.renovacao, estado.hoje) <= 60);
+  const registrar = (cli) => modalForm(`Registrar contato · ${nomeCliente(cli)}`, [
+    {k: 'tipo', t: 'Tipo', v: 'reunião', opcoes: ['reunião', 'ligação', 'relatório', 'proposta', 'elogio', 'reclamação'].map((x) => [x, x])},
+    {k: 'data', t: 'Data', tipo: 'date', v: estado.hoje}, {k: 'nota', t: 'O que foi falado', tipo: 'area'}],
+    async (v) => { await salvar('reunioes', [{cliente: cli, tipo: v.tipo, data: v.data, nota: v.nota || null}]); await recarregar('Contato registrado.'); });
+  const editar = (cli) => {
+    const c = estado.g.contratos.find((x) => x.cliente === cli) || {cliente: cli};
+    modalForm(`Contrato · ${nomeCliente(cli)}`, [
+      {k: 'valor_mes', t: 'Valor por mês (R$)', tipo: 'number', v: c.valor_mes},
+      {k: 'status', t: 'Situação', v: c.status || 'ativo', opcoes: [['ativo', 'Ativo'], ['aviso', 'Em aviso / renegociando'], ['cancelando', 'Avisou que vai sair'], ['encerrado', 'Encerrado']]},
+      {k: 'risco_manual', t: 'Sua percepção de risco', v: c.risco_manual || '', opcoes: [['', '—'], ['baixo', 'Baixo'], ['medio', 'Médio'], ['alto', 'Alto']]},
+      {k: 'renovacao', t: 'Renovação / fim do contrato', tipo: 'date', v: c.renovacao || ''},
+      {k: 'dia_recebe', t: 'Dia que recebe', tipo: 'number', v: c.dia_recebe}, {k: 'custo_extra', t: 'Ferramentas só desse cliente (R$/mês)', tipo: 'number', v: c.custo_extra},
+      {k: 'escopo', t: 'Escopo', tipo: 'area', v: c.escopo}, {k: 'observacoes', t: 'Observações', tipo: 'area', v: c.observacoes}],
+      async (v) => { await salvar('contratos', [{cliente: cli, valor_mes: num(v.valor_mes) || 0, status: v.status, risco_manual: v.risco_manual || null, renovacao: v.renovacao || null,
+        dia_recebe: num(v.dia_recebe), custo_extra: num(v.custo_extra) || 0, escopo: v.escopo || null, observacoes: v.observacoes || null, atualizado_em: new Date().toISOString()}], 'cliente'); await recarregar('Contrato salvo.'); });
+  };
+  const semContrato = [...new Set(estado.cp.filter((c) => L.ehCliente(c.cliente) && c.aberto).map((c) => c.cliente))].filter((n) => !estado.g.contratos.some((c) => c.cliente === n));
+  return casca('Carteira e retenção', 'Quem pode sair, por quê, e o que fazer antes', [h('a', {class: 'btn sec', href: '#/rentabilidade'}, 'Ver rentabilidade')],
+    h('div', {class: 'grid g4'},
+      kpi('Receita recorrente', brl(rec), `${estado.g.contratos.filter((c) => c.status !== 'encerrado').length} contratos ativos`, 'var(--grad)'),
+      kpi('Receita em risco', brl(valorRisco), `${emRisco.length} ${emRisco.length === 1 ? 'cliente' : 'clientes'} com risco alto`, 'var(--bad)', valorRisco ? 'bad' : ''),
+      kpi('Dependência do maior', maior ? Math.round(100 * maior.receita / rec) + '%' : '—', maior ? `${nomeCliente(maior.cliente)} · acima de 25% é perigoso` : '', 'var(--warn)', maior && maior.receita / rec > 0.25 ? 'warn' : ''),
+      kpi('Lucro do mês', brl(rent.resumo.lucroCaixa), `${pct(rent.resumo.lucroPct)} da receita, antes da sua retirada`, 'var(--ok)', rent.resumo.lucroCaixa < 0 ? 'bad' : '')),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Termômetro de cada cliente'),
+      h('div', {class: 'sub'}, 'O risco sobe quando o cliente fica sem relatório, sem conversa, sem entrega no mês, com atrasos nossos, ou quando você marca risco. Clique em "Registrar contato" depois de cada reunião ou ligação.'),
+      h('div', {class: 'termometro'}, ret.map((r, i) => h('div', {class: 'termo', style: {'--c': corRisco[r.nivel], animationDelay: i * 40 + 'ms'}},
+        h('div', {class: 'cab'}, h('div', {}, h('b', {}, nomeCliente(r.cliente)), h('div', {class: 'muted f'}, `${brl(r.valor)}/mês · margem ${r.margemPct == null ? '—' : r.margemPct + '%'}`)),
+          h('div', {class: 'gauge', title: 'Risco de perder (0 a 100)'}, h('b', {}, r.risco), h('span', {}, r.nivel))),
+        h('div', {class: 'barrinha'}, h('i', {style: {'--w': Math.max(4, r.risco) + '%'}})),
+        h('ul', {class: 'motivos'}, r.motivos.slice(0, 4).map((m) => h('li', {}, m))),
+        h('div', {class: 'dica'}, '👉 ' + r.acao),
+        h('div', {class: 'acoes-mini'}, h('button', {class: 'btn sec', onclick: () => registrar(r.cliente)}, 'Registrar contato'),
+          h('button', {class: 'btn sec', onclick: () => editar(r.cliente)}, 'Contrato'), h('a', {class: 'btn sec', href: '#/cliente/' + encodeURIComponent(r.cliente)}, 'Relatório')))))),
+    renov.length ? h('div', {class: 'card sec'}, h('h2', {}, 'Renovações nos próximos 60 dias'), h('ul', {}, renov.map((c) => h('li', {}, `${nomeCliente(c.cliente)} · ${L.fmtData(c.renovacao)} · ${brl(c.valor_mes)}/mês. Mande a proposta de continuidade 30 dias antes.`)))) : null,
+    semContrato.length ? h('div', {class: 'card sec'}, h('h2', {}, 'Com trabalho no Trello e sem valor cadastrado'),
+      h('div', {class: 'sub'}, 'Esses clientes ocupam a equipe, mas não têm contrato aqui. Se pagam, cadastre o valor; se é cortesia ou evento, você está pagando para trabalhar.'),
+      h('div', {class: 'acoes-topo'}, semContrato.map((n) => h('button', {class: 'btn sec', onclick: () => editar(n)}, '+ ' + nomeCliente(n))))) : null,
+    h('div', {class: 'card sec'}, h('h2', {}, 'Últimos contatos registrados'),
+      estado.g.reunioes.length ? h('div', {class: 'tabela'}, h('table', {}, h('tbody', {}, [...estado.g.reunioes].sort((a, b) => (a.data < b.data ? 1 : -1)).slice(0, 12).map((x) =>
+        h('tr', {}, h('td', {class: 'num'}, L.fmtData(x.data)), h('td', {}, h('b', {}, nomeCliente(x.cliente))), h('td', {}, h('span', {class: 'tag'}, x.tipo)), h('td', {}, x.nota || '')))))) : h('p', {class: 'muted'}, 'Nenhum ainda. Registre a próxima reunião ou ligação.')));
+}
+
+function telaRentabilidade() {
+  const rent = calcRent(); const R = rent.resumo; const g = estado.g;
+  const forn = g.fornecedores.filter((f) => f.ativo !== false);
+  const est = L.estimarAlocacao(estado.cp, estado.hoje);
+  const clientes = rent.linhas.map((l) => l.cliente);
+  // grade de rateio
+  const grade = {}; for (const f of forn) { grade[f.nome] = {}; for (const c of clientes) { const a = g.alocacao.find((x) => x.fornecedor === f.nome && x.cliente === c); grade[f.nome][c] = a?.pct ?? (rent.origem[f.nome] === 'estimativa' ? est[f.nome]?.[c] ?? '' : ''); } }
+  const horas = Object.fromEntries(clientes.map((c) => [c, g.alocacao.find((x) => x.fornecedor === 'Cilene' && x.cliente === c)?.horas ?? '']));
+  const salvarRateio = async () => {
+    const linhas = [];
+    for (const f of forn) for (const c of clientes) { const v = num(grade[f.nome][c]); if (v != null && v !== 0) linhas.push({cliente: c, fornecedor: f.nome, pct: v, horas: null}); }
+    for (const c of clientes) { const v = num(horas[c]); if (v != null && v !== 0) linhas.push({cliente: c, fornecedor: 'Cilene', pct: null, horas: v}); }
+    if (DEMO) return toast('Modo demonstração: nada foi salvo.');
+    await sb.from('alocacao').delete().neq('cliente', '');
+    if (linhas.length) await salvar('alocacao', linhas, 'cliente,fornecedor');
+    await recarregar('Rateio salvo.');
+  };
+  const somaF = (f) => clientes.reduce((a, c) => a + (num(grade[f][c]) || 0), 0);
+  const editarParam = () => modalForm('Parâmetros', [
+    {k: 'aliquota_simples', t: 'Alíquota efetiva do Simples (%)', tipo: 'number', v: g.parametros.aliquota_simples},
+    {k: 'valor_hora_cilene', t: 'Valor da sua hora (R$)', tipo: 'number', v: g.parametros.valor_hora_cilene},
+    {k: 'parcela_tributaria', t: 'Parcela do parcelamento tributário (R$/mês)', tipo: 'number', v: g.parametros.parcela_tributaria}],
+    async (v) => { await salvar('parametros', Object.entries(v).map(([chave, x]) => ({chave, valor: num(x)})), 'chave'); await recarregar('Parâmetros salvos.'); });
+  const editarForn = (f) => modalForm(f ? `Fornecedor · ${f.nome}` : 'Novo fornecedor', [
+    {k: 'nome', t: 'Nome', v: f?.nome}, {k: 'funcao', t: 'Função', v: f?.funcao}, {k: 'valor_mes', t: 'Quanto você paga por mês (R$)', tipo: 'number', v: f?.valor_mes},
+    {k: 'ativo', t: 'Ativo', v: f?.ativo === false ? 'nao' : 'sim', opcoes: [['sim', 'Sim'], ['nao', 'Não']]}],
+    async (v) => { await salvar('fornecedores', [{nome: v.nome.trim(), funcao: v.funcao || null, valor_mes: num(v.valor_mes) || 0, ativo: v.ativo !== 'nao'}], 'nome'); await recarregar('Fornecedor salvo.'); });
+  const editarDesp = () => modalForm('Despesas fixas', g.despesas.map((d) => ({k: d.nome, t: d.nome + ' (R$)', tipo: 'number', v: d.valor})).concat([{k: '__novo', t: 'Nova despesa (nome)', ph: 'ex.: Canva'}, {k: '__valor', t: 'Valor da nova (R$)', tipo: 'number'}]),
+    async (v) => { const ls = g.despesas.map((d) => ({nome: d.nome, valor: num(v[d.nome]) || 0})); if (v.__novo) ls.push({nome: v.__novo, valor: num(v.__valor) || 0}); await salvar('despesas_fixas', ls, 'nome'); await recarregar('Despesas salvas.'); });
+  const semHoras = rent.linhas.filter((l) => l.semHoras).length;
+  return casca('Rentabilidade por cliente', 'Quanto cada cliente paga, quanto custa para a Mzen e o que sobra', [h('button', {class: 'btn sec', onclick: editarParam}, 'Parâmetros')],
+    h('div', {class: 'grid g4'},
+      kpi('Receita do mês', brl(R.receita), 'contratos ativos', 'var(--grad)'),
+      kpi('Equipe e fornecedores', brl(R.totalForn), `${pct(R.equipePct)} da receita · regra: até 65%`, R.equipePct > 65 ? 'var(--bad)' : 'var(--ok)', R.equipePct > 65 ? 'bad' : ''),
+      kpi('Despesas fixas + imposto', brl(R.fixas + R.impostos + R.extras), 'contador, ferramentas, coworking, Simples', 'var(--warn)'),
+      kpi('Sobra no mês', brl(R.lucroCaixa), `${pct(R.lucroPct)} · antes da sua retirada`, R.lucroCaixa >= 0 ? 'var(--ok)' : 'var(--bad)', R.lucroCaixa < 0 ? 'bad' : 'ok')),
+    semHoras ? h('div', {class: 'aviso-g'}, `⚠️ Falta preencher as suas horas em ${semHoras} ${semHoras === 1 ? 'cliente' : 'clientes'}. Sem isso todo cliente parece lucrativo: a sua hora é o custo que mais pesa em contas como a Feaduaneiros.`) : null,
+    h('div', {class: 'card sec'}, h('h2', {}, 'Margem por cliente'), h('div', {class: 'sub'}, 'Verde: 40% ou mais · amarelo: 25 a 40% · vermelho: abaixo de 25% (regra da Mzen: margem mínima de 40%). Já desconta o imposto e a sua hora.'),
+      h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Cliente', 'Recebe', 'Imposto', 'Equipe', 'Sua hora', 'Extras', 'Margem', ''].map((t, i) => h('th', {class: i && i < 7 ? 'r' : null}, t)))),
+        h('tbody', {}, rent.linhas.map((l) => { const sem = L.SEMAFORO(l.pct); return h('tr', {},
+          h('td', {}, h('span', {class: 'ponto', style: {background: corSem[sem]}}), h('b', {}, nomeCliente(l.cliente)), !l.contrato ? h('span', {class: 'tag warn'}, 'sem contrato') : l.contrato.status === 'cancelando' ? h('span', {class: 'tag bad'}, 'saindo') : null),
+          h('td', {class: 'r num'}, brl(l.receita)), h('td', {class: 'r num muted'}, brl(l.imposto)),
+          h('td', {class: 'r num', title: l.equipe.map((e) => `${e.nome}: ${e.pct}% = ${brl(e.valor)}`).join('\n')}, brl(l.custoEquipe)),
+          h('td', {class: 'r num ' + (l.semHoras ? 'muted' : '')}, l.horasCilene ? `${brl(l.custoCilene)} (${l.horasCilene}h)` : '—'),
+          h('td', {class: 'r num muted'}, l.extra ? brl(l.extra) : '—'),
+          h('td', {class: 'r num'}, h('b', {style: {color: corSem[sem]}}, brl(l.margem)), h('div', {class: 'f', style: {color: corSem[sem]}}, l.pct == null ? 'só custo' : l.pct + '%')),
+          h('td', {}, h('div', {class: 'mini-barra'}, h('i', {style: {width: Math.max(0, Math.min(100, l.pct ?? 0)) + '%', background: corSem[sem]}}))));
+        }))),
+      h('div', {class: 'rodape-conta'},
+        h('div', {}, 'Margens dos clientes', h('b', {}, brl(rent.linhas.reduce((a, l) => a + l.margemCaixa, 0)))),
+        h('div', {}, '(−) Equipe não rateada', h('b', {}, brl(R.naoAlocado))),
+        h('div', {}, '(−) Despesas fixas', h('b', {}, brl(R.fixas))),
+        h('div', {class: 'total'}, '= Sobra real da Mzen', h('b', {class: R.lucroCaixa < 0 ? 'bad' : 'ok'}, brl(R.lucroCaixa)))))),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Quanto do tempo de cada um vai para cada cliente'),
+      h('div', {class: 'sub'}, 'Em % do mês de cada pessoa (cada coluna deve somar 100%). Onde estiver escrito "estimativa", calculei pelos cards do Trello dos últimos 30 dias: ajuste e salve. As suas horas são por mês.'),
+      h('div', {class: 'tabela'}, h('table', {class: 'rateio'}, h('thead', {}, h('tr', {}, h('th', {}, 'Cliente'), forn.map((f) => h('th', {class: 'r'}, f.nome, h('div', {class: 'f muted'}, `${brl(f.valor_mes)} · ${rent.origem[f.nome]}`))), h('th', {class: 'r'}, 'Cilene (horas)'))),
+        h('tbody', {}, clientes.map((c) => h('tr', {}, h('td', {}, nomeCliente(c)),
+          forn.map((f) => h('td', {class: 'r'}, h('input', {type: 'number', min: 0, max: 100, step: '0.5', value: grade[f.nome][c], style: {width: '78px'}, oninput: (e) => { grade[f.nome][c] = e.target.value; }}))),
+          h('td', {class: 'r'}, h('input', {type: 'number', min: 0, value: horas[c], style: {width: '78px'}, oninput: (e) => (horas[c] = e.target.value)}))))),
+        h('tfoot', {}, h('tr', {}, h('td', {}, h('b', {}, 'Total')), forn.map((f) => { const sum = Math.round(somaF(f.nome)); return h('td', {class: 'r num ' + (sum && Math.abs(sum - 100) > 2 ? 'warn' : '')}, sum ? sum + '%' : '—'); }), h('td', {class: 'r num'}, R.horasCilene + 'h'))))),
+      h('div', {style: {marginTop: '10px', display: 'flex', gap: '8px'}}, h('button', {class: 'btn', onclick: salvarRateio}, 'Salvar rateio'))),
+    h('div', {class: 'grid g2 sec'},
+      h('div', {class: 'card'}, h('h2', {}, 'Equipe e fornecedores fixos'), h('ul', {class: 'lista-g'}, forn.map((f) => h('li', {}, h('span', {}, h('b', {}, f.nome), ' · ', f.funcao || ''), h('span', {}, brl(f.valor_mes), ' ', h('button', {class: 'link', onclick: () => editarForn(f)}, 'editar'))))),
+        h('button', {class: 'btn sec', onclick: () => editarForn(null)}, '+ Fornecedor')),
+      h('div', {class: 'card'}, h('h2', {}, 'Despesas fixas'), h('ul', {class: 'lista-g'}, g.despesas.map((d) => h('li', {}, h('span', {}, d.nome), h('span', {}, brl(d.valor)))),
+        h('li', {}, h('span', {}, 'Imposto (Simples ' + (g.parametros.aliquota_simples ?? '—') + '%)'), h('span', {}, brl(R.impostos))),
+        g.parametros.parcela_tributaria ? h('li', {}, h('span', {}, 'Parcelamento tributário'), h('span', {}, brl(g.parametros.parcela_tributaria))) : h('li', {class: 'muted'}, h('span', {}, 'Parcelamento tributário'), h('span', {}, 'preencher em Parâmetros'))),
+        h('button', {class: 'btn sec', onclick: editarDesp}, 'Editar despesas'))));
+}
+
+function telaProdutora() {
+  const g = estado.g; const aliq = g.parametros.aliquota_simples || 0;
+  const evs = [...g.eventos].sort((a, b) => ((a.data || '') < (b.data || '') ? 1 : -1));
+  const ano = estado.hoje.slice(0, 4);
+  const ativos = evs.filter((e) => e.status !== 'perdido');
+  const doAno = ativos.filter((e) => (e.data || '').startsWith(ano) && e.status !== 'proposta');
+  const fat = doAno.reduce((a, e) => a + (+e.valor || 0), 0);
+  const marg = doAno.reduce((a, e) => a + L.contaEvento(e, aliq).margem, 0);
+  const receber = ativos.filter((e) => e.status === 'realizado').reduce((a, e) => a + (+e.valor || 0), 0);
+  const pipe = ativos.filter((e) => e.status === 'proposta').reduce((a, e) => a + (+e.valor || 0), 0);
+  const STATUS = [['proposta', 'Proposta enviada'], ['fechado', 'Fechado'], ['realizado', 'Realizado (a receber)'], ['pago', 'Pago'], ['perdido', 'Perdido']];
+  const corSt = {proposta: 'cinza', fechado: '', realizado: 'warn', pago: 'ok', perdido: 'bad'};
+  const editar = (ev) => {
+    const e = ev ? JSON.parse(JSON.stringify(ev)) : {nome: '', cliente: '', data: '', local: '', produto: 'Pontual Essencial', valor: 3800, status: 'proposta', sinal_pago: false, custos: [], observacoes: ''};
+    const linhasCusto = h('div', {class: 'custos'});
+    const resumo = h('div', {class: 'resumo-ev'});
+    const atualiza = () => {
+      const c = L.contaEvento(e, aliq); const sem = L.SEMAFORO(c.pct);
+      resumo.replaceChildren(h('span', {}, 'Custo ', h('b', {}, brl(c.custo))), h('span', {}, 'Imposto ', h('b', {}, brl(c.imposto))),
+        h('span', {}, 'Margem ', h('b', {style: {color: corSem[sem]}}, `${brl(c.margem)} (${c.pct ?? '—'}%)`)), c.pct != null && c.pct < 40 ? h('span', {class: 'bad'}, 'abaixo da margem mínima de 40%') : null);
+    };
+    const desenha = () => { linhasCusto.replaceChildren(...e.custos.map((c, i) => h('div', {class: 'linha-custo'},
+      h('input', {value: c.item, placeholder: 'Item', oninput: (x) => { c.item = x.target.value; }}),
+      h('input', {type: 'number', value: c.qtd ?? 1, min: 1, style: {width: '64px'}, title: 'diárias / quantidade', oninput: (x) => { c.qtd = num(x.target.value); atualiza(); }}),
+      h('input', {type: 'number', value: c.valor, style: {width: '100px'}, title: 'valor unitário', oninput: (x) => { c.valor = num(x.target.value); atualiza(); }}),
+      h('button', {class: 'link bad', onclick: () => { e.custos.splice(i, 1); desenha(); }}, '✕')))); atualiza(); };
+    const campo = (k, t, attrs = {}) => h('label', {}, h('span', {}, t), h('input', {value: e[k] ?? '', ...attrs, oninput: (x) => { e[k] = attrs.type === 'number' ? num(x.target.value) : x.target.value; atualiza(); }}));
+    const selProd = h('select', {onchange: (x) => { e.produto = x.target.value; const p = L.PRODUTOS.find(([n]) => n === e.produto); if (p && p[1]) { e.valor = p[1]; valorInput.value = p[1]; } atualiza(); }}, L.PRODUTOS.map(([n, v]) => h('option', {value: n, selected: n === e.produto}, v ? `${n} · ${brl(v)}` : n)));
+    const valorInput = h('input', {type: 'number', value: e.valor, oninput: (x) => { e.valor = num(x.target.value); atualiza(); }});
+    const m = h('div', {class: 'modal', onclick: (x) => x.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '620px'}},
+      h('h2', {}, ev ? 'Editar evento' : 'Novo evento'),
+      h('div', {class: 'form duas'}, campo('nome', 'Evento'), campo('cliente', 'Cliente / contratante'), campo('data', 'Data', {type: 'date'}), campo('local', 'Local'),
+        h('label', {}, h('span', {}, 'Pacote'), selProd), h('label', {}, h('span', {}, 'Valor cobrado (R$)'), valorInput),
+        h('label', {}, h('span', {}, 'Situação'), h('select', {onchange: (x) => { e.status = x.target.value; }}, STATUS.map(([v, t]) => h('option', {value: v, selected: v === e.status}, t)))),
+        h('label', {class: 'check'}, h('input', {type: 'checkbox', checked: !!e.sinal_pago, onchange: (x) => { e.sinal_pago = x.target.checked; }}), h('span', {}, '50% de sinal recebido'))),
+      h('h3', {style: {margin: '14px 0 6px'}}, 'Custos (diárias e fornecedores)'),
+      h('div', {class: 'acoes-topo', style: {marginBottom: '8px'}}, L.DIARIAS.map(([n, v]) => h('button', {class: 'btn sec', onclick: () => { e.custos.push({item: n, qtd: 1, valor: v}); desenha(); }}, `+ ${n} ${brl(v)}`)),
+        h('button', {class: 'btn sec', onclick: () => { e.custos.push({item: '', qtd: 1, valor: 0}); desenha(); }}, '+ Outro')),
+      linhasCusto, resumo,
+      h('label', {style: {display: 'block', marginTop: '10px'}}, h('span', {class: 'muted f'}, 'Observações'), h('textarea', {rows: 2, oninput: (x) => { e.observacoes = x.target.value; }}, e.observacoes || '')),
+      h('div', {style: {display: 'flex', gap: '8px', justifyContent: 'space-between', marginTop: '12px'}},
+        ev ? h('button', {class: 'btn warn', onclick: async () => { if (DEMO) return toast('Modo demonstração.'); await sb.from('eventos').update({status: 'perdido'}).eq('id', ev.id); m.remove(); await recarregar('Marcado como perdido.'); }}, 'Marcar como perdido') : h('span'),
+        h('div', {style: {display: 'flex', gap: '8px'}}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'),
+          h('button', {class: 'btn', onclick: async () => {
+            if (!e.nome) return toast('Dê um nome ao evento.');
+            const linha = {nome: e.nome, cliente: e.cliente || null, data: e.data || null, local: e.local || null, produto: e.produto, valor: +e.valor || 0, status: e.status, sinal_pago: !!e.sinal_pago,
+              custos: e.custos.filter((c) => c.item || c.valor), observacoes: e.observacoes || null};
+            try {
+              if (DEMO) { toast('Modo demonstração: nada foi salvo.'); return m.remove(); }
+              const r = ev ? await sb.from('eventos').update(linha).eq('id', ev.id) : await sb.from('eventos').insert(linha);
+              if (r.error) throw r.error; m.remove(); await recarregar('Evento salvo.');
+            } catch (err) { toast(err.message); }
+          }}, 'Salvar')))));
+    document.body.append(m); desenha();
+  };
+  return casca('Produtora · eventos', 'Coberturas da Mzen Films: quanto entrou, quanto custou e o que sobrou', [h('button', {class: 'btn', onclick: () => editar(null)}, '+ Novo evento')],
+    h('div', {class: 'grid g4'},
+      kpi(`Faturado em ${ano}`, brl(fat), `${doAno.length} eventos fechados ou feitos`, 'var(--grad)'),
+      kpi('Margem dos eventos', brl(marg), fat ? `${Math.round(100 * marg / fat)}% · regra: mínimo 40%` : '—', 'var(--ok)', fat && marg / fat < 0.4 ? 'warn' : 'ok'),
+      kpi('A receber', brl(receber), 'eventos realizados ainda não pagos', 'var(--warn)', receber ? 'warn' : ''),
+      kpi('Propostas na rua', brl(pipe), `${ativos.filter((e) => e.status === 'proposta').length} propostas`, 'var(--azul)')),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Eventos'), h('div', {class: 'sub'}, 'Regras: 50% de sinal sempre, e todo evento entregue sai com proposta de continuidade (plano anual) antes da entrega final.'),
+      evs.length ? h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Data', 'Evento', 'Cliente', 'Pacote', 'Situação', 'Cobrado', 'Custo', 'Margem', ''].map((t, i) => h('th', {class: i >= 5 && i <= 7 ? 'r' : null}, t)))),
+        h('tbody', {}, evs.map((e) => { const c = L.contaEvento(e, aliq); const sem = L.SEMAFORO(c.pct); return h('tr', {class: 'clica', onclick: () => editar(e)},
+          h('td', {class: 'num'}, e.data ? L.fmtData(e.data) + '/' + e.data.slice(2, 4) : '—'), h('td', {}, h('b', {}, e.nome), e.local ? h('div', {class: 'muted f'}, e.local) : null),
+          h('td', {}, e.cliente ? nomeCliente(e.cliente) : '—'), h('td', {class: 'f'}, e.produto || ''),
+          h('td', {}, h('span', {class: 'tag ' + corSt[e.status]}, (STATUS.find(([v]) => v === e.status) || [, e.status])[1]), e.status === 'fechado' && !e.sinal_pago ? h('span', {class: 'tag bad'}, 'sem sinal') : null),
+          h('td', {class: 'r num'}, brl(e.valor)), h('td', {class: 'r num muted'}, brl(c.custo)),
+          h('td', {class: 'r num'}, h('b', {style: {color: corSem[sem]}}, brl(c.margem)), h('div', {class: 'f', style: {color: corSem[sem]}}, c.pct == null ? '' : c.pct + '%')),
+          h('td', {}, e.status === 'realizado' ? h('span', {class: 'tag warn'}, 'cobrar') : ''));
+        })))) : h('p', {class: 'muted'}, 'Nenhum evento ainda. Clique em "+ Novo evento".')),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Tabela de preços (referência)'), h('div', {class: 'grid g3'}, L.PRODUTOS.filter(([, v]) => v).map(([n, v]) => h('div', {class: 'preco'}, h('b', {}, n), h('span', {}, brl(v))))),
+      h('p', {class: 'muted f', style: {marginTop: '8px'}}, 'Diárias: ' + L.DIARIAS.map(([n, v]) => `${n} ${brl(v)}`).join(' · '))));
+}
+
 async function sincronizarAgora(e) {
   e.target.disabled = true; e.target.textContent = 'Lendo o Trello…';
   try { const j = await chamarApi('/api/sync'); toast(`Atualizado: ${j.cards} cards.`); await carregarDados(); rotear(); }
@@ -603,7 +834,8 @@ function rotear() {
   if (r.startsWith('#/cliente/')) tela = telaCliente(r.slice(10));
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
-  else tela = ({'#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
+  else tela = ({'#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.replaceChildren(tela);
   window.scrollTo(0, 0);
 }
