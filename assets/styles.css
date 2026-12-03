@@ -197,7 +197,7 @@ tr.clica{cursor:pointer} tr.clica:hover td{background:#FAF8FF}
 .recados{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
 .recado{display:flex;gap:12px;align-items:center;background:#FFF8D6;border:1px solid #F5E08A;border-radius:14px;padding:12px 16px;animation:sobe .5s both;transform-origin:top}
 .recado>div{flex:1} .recado .pin{font-size:22px;animation:balanca 2s ease-in-out infinite}
-.hero-game{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:14px;background:var(--grad);background-size:200% 100%;animation:brilho 8s linear infinite alternate;
+.hero-game{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:14px;background:linear-gradient(120deg,#7B2BE9,#4A78E2,#2DB7E0,#4A78E2,#7B2BE9);background-size:200% 100%;animation:brilho 10s linear infinite;
   color:#fff;border-radius:20px;padding:22px;box-shadow:0 10px 30px rgba(91,31,192,.25)}
 .hero-game .muted{color:rgba(255,255,255,.8)}
 .nivel{display:flex;gap:16px;align-items:center}
