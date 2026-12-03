@@ -1,3 +1,4 @@
+import {trelloKey, trelloToken} from './_util.js';
 // Sincroniza Trello → Supabase e manda os avisos do dia por e-mail.
 // Roda sozinho pela Vercel (vercel.json → crons) e pelo botão "Atualizar agora" do app.
 import {db, upsert, usuarioDaEquipe, enviarEmail, enviarWhatsapp, hojeSP, esc, json, precisa} from './_util.js';
@@ -8,7 +9,7 @@ const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julh
 async function trello(caminho) {
   precisa('TRELLO_KEY', 'TRELLO_TOKEN');
   const sep = caminho.includes('?') ? '&' : '?';
-  const r = await fetch(`https://api.trello.com/1/${caminho}${sep}key=${(process.env.TRELLO_KEY || "").trim()}&token=${(process.env.TRELLO_TOKEN || "").trim()}`);
+  const r = await fetch(`https://api.trello.com/1/${caminho}${sep}key=${trelloKey()}&token=${trelloToken()}`);
   if (!r.ok) throw new Error(`Trello ${caminho.split('?')[0]}: ${r.status} ${await r.text()}`);
   return r.json();
 }

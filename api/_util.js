@@ -86,3 +86,7 @@ export async function tokenDoCliente(cliente, criadoPor = 'sistema') {
   return link.token;
 }
 export const baseUrl = (req) => (process.env.APP_URL || `https://${req.headers.host}`).replace(/\/$/, '');
+
+// Aceita a chave/token mesmo se vier texto a mais colado junto
+export const trelloKey = () => ((process.env.TRELLO_KEY || '').match(/[0-9a-f]{32}/i) || [''])[0];
+export const trelloToken = () => ((process.env.TRELLO_TOKEN || '').match(/ATTA[0-9a-f]{40,}/i) || [''])[0];
