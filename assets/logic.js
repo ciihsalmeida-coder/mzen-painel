@@ -398,6 +398,7 @@ export function luana(acoes, cards, itens, hoje, pessoa = 'Luana Brito') {
     {id: 'rapida', icone: '⚡', nome: 'Raio', desc: '10 posts no mesmo dia da aprovação (30 dias)', ok: rapidos >= 10},
     {id: 'p30', icone: '🚀', nome: 'Foguete', desc: '30 postagens em 30 dias', ok: posts >= 30},
     {id: 'envios', icone: '📬', nome: 'Carteira cheia', desc: '20 envios para aprovação em 30 dias', ok: envios >= 20},
+    {id: 'carteira', icone: '💚', nome: 'Carteira saudável', desc: 'Todos os clientes com nota 80 ou mais', ok: (() => { const c = carteira(cards, [], hoje); return c.length > 0 && c.every((x) => x.nota >= 80); })()},
     {id: 'chk', icone: '🏆', nome: 'Checklist perfeito', desc: '100% do checklist do último dia', ok: chk.length > 0 && chk.every((i) => i.feito)},
   ];
   return {xp, nivel, nomeNivel: NIVEIS[nivel - 1], proxNivel: NIVEIS[nivel] || null, noNivel, porNivel: POR_NIVEL, seq, posts, rapidos, envios,
@@ -446,4 +447,38 @@ export function insights(cards, acoes, itens, hoje) {
   const semMes = Object.entries(grupo(cards.filter((c) => ehCliente(c.cliente)), (c) => c.cliente)).filter(([, cs]) => cs.some((c) => c.aberto) && !cs.some((c) => postadoEntre(c, i30, hoje))).map(([k]) => k);
   if (semMes.length) out.push({icone: '👀', tom: 'bad', texto: `${semMes.slice(0, 4).join(', ')} ${semMes.length === 1 ? 'não teve' : 'não tiveram'} nenhuma postagem em 30 dias. É o tipo de cliente que diz "não teve entrega": mande o relatório com o que está em andamento.`});
   return out;
+}
+
+// ---------- Carteira da Luana: como está cada cliente ----------
+export function carteira(cards, metricas, hoje) {
+  const i30 = mais(hoje, -30);
+  const out = [];
+  for (const [cli, cs] of Object.entries(grupo(cards.filter((c) => ehCliente(c.cliente)), (c) => c.cliente))) {
+    const postados = cs.filter((c) => c.etapa === 'Postado' && c.data_post && c.data_post <= hoje).sort((a, b) => (a.data_post < b.data_post ? 1 : -1));
+    const p30 = postados.filter((c) => c.data_post > i30).length;
+    const abertos = cs.filter((c) => c.aberto);
+    if (!p30 && !abertos.length) continue;
+    const semPostar = abertos.filter((c) => c.etapa === 'Aprovado, falta postar');
+    const esperando = abertos.filter((c) => c.etapa === 'Aguardando cliente');
+    const atrasoPost = semPostar.filter((c) => c.dias_na_etapa > 1).length;
+    const maxEsp = Math.max(0, ...esperando.map((c) => c.dias_na_etapa));
+    const ultimo = postados[0]?.data_post || null;
+    const semPost = ultimo ? difDias(hoje, ultimo) : null;
+    const proximos = abertos.filter((c) => c.data_post && c.data_post >= hoje).sort((a, b) => (a.data_post < b.data_post ? -1 : 1));
+    // nota de 0 a 100: quanto a Luana está cuidando bem do cliente
+    let nota = 100;
+    nota -= Math.min(40, atrasoPost * 15);
+    nota -= maxEsp > 14 ? 25 : maxEsp > 7 ? 15 : maxEsp > 3 ? 5 : 0;
+    nota -= semPost == null ? 20 : semPost > 14 ? 25 : semPost > 7 ? 10 : 0;
+    nota = Math.max(0, nota);
+    const status = nota >= 80 ? 'Em dia' : nota >= 55 ? 'Atenção' : 'Crítico';
+    const ig = (metricas || []).filter((m) => m.cliente === cli && /instagram/i.test(m.rede)).sort((a, b) => (a.mes < b.mes ? 1 : -1));
+    const dica = atrasoPost ? `Postar ${atrasoPost === 1 ? 'o aprovado' : 'os ' + atrasoPost + ' aprovados'}`
+      : maxEsp > 7 ? 'Cobrar aprovação (ligar)' : maxEsp > 3 ? 'Cobrar aprovação'
+      : semPost != null && semPost > 7 ? `Sem post há ${semPost} dias: mostrar o que está em produção`
+      : !proximos.length ? 'Sem posts agendados: alinhar pauta' : 'Tudo certo 👏';
+    out.push({cliente: cli, nota, status, p30, semPostar: semPostar.length, atrasoPost, esperando: esperando.length, maxEsp, ultimo, semPost,
+      proximo: proximos[0]?.data_post || null, ig: ig[0] || null, igAnterior: ig[1] || null, dica});
+  }
+  return out.sort((a, b) => a.nota - b.nota || b.esperando - a.esperando);
 }

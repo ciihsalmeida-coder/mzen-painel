@@ -523,6 +523,7 @@ function telaLuana() {
       h('div', {class: 'stat'}, h('div', {class: 'sv'}, '🔥 ' + j.seq), h('div', {class: 'sl'}, j.seq === 1 ? 'dia seguido' : 'dias seguidos')),
       h('div', {class: 'stat'}, h('div', {class: 'sv'}, '⭐ ' + j.xp), h('div', {class: 'sl'}, 'XP em 30 dias')),
       h('div', {class: 'stat'}, h('div', {class: 'sv ' + (atrasados ? 'bad' : 'ok')}, (atrasados ? '⚠️ ' : '✅ ') + atrasados), h('div', {class: 'sl'}, 'aprovados atrasados'))),
+    blocoCarteira(),
     h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
       h('div', {class: 'card'}, h('h2', {}, `Missões de hoje (${pend.length})`), h('div', {class: 'sub'}, 'O que está atrasado vem primeiro. Faça no Trello e clique em Feito. O XP de verdade entra na próxima leitura do Trello.'),
         pend.length ? h('div', {class: 'missoes'}, pend.map(missao)) : h('div', {class: 'vitoria'}, h('div', {class: 'trofeu'}, '🏆'), h('b', {}, 'Todas as missões de hoje concluídas!'), h('div', {class: 'muted'}, 'O feed agradece.')),
@@ -540,6 +541,31 @@ function telaLuana() {
       h('ul', {}, h('li', {}, `+${L.XP.post} XP por post publicado (card em Postados)`), h('li', {}, `+${L.XP.rapido} XP de bônus se postar até 1 dia depois da aprovação`),
         h('li', {}, `+${L.XP.envio} XP por peça enviada para aprovação do cliente`), h('li', {}, `+${L.XP.checklist} XP por item do checklist MZEN concluído`),
         h('li', {}, 'Os níveis sobem com o XP dos últimos 30 dias. Ficar parada faz o nível cair, então mantenha a sequência 🔥'))));
+}
+
+function blocoCarteira() {
+  const cs = L.carteira(estado.cp, estado.redes, estado.hoje);
+  const emDia = cs.filter((c) => c.status === 'Em dia').length;
+  const media = cs.length ? Math.round(cs.reduce((m, c) => m + c.nota, 0) / cs.length) : 0;
+  const cor = {'Em dia': 'var(--ok)', 'Atenção': 'var(--warn)', 'Crítico': 'var(--bad)'};
+  const fmtN = (n) => (n == null ? '—' : Number(n).toLocaleString('pt-BR'));
+  const varia = (a, b, k) => { if (!a || !b || a[k] == null || !b[k]) return null; const v = Math.round(100 * (a[k] - b[k]) / b[k]); return h('span', {class: v >= 0 ? 'ok' : 'bad'}, ` ${v >= 0 ? '▲' : '▼'}${Math.abs(v)}%`); };
+  return h('div', {class: 'card sec'},
+    h('div', {class: 'carteira-topo'}, h('div', {}, h('h2', {}, 'Sua carteira de clientes'),
+      h('div', {class: 'sub'}, 'Como cada cliente está sendo atendido. A nota cai com aprovado sem postar, peça parada com o cliente e muitos dias sem post.')),
+      h('div', {class: 'placar'}, h('div', {}, h('b', {class: 'num'}, `${emDia}/${cs.length}`), h('span', {}, 'clientes em dia')), h('div', {}, h('b', {class: 'num'}, media), h('span', {}, 'nota média')))),
+    h('div', {class: 'carteira'}, cs.map((c, i) => h('div', {class: 'cli-saude', style: {'--c': cor[c.status], animationDelay: i * 40 + 'ms'}},
+      h('div', {class: 'cab'}, h('b', {}, nomeCliente(c.cliente)), h('div', {class: 'nota', title: 'Nota de atendimento (0 a 100)'}, c.nota)),
+      h('div', {class: 'barrinha'}, h('i', {style: {'--w': c.nota + '%'}})),
+      h('ul', {},
+        h('li', {}, h('span', {}, 'Posts em 30 dias'), h('b', {}, c.p30)),
+        h('li', {}, h('span', {}, 'Último post'), h('b', {class: c.semPost > 7 ? 'bad' : ''}, c.ultimo ? (c.semPost === 0 ? 'hoje' : `há ${c.semPost} ${c.semPost === 1 ? 'dia' : 'dias'}`) : '—')),
+        h('li', {}, h('span', {}, 'Aprovados sem postar'), h('b', {class: c.atrasoPost ? 'bad' : ''}, c.semPostar)),
+        h('li', {}, h('span', {}, 'Esperando o cliente'), h('b', {class: c.maxEsp > 7 ? 'bad' : c.maxEsp > 3 ? 'warn' : ''}, c.esperando ? `${c.esperando} (até ${c.maxEsp}d)` : 0)),
+        c.ig ? h('li', {}, h('span', {}, 'Instagram (mês)'), h('b', {}, `${fmtN(c.ig.seguidores)} seg.`, varia(c.ig, c.igAnterior, 'seguidores'))) : null,
+        c.ig?.alcance != null ? h('li', {}, h('span', {}, 'Alcance (mês)'), h('b', {}, fmtN(c.ig.alcance), varia(c.ig, c.igAnterior, 'alcance'))) : null),
+      h('div', {class: 'dica'}, '👉 ' + c.dica)))),
+    !estado.redes.length ? h('p', {class: 'muted f', style: {marginTop: '10px'}}, 'Os números do Instagram (seguidores e alcance) aparecem aqui assim que as contas forem conectadas no Windsor.') : null);
 }
 
 // ---------------- Programação da semana ----------------
