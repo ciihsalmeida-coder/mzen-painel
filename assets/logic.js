@@ -96,7 +96,7 @@ export function transformarTrello(quadros, hoje) {
       const desde = String(d0).slice(0, 10);
       cards.push({id: c.id, area: q.area, cliente: cliente(c.name), card: c.name.trim().slice(0, 140), etapa, aberto,
         data_post: p, desde, dias_na_etapa: aberto ? Math.max(0, difDias(hoje, desde)) : 0,
-        tipo: (c.labels || []).map((l) => l.name).filter((n) => n && !ETIQUETAS_IGNORADAS.has(n)).join(', '), link: c.shortUrl});
+        tipo: (c.labels || []).map((l) => l.name).filter((n) => n && !ETIQUETAS_IGNORADAS.has(n)).join(', '), link: c.shortUrl, titulo: extrairTitulo(c.desc)});
     }
   }
   return {cards, acoes};
@@ -322,10 +322,26 @@ export const ETAPA_CLIENTE = {'Na fila': 'Na fila de produção', 'Em produção
   'Aprovado, falta postar': 'Aprovado, será publicado', 'Aguardando cliente': 'Esperando sua aprovação', 'Postado': 'Publicado'};
 
 // Nome da peça para o cliente: o título do card, ou o formato quando o card só tem data e cliente
+// Título da peça a partir da descrição do card (só a primeira linha útil; nunca guarda o resto do texto)
+const INSTRUCAO = /^(debs|deb|lu|@|obs|ajust|pfv|por favor|refer|link|drive|briefing|copy:?$|legenda:?$|cards?:?$|texto:?$)/i;
+export function extrairTitulo(desc) {
+  if (!desc) return null;
+  if (/senha|password|login\s*:/i.test(desc)) return null;
+  const limpa = (l) => l.replace(/~~[^~]*~~/g, '').replace(/[*_#>`]/g, '').replace(/\\-/g, '').replace(/^\s*[-•]\s*/, '').replace(/\s+/g, ' ').trim();
+  const linhas = String(desc).split(/\n/).map(limpa).filter(Boolean);
+  const t = linhas.find((l) => /^t[ií]tulo\s*:/i.test(l));
+  if (t) return t.replace(/^t[ií]tulo\s*:\s*/i, '').slice(0, 110) || null;
+  const capa = linhas.find((l) => /^(1\.\s*)?capa\s*:/i.test(l));
+  const boa = linhas.find((l) => !INSTRUCAO.test(l) && l.split(' ').length >= 3 && !/^\d+\.\s/.test(l) && !/^https?:/.test(l));
+  const r = boa || (capa ? capa.replace(/^(1\.\s*)?capa\s*:\s*/i, '') : null);
+  return r ? r.slice(0, 110) : null;
+}
+
 export function tituloPeca(c) {
   const t = tiraData(c.card).trim();
   const soCliente = !t || t.toUpperCase() === c.cliente || cliente(t) === c.cliente && t.length < 25;
   if (!soCliente) return t;
+  if (c.titulo) return c.titulo;
   const f = c.tipo ? normalizaFormato(c.tipo.split(', ')[0]) : null;
   return f || (c.area === 'Design' ? 'Peça de design' : 'Vídeo');
 }
@@ -678,13 +694,13 @@ export function conciliacao(cards, posts, hoje, {dias = 30, inicios = {}} = {}) 
     const ps = posts.filter((p) => p.cliente === cli && String(p.data).slice(0, 10) > ini && String(p.data).slice(0, 10) <= hoje)
       .map((p) => ({...p, dia: String(p.data).slice(0, 10), grupo: formatoGrupo(p.tipo), usados: 0}));
     const cs = cards.filter((c) => c.cliente === cli && c.data_post && c.data_post > ini && c.data_post <= hoje && (c.etapa === 'Postado' || c.etapa === 'Aprovado, falta postar' || c.etapa === 'Agendado'))
-      .map((c) => ({card: c, titulo: tituloPeca(c), formato: formatoPeca(c), grupo: formatoGrupo(formatoPeca(c)), soData: !palavras(tiraData(c.card).replace(new RegExp(cli, 'i'), '')).size}));
+      .map((c) => ({card: c, titulo: tituloPeca(c), formato: formatoPeca(c), grupo: formatoGrupo(formatoPeca(c)), soData: !c.titulo && !palavras(tiraData(c.card).replace(new RegExp(cli, 'i'), '')).size}));
     const pares = [];
     for (const c of cs) {
       if (c.grupo === 'Stories') continue;
       for (const p of ps) {
         const d = Math.abs(difDias(p.dia, c.card.data_post));
-        const txt = parecido(c.card.card + ' ' + c.titulo, p.legenda);
+        const txt = parecido(c.card.card + ' ' + c.titulo + ' ' + (c.card.titulo || ''), p.legenda);
         if (d > 3 && txt < 0.5) continue;
         if (d > 12) continue;
         let s = (d === 0 ? 50 : d === 1 ? 38 : d === 2 ? 22 : d === 3 ? 10 : 0) + Math.round(50 * txt);

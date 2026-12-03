@@ -18,7 +18,7 @@ async function trello(caminho) {
 async function lerQuadro(quadro, area, desde) {
   const [listas, cards] = await Promise.all([
     trello(`boards/${quadro}/lists?fields=name&filter=open`),
-    trello(`boards/${quadro}/cards?filter=open&fields=name,idList,labels,dateLastActivity,shortUrl`)]);
+    trello(`boards/${quadro}/cards?filter=open&fields=name,idList,labels,dateLastActivity,shortUrl,desc`)]);
   const acoes = []; let antes = '';
   for (let i = 0; i < 10; i++) {
     const pagina = await trello(`boards/${quadro}/actions?filter=updateCard:idList,createCard,commentCard&limit=1000&since=${desde}` +
