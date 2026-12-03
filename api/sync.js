@@ -47,30 +47,74 @@ async function lerChecklistsMzen(quadro, hoje) {
   return transformarChecklists(diarios, hoje).filter((i) => i.data > new Date(Date.parse(hoje) - 35 * 864e5).toISOString().slice(0, 10) && i.data <= hoje);
 }
 
-// Resultados do Instagram pelo Windsor.ai (opcional): soma o mês corrente por conta e grava em social_metricas.
-// Os nomes dos campos podem ser ajustados em WINDSOR_CAMPOS sem mexer no código.
+// Resultados das redes pelo Windsor.ai: Instagram (Insights e/ou dados públicos) e LinkedIn.
+// Liga cada conta ao cliente pelo @ cadastrado em Configurações ou pelo código do cliente no nome da conta.
+const normaliza = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+async function windsor(conector, campos, de, ate) {
+  const r = await fetch(`https://connectors.windsor.ai/${conector}?api_key=${encodeURIComponent(process.env.WINDSOR_API_KEY.trim())}&date_from=${de}&date_to=${ate}&fields=${campos}`);
+  if (!r.ok) throw new Error(`${conector} ${r.status} ${(await r.text()).slice(0, 120)}`);
+  const j = await r.json(); return j.data || [];
+}
 async function sincronizarRedes(hoje) {
   if (!process.env.WINDSOR_API_KEY) return 'Windsor não configurado';
-  const clientes = await db('clientes?instagram=not.is.null&select=nome,instagram');
-  if (!clientes.length) return 'nenhum cliente com Instagram cadastrado';
-  const porConta = Object.fromEntries(clientes.map((c) => [c.instagram.trim().toLowerCase().replace(/^@/, ''), c.nome]));
-  const campos = process.env.WINDSOR_CAMPOS || 'account_name,date,reach,impressions,follower_count,total_interactions,profile_views';
-  const r = await fetch(`https://connectors.windsor.ai/instagram?api_key=${process.env.WINDSOR_API_KEY}&date_from=${hoje.slice(0, 7)}-01&date_to=${hoje}&fields=${campos}`);
-  if (!r.ok) throw new Error(`Windsor: ${r.status} ${(await r.text()).slice(0, 200)}`);
-  const {data = []} = await r.json();
-  const soma = {};
-  for (const l of data) {
-    const cli = porConta[String(l.account_name || l.username || '').toLowerCase().replace(/^@/, '')];
-    if (!cli) continue;
-    const m = (soma[cli] ||= {cliente: cli, rede: 'Instagram', mes: hoje.slice(0, 7) + '-01', seguidores: null, alcance: 0, impressoes: 0, engajamento: 0, novos_seguidores: 0});
-    m.alcance += +l.reach || 0; m.impressoes += +l.impressions || +l.views || 0; m.engajamento += +l.total_interactions || 0;
-    const seg = +l.followers_count || +l.follower_count_total || null;
-    if (seg) m.seguidores = Math.max(m.seguidores || 0, seg);
-    m.novos_seguidores += +l.follower_count || 0;
-  }
-  const linhas = Object.values(soma);
-  if (linhas.length) await upsert('social_metricas', linhas, 'cliente,rede,mes');
-  return `${linhas.length} clientes com Instagram atualizado`;
+  const clientes = await db('clientes?select=nome,nome_exibicao,instagram');
+  const acha = (conta) => {
+    const n = normaliza(conta); if (!n) return null;
+    const porArroba = clientes.find((c) => c.instagram && normaliza(c.instagram) === n);
+    if (porArroba) return porArroba.nome;
+    const porNome = clientes.filter((c) => n.includes(normaliza(c.nome)) && normaliza(c.nome).length >= 3).sort((a, b) => b.nome.length - a.nome.length)[0];
+    return porNome?.nome || null;
+  };
+  const mesAtual = hoje.slice(0, 7) + '-01';
+  const d = new Date(mesAtual + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 1); const mesAnt = d.toISOString().slice(0, 10);
+  const mesDe = (data) => String(data).slice(0, 7) + '-01';
+  const linhas = {}; const log = [];
+  const linha = (cli, rede, mes) => (linhas[`${cli}|${rede}|${mes}`] ||= {cliente: cli, rede, mes, seguidores: null, novos_seguidores: null, alcance: null, impressoes: null, engajamento: null, posts: null});
+  const soma = (o, k, v) => { if (v == null || isNaN(+v)) return; o[k] = (o[k] || 0) + +v; };
+
+  // Instagram público: seguidores (hoje) e posts/curtidas/comentários dos posts do mês
+  try {
+    const rows = await windsor('instagram_public', 'account_name,profile_followers_count,media_id,media_timestamp,media_like_count,media_comments_count', mesAnt, hoje);
+    const vistos = new Set();
+    for (const l of rows) {
+      const cli = acha(l.account_name); if (!cli) continue;
+      if (l.profile_followers_count) linha(cli, 'Instagram', mesAtual).seguidores = Math.max(linha(cli, 'Instagram', mesAtual).seguidores || 0, +l.profile_followers_count);
+      if (!l.media_id || vistos.has(l.media_id) || !l.media_timestamp) continue; vistos.add(l.media_id);
+      const m = mesDe(l.media_timestamp); if (m !== mesAtual && m !== mesAnt) continue;
+      const o = linha(cli, 'Instagram', m); soma(o, 'posts', 1); soma(o, 'engajamento', (+l.media_like_count || 0) + (+l.media_comments_count || 0));
+    }
+    log.push(`IG público ${vistos.size} posts`);
+  } catch (e) { log.push('IG público: ' + e.message); }
+
+  // Instagram Insights (quando a conta foi conectada com o login do cliente): alcance e visualizações
+  try {
+    const rows = await windsor('instagram', 'account_name,date,reach,views,follower_count,followers_count', mesAnt, hoje);
+    let n = 0;
+    for (const l of rows) {
+      const cli = acha(l.account_name); if (!cli || !l.date) continue; n++;
+      const o = linha(cli, 'Instagram', mesDe(l.date));
+      soma(o, 'alcance', l.reach); soma(o, 'impressoes', l.views); soma(o, 'novos_seguidores', l.follower_count);
+      if (l.followers_count) o.seguidores = Math.max(o.seguidores || 0, +l.followers_count);
+    }
+    log.push(`IG insights ${n} linhas`);
+  } catch (e) { log.push('IG insights: ' + e.message.slice(0, 60)); }
+
+  // LinkedIn das páginas
+  try {
+    const rows = await windsor('linkedin_organic', 'account_name,date,account_analytics_impression_count,account_analytics_total_engagements,followers_gain_organic,organization_follower_count', mesAnt, hoje);
+    for (const l of rows) {
+      const cli = acha(l.account_name); if (!cli || !l.date) continue;
+      const o = linha(cli, 'LinkedIn', mesDe(l.date));
+      soma(o, 'impressoes', l.account_analytics_impression_count); soma(o, 'engajamento', l.account_analytics_total_engagements); soma(o, 'novos_seguidores', l.followers_gain_organic);
+      if (l.organization_follower_count) o.seguidores = Math.max(o.seguidores || 0, +l.organization_follower_count);
+    }
+    log.push(`LinkedIn ok`);
+  } catch (e) { log.push('LinkedIn: ' + e.message.slice(0, 60)); }
+
+  // não apaga seguidores já gravados do mês anterior com null
+  const ls = Object.values(linhas).map((o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => v != null || ['cliente', 'rede', 'mes'].includes(k))));
+  for (const l of ls) await upsert('social_metricas', [l], 'cliente,rede,mes');
+  return `redes: ${ls.length} linhas (${log.join('; ')})`;
 }
 
 export async function sincronizar() {

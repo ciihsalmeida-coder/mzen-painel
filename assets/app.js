@@ -563,7 +563,8 @@ function blocoCarteira() {
         h('li', {}, h('span', {}, 'Aprovados sem postar'), h('b', {class: c.atrasoPost ? 'bad' : ''}, c.semPostar)),
         h('li', {}, h('span', {}, 'Esperando o cliente'), h('b', {class: c.maxEsp > 7 ? 'bad' : c.maxEsp > 3 ? 'warn' : ''}, c.esperando ? `${c.esperando} (até ${c.maxEsp}d)` : 0)),
         c.ig ? h('li', {}, h('span', {}, 'Instagram (mês)'), h('b', {}, `${fmtN(c.ig.seguidores)} seg.`, varia(c.ig, c.igAnterior, 'seguidores'))) : null,
-        c.ig?.alcance != null ? h('li', {}, h('span', {}, 'Alcance (mês)'), h('b', {}, fmtN(c.ig.alcance), varia(c.ig, c.igAnterior, 'alcance'))) : null),
+        c.ig?.alcance != null ? h('li', {}, h('span', {}, 'Alcance (mês)'), h('b', {}, fmtN(c.ig.alcance), varia(c.ig, c.igAnterior, 'alcance')))
+          : c.ig?.engajamento != null ? h('li', {}, h('span', {}, 'Curtidas + coment. (mês)'), h('b', {}, fmtN(c.ig.engajamento), varia(c.ig, c.igAnterior, 'engajamento'))) : null),
       h('div', {class: 'dica'}, '👉 ' + c.dica)))),
     !estado.redes.length ? h('p', {class: 'muted f', style: {marginTop: '10px'}}, 'Os números do Instagram (seguidores e alcance) aparecem aqui assim que as contas forem conectadas no Windsor.') : null);
 }
