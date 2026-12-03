@@ -315,3 +315,6 @@ create table if not exists public.posts_redes (
 alter table public.posts_redes enable row level security;
 drop policy if exists equipe_le on public.posts_redes;
 create policy equipe_le on public.posts_redes for select to authenticated using (public.eh_equipe());
+
+-- Início do acompanhamento (antes disso não pesa nas notas)
+alter table public.clientes add column if not exists inicio date;

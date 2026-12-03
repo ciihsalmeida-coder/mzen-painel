@@ -450,10 +450,13 @@ export function insights(cards, acoes, itens, hoje) {
 }
 
 // ---------- Carteira da Luana: como está cada cliente ----------
-export function carteira(cards, metricas, hoje, posts = []) {
-  const i30 = mais(hoje, -30);
+export function carteira(cards, metricas, hoje, posts = [], inicios = {}) {
   const out = [];
-  for (const [cli, cs] of Object.entries(grupo(cards.filter((c) => ehCliente(c.cliente)), (c) => c.cliente))) {
+  for (const [cli, cs0] of Object.entries(grupo(cards.filter((c) => ehCliente(c.cliente)), (c) => c.cliente))) {
+    const inicio = inicios[cli] && inicios[cli] <= hoje ? inicios[cli] : null;
+    const i30 = [mais(hoje, -30), inicio ? mais(inicio, -1) : null].filter(Boolean).sort().pop();
+    // antes do início do contrato não conta (peças antigas não pesam na nota)
+    const cs = inicio ? cs0.filter((c) => !c.data_post || c.data_post >= inicio || c.aberto && c.etapa !== 'Aprovado, falta postar' && c.etapa !== 'Aguardando cliente') : cs0;
     const postados = cs.filter((c) => c.etapa === 'Postado' && c.data_post && c.data_post <= hoje).sort((a, b) => (a.data_post < b.data_post ? 1 : -1));
     const p30 = postados.filter((c) => c.data_post > i30).length;
     const abertos = cs.filter((c) => c.aberto);
@@ -462,7 +465,7 @@ export function carteira(cards, metricas, hoje, posts = []) {
     const esperando = abertos.filter((c) => c.etapa === 'Aguardando cliente');
     const atrasoPost = semPostar.filter((c) => c.dias_na_etapa > 1).length;
     const maxEsp = Math.max(0, ...esperando.map((c) => c.dias_na_etapa));
-    const ig = posts.filter((p) => p.cliente === cli).map((p) => String(p.data).slice(0, 10)).sort().reverse();
+    const ig = posts.filter((p) => p.cliente === cli && String(p.data).slice(0, 10) > i30).map((p) => String(p.data).slice(0, 10)).sort().reverse();
     const ig30 = ig.filter((d) => d > i30 && d <= hoje).length;
     const temIg = posts.some((p) => p.cliente === cli);
     const ultimo = [postados[0]?.data_post, ig[0]].filter(Boolean).sort().pop() || null;
@@ -472,7 +475,7 @@ export function carteira(cards, metricas, hoje, posts = []) {
     let nota = 100;
     nota -= Math.min(40, atrasoPost * 15);
     nota -= maxEsp > 14 ? 25 : maxEsp > 7 ? 15 : maxEsp > 3 ? 5 : 0;
-    nota -= semPost == null ? 20 : semPost > 14 ? 25 : semPost > 7 ? 10 : 0;
+    nota -= inicio && semPost == null ? 0 : semPost == null ? 20 : semPost > 14 ? 25 : semPost > 7 ? 10 : 0;
     nota = Math.max(0, nota);
     const status = nota >= 80 ? 'Em dia' : nota >= 55 ? 'Atenção' : 'Crítico';
     const igm = (metricas || []).filter((m) => m.cliente === cli && /instagram/i.test(m.rede)).sort((a, b) => (a.mes < b.mes ? 1 : -1));
@@ -481,7 +484,7 @@ export function carteira(cards, metricas, hoje, posts = []) {
       : semPost != null && semPost > 7 ? `Sem post há ${semPost} dias: mostrar o que está em produção`
       : !proximos.length ? 'Sem posts agendados: alinhar pauta' : 'Tudo certo 👏';
     out.push({cliente: cli, nota, status, p30, semPostar: semPostar.length, atrasoPost, esperando: esperando.length, maxEsp, ultimo, semPost,
-      proximo: proximos[0]?.data_post || null, ig: igm[0] || null, igAnterior: igm[1] || null, ig30: temIg ? ig30 : null, dica});
+      inicio, proximo: proximos[0]?.data_post || null, ig: igm[0] || null, igAnterior: igm[1] || null, ig30: temIg ? ig30 : null, dica});
   }
   return out.sort((a, b) => a.nota - b.nota || b.esperando - a.esperando);
 }
@@ -547,26 +550,29 @@ export function rentabilidade({contratos = [], fornecedores = [], alocacao = [],
 }
 
 // Risco de perder o cliente (0 = tranquilo, 100 = saindo)
-export function retencao({contratos = [], cards = [], envios = [], reunioes = [], posts = [], hoje, rent}) {
-  const i30 = mais(hoje, -30);
+export function retencao({contratos = [], cards = [], envios = [], reunioes = [], posts = [], hoje, rent, inicios = {}}) {
   return contratos.filter((c) => c.status !== 'encerrado').map((ct) => {
-    const cli = ct.cliente; const cs = cards.filter((c) => c.cliente === cli);
+    const cli = ct.cliente; const inicio = inicios[cli] && inicios[cli] <= hoje ? inicios[cli] : null;
+    const i30 = [mais(hoje, -30), inicio ? mais(inicio, -1) : null].filter(Boolean).sort().pop();
+    const novo = inicio && difDias(hoje, inicio) < 30;
+    const cs = cards.filter((c) => c.cliente === cli && (!novo || !c.data_post || c.data_post >= inicio));
     const motivos = []; let r = 0;
     if (ct.status === 'cancelando') { r = 100; motivos.push('Avisou que vai sair'); }
     if (ct.status === 'aviso') { r += 40; motivos.push('Em aviso / renegociação'); }
     if (ct.risco_manual === 'alto') { r += 35; motivos.push('Você marcou risco alto'); } else if (ct.risco_manual === 'medio') { r += 15; motivos.push('Você marcou risco médio'); }
     const rel = envios.filter((e) => e.cliente === cli && e.tipo === 'relatorio').map((e) => String(e.enviado_em).slice(0, 10)).sort().pop();
     const diasRel = rel ? difDias(hoje, rel) : null;
-    if (diasRel == null) { r += 20; motivos.push('Nunca recebeu relatório pelo painel'); } else if (diasRel > 35) { r += 20; motivos.push(`Último relatório há ${diasRel} dias`); }
+    if (diasRel == null && !novo) { r += 20; motivos.push('Nunca recebeu relatório pelo painel'); } else if (diasRel > 35) { r += 20; motivos.push(`Último relatório há ${diasRel} dias`); }
     const reu = reunioes.filter((x) => x.cliente === cli).map((x) => x.data).sort().pop();
     const diasReu = reu ? difDias(hoje, reu) : null;
     if (diasReu == null || diasReu > 30) { r += 10; motivos.push(diasReu == null ? 'Sem contato registrado' : `Último contato há ${diasReu} dias`); }
     const temIg = posts.some((p) => p.cliente === cli);
     const noAr = posts.filter((p) => p.cliente === cli && String(p.data).slice(0, 10) > i30 && String(p.data).slice(0, 10) <= hoje).length;
     const entregues = temIg ? noAr : cs.filter((c) => c.etapa === 'Postado' && c.data_post > i30 && c.data_post <= hoje).length;
-    if (temIg && noAr < 8) { r += 15; motivos.push(`Só ${noAr} posts no ar no Instagram em 30 dias`); }
+    if (novo) motivos.push(`Contrato novo: conta a partir de ${fmtData(inicio)}`);
+    if (temIg && noAr < 8 && !novo) { r += 15; motivos.push(`Só ${noAr} posts no ar no Instagram em 30 dias`); }
     const abertos = cs.filter((c) => c.aberto).length;
-    if (!entregues && abertos) { r += 20; motivos.push('Nenhuma entrega no mês (cliente sente que "não teve nada")'); }
+    if (!entregues && abertos && !novo) { r += 20; motivos.push('Nenhuma entrega no mês (cliente sente que "não teve nada")'); }
     const atrasos = cs.filter((c) => c.fora_prazo && c.etapa !== 'Aguardando cliente').length;
     if (atrasos >= 3) { r += 15; motivos.push(`${atrasos} atrasos da Mzen`); } else if (atrasos) { r += 5; motivos.push(`${atrasos} ${atrasos === 1 ? 'atraso' : 'atrasos'} da Mzen`); }
     const esp = cs.filter((c) => c.aberto && c.etapa === 'Aguardando cliente');
@@ -598,18 +604,19 @@ export function contaEvento(ev, aliquota = 0) {
 }
 
 // Conferência: o que o Trello diz que foi postado × o que de fato foi ao ar no Instagram (30 dias)
-export function conferencia(cards, posts, hoje) {
-  const i30 = mais(hoje, -30);
+export function conferencia(cards, posts, hoje, inicios = {}) {
   const clis = [...new Set(posts.map((p) => p.cliente))];
   return clis.map((cli) => {
+    const i30 = [mais(hoje, -30), inicios[cli] ? mais(inicios[cli], -1) : null].filter(Boolean).sort().pop();
     const ps = posts.filter((p) => p.cliente === cli && String(p.data).slice(0, 10) > i30 && String(p.data).slice(0, 10) <= hoje);
     const tr = cards.filter((c) => c.cliente === cli && c.etapa === 'Postado' && c.data_post && c.data_post > i30 && c.data_post <= hoje);
     const trTipo = grupo(tr, (c) => c.area === 'Design' ? 'Design' : 'Vídeo');
     const igTipo = grupo(ps, (p) => p.tipo || 'Post');
     const semanas = Array.from({length: 4}, (_, i) => { const fim = mais(hoje, -7 * i), ini = mais(fim, -7); return ps.filter((p) => { const d = String(p.data).slice(0, 10); return d > ini && d <= fim; }).length; }).reverse();
-    const ultimo = ps.map((p) => String(p.data).slice(0, 10)).sort().pop() || posts.filter((p) => p.cliente === cli).map((p) => String(p.data).slice(0, 10)).sort().pop() || null;
+    const ultimo = ps.map((p) => String(p.data).slice(0, 10)).sort().pop() || null;
+    const inicio = inicios[cli] && inicios[cli] > mais(hoje, -30) ? inicios[cli] : null;
     // compara por DIA (um carrossel ou reels pode ter vários cards de arte no Trello)
-    const diasIg = [...new Set(posts.filter((p) => p.cliente === cli).map((p) => String(p.data).slice(0, 10)))];
+    const diasIg = [...new Set(posts.filter((p) => p.cliente === cli && String(p.data).slice(0, 10) > i30).map((p) => String(p.data).slice(0, 10)))];
     const diasTr = [...new Set(tr.map((c) => c.data_post))].sort();
     const perto = (d) => diasIg.some((x) => Math.abs(difDias(x, d)) <= 1);
     const semPost = diasTr.filter((d) => !perto(d));
@@ -620,7 +627,7 @@ export function conferencia(cards, posts, hoje) {
       mediaEngaj: ps.length ? Math.round(engaj / ps.length) : null,
       diasTrello: diasTr.length, semPost,
       alerta: semPost.length ? `${semPost.length} ${semPost.length === 1 ? 'dia marcado' : 'dias marcados'} como postado no Trello sem post no Instagram: ${semPost.map(fmtData).join(', ')}`
-        : ps.length < 8 ? `Só ${ps.length} posts no Instagram em 30 dias (menos de 2 por semana)` : null,
-      posts: ps.sort((a, b) => (a.data < b.data ? 1 : -1))};
+        : !inicio && ps.length < 8 ? `Só ${ps.length} posts no Instagram em 30 dias (menos de 2 por semana)` : null,
+      inicio, posts: ps.sort((a, b) => (a.data < b.data ? 1 : -1))};
   }).sort((a, b) => b.dif - a.dif || a.instagram - b.instagram);
 }

@@ -282,3 +282,7 @@ button.link{background:none;border:0;color:var(--roxo);padding:0 4px;font-size:1
 .semanas i{display:block;width:12px;background:var(--grad);border-radius:3px 3px 1px 1px}
 tr.linha-alerta td{background:#FFF6F6}
 .lista-posts{margin:6px 0 0;padding-left:16px;font-size:12px;max-width:340px}
+/* valores escondidos até clicar no olhinho */
+.din{transition:filter .2s}
+body:not(.ver-valores) .din{filter:blur(7px);user-select:none;pointer-events:none}
+.olho{white-space:nowrap}
