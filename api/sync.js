@@ -174,6 +174,15 @@ export default async function handler(req, res) {
   if (!cron && !usuario) return json(res, 401, {erro: 'Sem permissão'});
   try {
     const r = await sincronizar();
+    // regra das 48h úteis no calendário: o que foi enviado e não teve resposta vira aprovado
+    let tacitas = 0;
+    const horas = +(process.env.APROVACAO_TACITA_HORAS ?? 48);
+    if (horas) {
+      let lim = new Date(); let uteis = 0; while (uteis < Math.ceil(horas / 24)) { lim = new Date(lim.getTime() - 864e5); const w = lim.getUTCDay(); if (w && w !== 6) uteis++; }
+      const r2 = await db(`calendario?status=eq.enviado&enviado_em=lt.${lim.toISOString()}&select=id`, {method: 'PATCH', headers: {Prefer: 'return=representation'},
+        body: {status: 'aprovado', decidido_em: new Date().toISOString(), decidido_por: `Aprovação automática (${horas}h úteis sem resposta)`}}).catch(() => []);
+      tacitas = Array.isArray(r2) ? r2.length : 0;
+    }
     let email = 'não enviado';
     const noite = /tipo=noite/.test(req.url || '');
     if (cron && noite && process.env.EMAIL_AVISOS) {
@@ -193,7 +202,7 @@ export default async function handler(req, res) {
           parametros: [fmtData(r.hoje), String(urgentes), process.env.APP_URL || 'o painel']}).then(() => (email += ' + WhatsApp')).catch((e) => (email += ' (WhatsApp falhou: ' + e.message + ')'));
       }
     }
-    await db('sincronizacoes', {method: 'POST', body: {ok: true, detalhe: `${r.cards.length} cards, ${r.acoes.length} ações, ${r.itens.length} itens; ${r.redes}; aviso ${email}`}});
+    await db('sincronizacoes', {method: 'POST', body: {ok: true, detalhe: `${r.cards.length} cards, ${r.acoes.length} ações, ${r.itens.length} itens; ${r.redes}; ${tacitas ? tacitas + ' aprovações automáticas; ' : ''}aviso ${email}`}});
     json(res, 200, {ok: true, cards: r.cards.length, acoes: r.acoes.length, itens: r.itens.length, email});
   } catch (e) {
     await db('sincronizacoes', {method: 'POST', body: {ok: false, detalhe: String(e.message).slice(0, 500)}}).catch(() => {});

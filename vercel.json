@@ -11,6 +11,10 @@
     {
       "path": "/api/sync?tipo=noite",
       "schedule": "45 21 * * 1-5"
+    },
+    {
+      "path": "/api/relatorios-mes",
+      "schedule": "0 12 5 * *"
     }
   ],
   "headers": [

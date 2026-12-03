@@ -351,3 +351,7 @@ begin
     execute format('create policy equipe_escreve on public.%I for all to authenticated using (public.eh_equipe()) with check (public.eh_equipe())', t);
   end loop;
 end $$;
+
+alter table public.calendario add column if not exists enviado_em timestamptz;
+alter table public.cards add column if not exists titulo text;
+alter table public.cards add column if not exists briefing_ok boolean;

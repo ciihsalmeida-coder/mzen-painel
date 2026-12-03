@@ -18,7 +18,7 @@ export default async function handler(req, res) {
       const [cli] = await db(`clientes?nome=eq.${encodeURIComponent(link.cliente)}&select=nome,nome_exibicao`);
       const posts = await db(`calendario?cliente=eq.${encodeURIComponent(link.cliente)}&status=in.(enviado,aprovado,ajuste)` +
         `&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,status,comentario_cliente&order=data.asc`);
-      return json(res, 200, {cliente: cli?.nome_exibicao || link.cliente, periodo: link.periodo, posts});
+      return json(res, 200, {cliente: cli?.nome_exibicao || link.cliente, periodo: link.periodo, posts, horas: +(process.env.APROVACAO_TACITA_HORAS ?? 48) || null});
     }
     if (req.method === 'POST') {
       const b = await corpo(req);

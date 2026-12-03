@@ -96,7 +96,7 @@ export function transformarTrello(quadros, hoje) {
       const desde = String(d0).slice(0, 10);
       cards.push({id: c.id, area: q.area, cliente: cliente(c.name), card: c.name.trim().slice(0, 140), etapa, aberto,
         data_post: p, desde, dias_na_etapa: aberto ? Math.max(0, difDias(hoje, desde)) : 0,
-        tipo: (c.labels || []).map((l) => l.name).filter((n) => n && !ETIQUETAS_IGNORADAS.has(n)).join(', '), link: c.shortUrl, titulo: extrairTitulo(c.desc)});
+        tipo: (c.labels || []).map((l) => l.name).filter((n) => n && !ETIQUETAS_IGNORADAS.has(n)).join(', '), link: c.shortUrl, titulo: extrairTitulo(c.desc), briefing_ok: briefingOk(c.desc)});
     }
   }
   return {cards, acoes};
@@ -324,6 +324,14 @@ export const ETAPA_CLIENTE = {'Na fila': 'Na fila de produção', 'Em produção
 // Nome da peça para o cliente: o título do card, ou o formato quando o card só tem data e cliente
 // Título da peça a partir da descrição do card (só a primeira linha útil; nunca guarda o resto do texto)
 const INSTRUCAO = /^(debs|deb|lu\b|@|obs|ajust|pfv|por favor|refer|link|drive|briefing|foto|imagem|cena|take|grava|aqui |mesclar|usar |copy:?$|legenda:?$|cards?:?$|texto:?$|roteiro:?$)/i;
+// Briefing completo = tem título e o texto (arte/roteiro) ou a legenda
+export function briefingOk(desc) {
+  if (desc == null) return null;
+  const d = String(desc);
+  const titulo = /t[ií]tulo\s*:/i.test(d) || !!extrairTitulo(d);
+  const texto = /(texto|roteiro|cards?|legenda|copy)\s*:?\s*\n|legenda\s*:/i.test(d) || d.length > 400;
+  return titulo && texto;
+}
 export function extrairTitulo(desc) {
   if (!desc) return null;
   if (/senha|password|login\s*:/i.test(desc)) return null;
@@ -396,13 +404,15 @@ export function luana(acoes, cards, itens, hoje, pessoa = 'Luana Brito', fechame
   const atrasPost = semPostar.filter((c) => c.dias_na_etapa > 1);
   if (atrasPost.length) missoes.push({id: 'postar', nivel: 'chefao', icone: '🔥', titulo: `Postar ${atrasPost.length} ${atrasPost.length === 1 ? 'material aprovado' : 'materiais aprovados'}`,
     texto: `O cliente já aprovou e ainda não foi ao ar. O mais antigo está esperando há ${atrasPost[0].dias_na_etapa} dias.`, xp: atrasPost.length * (XP.post + XP.rapido), cards: atrasPost});
-  const cobrar = esperando.filter((c) => c.dias_na_etapa > 3);
+  // regra das 48h úteis: passou do prazo, avisa o cliente que segue aprovado e agenda
+  const cobrar = esperando.filter((c) => diasUteis(c.desde, hoje) >= 2);
   const porCli = grupo(cobrar, (c) => c.cliente);
   for (const [cli, cs] of Object.entries(porCli).sort((a, b) => b[1][0].dias_na_etapa - a[1][0].dias_na_etapa)) {
     const max = cs[0].dias_na_etapa;
-    missoes.push({id: 'cobrar-' + cli, nivel: max >= 14 ? 'chefao' : 'missao', icone: max >= 14 ? '📞' : '💬', cliente: cli,
-      titulo: !ehCliente(cli) ? `Cobrar aprovação das peças de ${cli}` : max >= 14 ? `Ligar para ${cli}` : `Cobrar aprovação de ${cli}`,
-      texto: `${plural(cs.length, 'peça parada', 'peças paradas')} com o cliente há até ${max} dias.`, xp: 5, cards: cs});
+    missoes.push({id: 'tacita-' + cli, nivel: max >= 7 ? 'chefao' : 'missao', icone: '⏱️', cliente: cli,
+      titulo: `Prazo de 48h vencido: ${cli}`,
+      texto: `${plural(cs.length, 'peça sem resposta', 'peças sem resposta')} há mais de 2 dias úteis (até ${max} dias). Pela regra, seguem aprovadas: mande a mensagem ao cliente, agende e mova para Agendado.`,
+      xp: 5 * cs.length, cards: cs, mensagem: mensagemTacita(cli, cs)});
   }
   const noPrazo = semPostar.filter((c) => c.dias_na_etapa <= 1);
   if (noPrazo.length) missoes.push({id: 'postar-hoje', nivel: 'missao', icone: '📲', titulo: `Postar ${plural(noPrazo.length, 'peça aprovada', 'peças aprovadas')} ainda no prazo`,
@@ -466,6 +476,9 @@ export function insights(cards, acoes, itens, hoje) {
   if (ord.length >= 3) out.push({icone: '🗓️', tom: '', texto: `Nos últimos 90 dias, ${nomesD[ord[0][0]]} foi o dia com mais posts (${ord[0][1]}) e ${nomesD[ord[ord.length - 1][0]]} o com menos (${ord[ord.length - 1][1]}).`});
   const semMes = Object.entries(grupo(cards.filter((c) => ehCliente(c.cliente)), (c) => c.cliente)).filter(([, cs]) => cs.some((c) => c.aberto) && !cs.some((c) => postadoEntre(c, i30, hoje))).map(([k]) => k);
   if (semMes.length) out.push({icone: '👀', tom: 'bad', texto: `${semMes.slice(0, 4).join(', ')} ${semMes.length === 1 ? 'não teve' : 'não tiveram'} nenhuma postagem em 30 dias. É o tipo de cliente que diz "não teve entrega": mande o relatório com o que está em andamento.`});
+  const emProd = cards.filter((c) => c.aberto && ['Na fila', 'Em produção', 'Ajustes'].includes(c.etapa) && c.briefing_ok != null && ehCliente(c.cliente));
+  const sem = emProd.filter((c) => c.briefing_ok === false).length;
+  if (emProd.length >= 5 && sem) out.push({icone: '✍️', tom: sem / emProd.length > 0.3 ? 'bad' : 'warn', texto: `${sem} de ${emProd.length} peças em produção estão sem briefing completo (título + texto). É a peça que mais volta para ajuste. Use "Nova demanda".`});
   return out;
 }
 
@@ -739,3 +752,15 @@ export function conciliacao(cards, posts, hoje, {dias = 30, inicios = {}} = {}) 
       total: r.filter((x) => x.tipo === 'card' && x.status !== 'stories').length}; };
   return {itens: out.sort((a, b) => (a.data < b.data ? 1 : -1)), resumo, clientes: [...new Set(out.map((x) => x.cliente))]};
 }
+
+// ---------- Aprovação tácita (48h úteis) ----------
+export function diasUteis(de, ate) { let n = 0, d = mais(String(de).slice(0, 10), 1); const fim = String(ate).slice(0, 10); while (d <= fim) { const w = dia(d).getUTCDay(); if (w && w !== 6) n++; d = mais(d, 1); } return n; }
+export function mensagemTacita(cliente, cards, contato) {
+  const oi = contato ? `Oi, ${contato.split(' ')[0]}!` : 'Oi!';
+  return `${oi} Tudo bem? Aqui é a Mzen 💜\n\nAs peças abaixo foram enviadas para aprovação e, como não tivemos retorno no prazo de 48h úteis, seguem aprovadas e entram na programação:\n\n${cards.map((c) => `• ${c.data_post ? fmtData(c.data_post) + ' · ' : ''}${tituloPeca(c)}`).join('\n')}\n\nSe quiser mudar alguma coisa, é só responder aqui até amanhã cedo. Obrigada!`;
+}
+
+export const MODELO_BRIEFING = (b) => [
+  `Título: ${b.titulo || ''}`, `Cliente: ${b.cliente || ''}`, `Formato: ${b.formato || ''}`, `Data de postagem: ${b.data ? fmtData(b.data) : ''}`,
+  `Objetivo: ${b.objetivo || ''}`, '', 'Texto da arte / roteiro:', b.texto || '', '', 'Legenda:', b.legenda || '', '',
+  `Referência: ${b.referencia || '—'}`, `Observações: ${b.obs || '—'}`].join('\n');

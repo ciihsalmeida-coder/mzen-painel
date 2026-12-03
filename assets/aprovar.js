@@ -37,7 +37,8 @@ function desenhar() {
   document.body.replaceChildren(
     h('header', {class: 'ap-hero'}, h('div', {class: 'in'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'}),
       h('h1', {}, `Calendário de conteúdo · ${dados.cliente}`),
-      h('div', {}, `${posts.length} peças para aprovar. Toque em Aprovar ou peça um ajuste em cada uma e, no fim, clique em Enviar respostas.`))),
+      h('div', {}, `${posts.length} peças para aprovar. Toque em Aprovar ou peça um ajuste em cada uma e, no fim, clique em Enviar respostas.`),
+      dados.horas ? h('div', {style: 'margin-top:8px;font-size:13px;opacity:.85'}, `Peças sem resposta em ${dados.horas}h úteis seguem como aprovadas, conforme o contrato.`) : null)),
     h('main', {class: 'ap-main'},
       h('div', {class: 'ap-barra'}, h('div', {class: 'prog'}, h('div', {style: 'font-size:13px;margin-bottom:6px'}, h('b', {}, `${feitos} de ${posts.length}`), ' respondidas'),
         h('div', {class: 'trilho'}, h('b', {style: `width:${posts.length ? 100 * feitos / posts.length : 0}%`}))), nome,

@@ -10,7 +10,7 @@ export default async function handler(req, res) {
     const {cliente, periodo} = await corpo(req);
     if (!cliente) return json(res, 400, {erro: 'Informe o cliente'});
     const c = encodeURIComponent(cliente);
-    await db(`calendario?cliente=eq.${c}&status=eq.rascunho`, {method: 'PATCH', body: {status: 'enviado'}, headers: {Prefer: 'return=minimal'}});
+    await db(`calendario?cliente=eq.${c}&status=eq.rascunho`, {method: 'PATCH', body: {status: 'enviado', enviado_em: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}});
     const token = await tokenDoCliente(cliente, u.nome);
     json(res, 200, {ok: true, url: `${baseUrl(req)}/aprovar.html?t=${token}`, relatorio: `${baseUrl(req)}/api/relatorio?t=${token}`});
   } catch (e) { json(res, 500, {erro: e.message}); }

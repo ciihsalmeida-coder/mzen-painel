@@ -25,7 +25,7 @@ function toast(msg) { const t = h('div', {class: 'toast'}, msg); document.body.a
 
 // ---------------- dados ----------------
 let sb = null, sessao = null;
-const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], posts: [], fechamentos: [], checkins: [], eu: null, sinc: null, hoje: null,
+const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], posts: [], fechamentos: [], checkins: [], envios: [], eu: null, sinc: null, hoje: null,
   g: {contratos: [], fornecedores: [], alocacao: [], despesas: [], parametros: {}, reunioes: [], eventos: [], envios: []}};
 
 async function carregarSupabase() {
@@ -55,15 +55,16 @@ async function carregarDados() {
     estado.posts = await j('posts'); estado.fechamentos = []; estado.checkins = [];
   } else {
     const desde = new Date(Date.now() - 40 * 864e5).toISOString();
-    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins] = await Promise.all([
+    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins, envios] = await Promise.all([
       tudo('cards'), tudo('acoes', (q) => q.gte('data', desde)), tudo('checklist_itens'), tudo('clientes'), tudo('social_metricas'),
       tudo('relatorio_notas'), tudo('calendario'), sb.from('sincronizacoes').select('*').order('em', {ascending: false}).limit(1).then((r) => r.data?.[0]),
       tudo('recados', (q) => q.order('criado_em', {ascending: false})).catch(() => []), tudo('equipe').catch(() => []),
       tudo('posts_redes', (q) => q.gte('data', new Date(Date.now() - 62 * 864e5).toISOString())).catch(() => []),
       tudo('fechamentos', (q) => q.gte('data', new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10))).catch(() => []),
-      tudo('checkins', (q) => q.gte('data', new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10))).catch(() => [])]);
+      tudo('checkins', (q) => q.gte('data', new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10))).catch(() => []),
+      tudo('envios').catch(() => [])]);
     const meuEmail = (sessao?.user?.email || '').toLowerCase();
-    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins,
+    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins, envios,
       eu: equipe.find((e) => e.email.toLowerCase() === meuEmail) || {email: meuEmail, nome: meuEmail},
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
     if (souGestao()) {
@@ -126,7 +127,7 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral'], ['#/luana', 'Jornada da Luana 🎮'], ['#/diario', 'Diário da Luana 📋'], ['#/conciliacao', 'Conciliação ✔️'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'],
+const MENU = [['#/', 'Visão geral'], ['#/luana', 'Jornada da Luana 🎮'], ['#/diario', 'Diário da Luana 📋'], ['#/conciliacao', 'Conciliação ✔️'], ['#/briefing', 'Nova demanda ✍️'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'],
   ['#/semana', 'Programação da semana'], ['#/envios', 'Relatórios e envios'], ['#/config', 'Configurações']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
@@ -407,8 +408,16 @@ function modalTexto(titulo, texto, valor, extra) {
 function telaEnvios() {
   const {cp, hoje} = estado;
   const saude = L.saudeClientes(cp, hoje);
-  return casca('Relatórios e envios', 'Toda segunda-feira, revise e envie o relatório de cada cliente', null,
-    h('div', {class: 'card'}, h('h2', {}, 'Relatórios prontos para revisar'), h('div', {class: 'sub'}, 'Abra, escreva os destaques e clique em Enviar por e-mail. Nada sai sem a sua aprovação.'),
+  const iniMes = hoje.slice(0, 7) + '-01';
+  const ativos = estado.clientes.filter((c) => c.ativo !== false);
+  const enviadosMes = new Set(estado.envios.filter((e) => e.tipo === 'relatorio' && String(e.enviado_em).slice(0, 10) >= iniMes).map((e) => e.cliente));
+  const mesAnt = new Date(Date.UTC(+hoje.slice(0, 4), +hoje.slice(5, 7) - 2, 1)).toLocaleDateString('pt-BR', {month: 'long', timeZone: 'UTC'});
+  return casca('Relatórios e envios', 'Todo dia 5 você recebe o aviso: revise e envie o relatório do mês de cada cliente', null,
+    h('div', {class: 'card'}, h('h2', {}, `Relatórios de ${mesAnt}: ${enviadosMes.size} de ${ativos.length} enviados`),
+      h('div', {class: 'barra-rel'}, h('i', {style: {width: (ativos.length ? 100 * enviadosMes.size / ativos.length : 0) + '%'}})),
+      h('div', {class: 'acoes-topo', style: {marginTop: '10px'}}, ativos.map((c) => h('a', {class: 'chip ' + (enviadosMes.has(c.nome) ? 'on' : ''), href: '#/cliente/' + encodeURIComponent(c.nome)},
+        h('span', {}, enviadosMes.has(c.nome) ? '✅' : '⏳'), h('b', {}, nomeCliente(c.nome)))))),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Relatórios prontos para revisar'), h('div', {class: 'sub'}, 'Abra, escreva os destaques e clique em Enviar por e-mail. Nada sai sem a sua aprovação.'),
       h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Cliente', 'Entregues 30d', 'Esperando aprovação', 'E-mail', 'WhatsApp', ''].map((t) => h('th', {}, t)))),
         h('tbody', {}, saude.filter((s) => s.cliente !== 'E-MAIL').map((s) => {
           const c = estado.clientes.find((x) => x.nome === s.cliente);
@@ -518,7 +527,10 @@ function telaLuana() {
       h('div', {class: 'muted'}, m.texto),
       m.cards.length ? h('details', {}, h('summary', {}, `Ver ${m.cards.length} ${m.cards.length === 1 ? 'card' : 'cards'}`),
         h('ul', {}, m.cards.slice(0, 15).map((c) => h('li', {}, h('a', {href: c.link, target: '_blank', rel: 'noopener'}, c.card), h('span', {class: 'muted'}, ` · há ${c.dias_na_etapa} ${c.dias_na_etapa === 1 ? 'dia' : 'dias'}`))))) : null),
-    h('div', {class: 'mx'}, h('div', {class: 'xp'}, `+${m.xp} XP`), h('button', {class: 'btn ok', onclick: (e) => marcar(m, e.currentTarget)}, 'Feito ✓')));
+    h('div', {class: 'mx'}, h('div', {class: 'xp'}, `+${m.xp} XP`),
+      m.mensagem ? h('button', {class: 'btn sec', onclick: () => { const ct = estado.clientes.find((c) => c.nome === m.cliente); const txt = m.mensagem.replace(/^Oi!/, ct?.contato ? `Oi, ${ct.contato.split(' ')[0]}!` : 'Oi!');
+        navigator.clipboard.writeText(txt).then(() => toast('Mensagem copiada. Cole no WhatsApp do cliente.')); const n = (ct?.whatsapp || '').replace(/\D/g, ''); if (n) window.open(`https://wa.me/${n}?text=${encodeURIComponent(txt)}`, '_blank'); }}, '💬 Mensagem') : null,
+      h('button', {class: 'btn ok', onclick: (e) => marcar(m, e.currentTarget)}, 'Feito ✓')));
 
   const caixaRecado = !souLuana() ? (() => {
     const t = h('textarea', {placeholder: 'Escreva um recado para a Luana. Ele aparece no topo da tela dela.', rows: 2});
@@ -728,6 +740,55 @@ function telaConciliacao() {
       h('p', {class: 'muted f', style: {marginTop: '8px'}}, 'Como casa: mesmo cliente, data igual ou até 3 dias de diferença, mesmo formato e palavras do nome do card na legenda. Vários cards de arte do mesmo dia podem casar com um carrossel. Stories não aparecem nos dados do Instagram. Clientes sem Instagram conectado no Windsor não entram.')));
 }
 
+// ---------------- Nova demanda (briefing padrão) ----------------
+const QUADROS = {Design: 'https://trello.com/b/UDMjk2MJ', 'Edição de vídeo': 'https://trello.com/b/0p3cFTU9/editor'};
+function telaBriefing() {
+  const b = (() => { try { return JSON.parse(localStorage.getItem('briefing-rascunho') || '{}'); } catch { return {}; } })();
+  const guarda = () => { try { localStorage.setItem('briefing-rascunho', JSON.stringify(b)); } catch {} atualiza(); };
+  const previa = h('pre', {class: 'previa-brief'});
+  const nomeCard = h('code', {});
+  const faltam = h('div', {class: 'bad f'});
+  const obrig = [['cliente', 'cliente'], ['formato', 'formato'], ['data', 'data'], ['titulo', 'título'], ['texto', 'texto da arte ou roteiro'], ['legenda', 'legenda']];
+  function atualiza() {
+    previa.textContent = L.MODELO_BRIEFING({...b, cliente: b.cliente ? nomeCliente(b.cliente) : ''});
+    nomeCard.textContent = `${b.data ? L.fmtData(b.data) : 'DD/MM'} ${b.cliente || 'CLIENTE'}${b.titulo ? ' - ' + b.titulo : ''}`;
+    const f = obrig.filter(([k]) => !String(b[k] || '').trim()).map(([, t]) => t);
+    faltam.textContent = f.length ? 'Falta: ' + f.join(', ') : '';
+  }
+  const campo = (k, t, attrs = {}) => h('label', {}, h('span', {}, t), attrs.area
+    ? h('textarea', {rows: attrs.area, placeholder: attrs.ph || '', oninput: (e) => { b[k] = e.target.value; guarda(); }}, b[k] || '')
+    : h('input', {type: attrs.type || 'text', value: b[k] || '', placeholder: attrs.ph || '', oninput: (e) => { b[k] = e.target.value; guarda(); }}));
+  const area = () => (/v[ií]deo|reels/i.test(b.formato || '') ? 'Edição de vídeo' : 'Design');
+  const copiar = (txt, msg) => navigator.clipboard.writeText(txt).then(() => toast(msg));
+  const pronto = () => obrig.every(([k]) => String(b[k] || '').trim());
+  const semBrief = estado.cp.filter((c) => c.aberto && ['Na fila', 'Em produção'].includes(c.etapa) && c.briefing_ok === false && L.ehCliente(c.cliente));
+  atualiza();
+  return casca('Nova demanda', 'Briefing padrão: a peça só entra na fila da Débora ou do editor com tudo preenchido', null,
+    h('div', {class: 'grid g2', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('h2', {}, 'Preencha'),
+        h('div', {class: 'form'},
+          h('label', {}, h('span', {}, 'Cliente'), h('select', {onchange: (e) => { b.cliente = e.target.value; guarda(); }}, h('option', {value: ''}, '—'),
+            estado.clientes.filter((c) => c.ativo !== false).map((c) => h('option', {value: c.nome, selected: c.nome === b.cliente}, nomeCliente(c.nome))))),
+          h('div', {class: 'form duas'},
+            h('label', {}, h('span', {}, 'Formato'), h('select', {onchange: (e) => { b.formato = e.target.value; guarda(); }}, ['', 'Post estático', 'Carrossel', 'Reels', 'Vídeo', 'Stories', 'E-mail', 'LinkedIn'].map((f) => h('option', {value: f, selected: f === (b.formato || '')}, f || '—')))),
+            campo('data', 'Data de postagem', {type: 'date'})),
+          campo('titulo', 'Título (vira o nome do card)', {ph: 'ex.: DUIMP: o sistema muda, a responsabilidade técnica fica'}),
+          campo('objetivo', 'Objetivo da peça', {ph: 'ex.: educar sobre a DUIMP e gerar autoridade'}),
+          campo('texto', 'Texto da arte / roteiro (final, revisado)', {area: 6, ph: 'Card 1: ...\nCard 2: ...'}),
+          campo('legenda', 'Legenda (final)', {area: 4}),
+          campo('referencia', 'Referência (link)', {ph: 'https://...'}), campo('obs', 'Observações para a Débora / editor', {area: 2})),
+        h('div', {style: {display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px', alignItems: 'center'}},
+          h('button', {class: 'btn', onclick: () => { if (!pronto()) return toast(faltam.textContent); copiar(L.MODELO_BRIEFING({...b, cliente: nomeCliente(b.cliente)}), 'Descrição copiada. Cole na descrição do card.'); }}, '1. Copiar descrição'),
+          h('button', {class: 'btn sec', onclick: () => copiar(nomeCard.textContent, 'Nome do card copiado.')}, '2. Copiar nome do card'),
+          h('a', {class: 'btn sec', target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = QUADROS[area()]; }, href: QUADROS.Design}, '3. Abrir o quadro no Trello'),
+          h('button', {class: 'link', onclick: () => { if (confirm('Limpar o formulário?')) { localStorage.removeItem('briefing-rascunho'); rotear(); } }}, 'limpar'),
+          faltam)),
+      h('div', {}, h('div', {class: 'card'}, h('h2', {}, 'Como vai ficar no Trello'), h('div', {class: 'sub'}, 'Nome do card: ', nomeCard), previa,
+          h('p', {class: 'muted f'}, 'Regra: card sem briefing completo não entra em produção. O painel marca os cards da fila que estão sem título ou sem texto.')),
+        h('div', {class: 'card sec'}, h('h2', {}, `Na fila sem briefing completo (${semBrief.length})`),
+          semBrief.length ? h('ul', {class: 'lista-g'}, semBrief.slice(0, 20).map((c) => h('li', {}, h('a', {href: c.link, target: '_blank', rel: 'noopener'}, `${nomeCliente(c.cliente)} · ${c.card}`), h('span', {class: 'muted f'}, c.area)))) : h('p', {class: 'muted'}, 'Tudo com briefing. 👏')))));
+}
+
 // ---------------- Programação da semana ----------------
 function telaSemana() {
   const {cp, hoje} = estado;
@@ -744,7 +805,12 @@ function telaSemana() {
         h('div', {class: 'linha', style: {marginTop: '10px', gap: '8px', display: 'flex', flexWrap: 'wrap'}},
           num ? h('a', {class: 'btn ok', target: '_blank', rel: 'noopener', href: `https://wa.me/${num}`, onclick: (e) => { e.currentTarget.href = `https://wa.me/${num}?text=${encodeURIComponent(txt.value)}`; }}, 'Abrir no WhatsApp')
             : h('a', {class: 'btn sec', href: '#/config'}, 'Cadastrar WhatsApp do cliente'),
-          h('button', {class: 'btn sec', onclick: () => { navigator.clipboard.writeText(txt.value).then(() => toast('Mensagem copiada.')); }}, 'Copiar texto')));
+          h('button', {class: 'btn sec', onclick: () => { navigator.clipboard.writeText(txt.value).then(() => toast('Mensagem copiada.')); }}, 'Copiar texto'),
+          h('button', {class: 'btn sec', onclick: async () => {
+            if (DEMO) return toast('Modo demonstração.');
+            try { const r = await chamarApi('/api/link-aprovacao', {cliente: c.nome, periodo: `Semana de ${L.fmtData(p.ini)}`});
+              txt.value += `\n\nPara aprovar as peças, é só abrir este link: ${r.url}\n(Sem resposta em 48h úteis, seguem aprovadas.)`; toast('Link de aprovação incluído na mensagem.'); } catch (e) { toast(e.message); }
+          }}, '🔗 Incluir link de aprovação')));
     })),
     sem.length ? h('p', {class: 'muted sec'}, 'Sem posts nesta semana: ' + sem.map((x) => nomeCliente(x.c.nome)).join(', ') + '.') : null);
 }
@@ -1002,7 +1068,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x))) marcarValores(tela);
   document.body.replaceChildren(tela);
