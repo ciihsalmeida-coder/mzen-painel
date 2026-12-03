@@ -25,7 +25,7 @@ function toast(msg) { const t = h('div', {class: 'toast'}, msg); document.body.a
 
 // ---------------- dados ----------------
 let sb = null, sessao = null;
-const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], sinc: null, hoje: null};
+const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], eu: null, sinc: null, hoje: null};
 
 async function carregarSupabase() {
   const {SUPABASE_URL, SUPABASE_ANON_KEY} = await import('/api/config');
@@ -47,13 +47,19 @@ async function carregarDados() {
     const j = (n) => fetch(`demo/${n}.json`).then((r) => (r.ok ? r.json() : []));
     const [cards, acoes, itens, clientes, calendario] = await Promise.all(['cards', 'acoes', 'checklist_itens', 'clientes', 'calendario'].map(j));
     Object.assign(estado, {cards, acoes, itens, clientes, calendario, redes: [], notas: [], hoje: '2026-12-02',
+      recados: [{id: 1, para: 'todos', de: 'Cilene', texto: 'Luana, prioridade hoje: postar os aprovados da Feaduaneiros e ligar para a First. 💜', criado_em: '2026-12-02T11:00:00Z'}],
+      eu: {email: 'demo', nome: new URLSearchParams(location.search).get('demo') || 'Cilene Almeida'},
       sinc: {em: '2026-12-02T20:50:00Z', ok: true, detalhe: 'dados de demonstração'}});
   } else {
     const desde = new Date(Date.now() - 40 * 864e5).toISOString();
-    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc] = await Promise.all([
+    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe] = await Promise.all([
       tudo('cards'), tudo('acoes', (q) => q.gte('data', desde)), tudo('checklist_itens'), tudo('clientes'), tudo('social_metricas'),
-      tudo('relatorio_notas'), tudo('calendario'), sb.from('sincronizacoes').select('*').order('em', {ascending: false}).limit(1).then((r) => r.data?.[0])]);
-    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
+      tudo('relatorio_notas'), tudo('calendario'), sb.from('sincronizacoes').select('*').order('em', {ascending: false}).limit(1).then((r) => r.data?.[0]),
+      tudo('recados', (q) => q.order('criado_em', {ascending: false})).catch(() => []), tudo('equipe').catch(() => [])]);
+    const meuEmail = (sessao?.user?.email || '').toLowerCase();
+    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe,
+      eu: equipe.find((e) => e.email.toLowerCase() === meuEmail) || {email: meuEmail, nome: meuEmail},
+      hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
   }
   estado.cp = L.comPrazo(estado.cards);
 }
@@ -107,7 +113,9 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'], ['#/envios', 'Relatórios e envios'], ['#/config', 'Configurações']];
+const MENU = [['#/', 'Visão geral'], ['#/luana', 'Jornada da Luana 🎮'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'],
+  ['#/semana', 'Programação da semana'], ['#/envios', 'Relatórios e envios'], ['#/config', 'Configurações']];
+const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
 function casca(titulo, sub, acoes, ...conteudo) {
   const rota = location.hash || '#/';
@@ -155,6 +163,9 @@ function telaGeral() {
           h('tbody', {}, saude.map((s) => h('tr', {class: 'clica', onclick: () => (location.hash = '#/cliente/' + encodeURIComponent(s.cliente))},
             h('td', {style: {whiteSpace: 'nowrap'}}, h('span', {class: 'ponto', style: {background: corStatus[s.status]}}), nomeCliente(s.cliente)), h('td', {class: 'r num'}, pct(s.pontualidade)),
             h('td', {class: 'r num'}, s.entregues), h('td', {class: 'r num ' + (s.fora_mzen ? 'bad' : '')}, s.fora_mzen), h('td', {class: 'r num ' + (s.esperando ? 'warn' : '')}, s.esperando)))))))),
+    h('div', {class: 'grid g2 sec'},
+      h('div', {class: 'card'}, h('h2', {}, 'Insights'), h('div', {class: 'sub'}, 'Leituras automáticas do Trello'), blocoInsights()),
+      h('div', {class: 'card'}, h('h2', {}, 'Radar Comex'), h('div', {class: 'sub'}, 'Notícias da semana que podem virar pauta ou assunto com o cliente'), radarComex(6))),
     h('div', {class: 'card sec'}, h('h2', {}, 'Fluxo de trabalho'), h('div', {class: 'sub'}, 'Cada etapa tem dono e prazo. Em vermelho, as etapas com cards atrasados.'),
       h('div', {class: 'fluxo'}, fx.map((f) => h('div', {class: 'etapa' + (f.fora_prazo ? ' alerta-e' : '')}, h('span', {class: 'n'}, f.ordem), h('div', {class: 'nome'}, f.etapa),
         h('div', {class: 'qtd num'}, f.agora), h('div', {class: 'p ' + (f.fora_prazo ? 'bad' : 'ok')}, h('b', {}, f.fora_prazo), ' fora do prazo'),
@@ -426,6 +437,132 @@ function telaConfig() {
       }}, 'Salvar resultados'))));
 }
 
+// ---------------- insights e radar ----------------
+function blocoInsights() {
+  const xs = L.insights(estado.cp, estado.acoes, estado.itens, estado.hoje);
+  if (!xs.length) return h('p', {class: 'muted'}, 'Ainda sem histórico suficiente.');
+  return h('div', {class: 'insights'}, xs.map((i) => h('div', {class: 'insight ' + (i.tom || '')}, h('span', {class: 'ic'}, i.icone), h('div', {}, i.texto))));
+}
+let cacheNoticias = null;
+function radarComex(limite = 8) {
+  const box = h('div', {class: 'radar'}, h('p', {class: 'muted'}, 'Buscando notícias…'));
+  const pinta = (itens) => box.replaceChildren(...(itens.length ? itens.slice(0, limite).map((n) => h('a', {class: 'noticia', href: n.link, target: '_blank', rel: 'noopener'},
+    h('span', {class: 'tag'}, n.tema), h('div', {class: 't'}, n.titulo), h('div', {class: 'muted f'}, [n.fonte, n.data ? new Date(n.data).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'}) : ''].filter(Boolean).join(' · ')))) :
+    [h('p', {class: 'muted'}, 'Nenhuma notícia agora.')]));
+  if (cacheNoticias) pinta(cacheNoticias);
+  else if (DEMO) pinta([]);
+  else fetch('/api/noticias').then((r) => r.json()).then((j) => { cacheNoticias = j.itens || []; pinta(cacheNoticias); }).catch(() => pinta([]));
+  return box;
+}
+
+// ---------------- Jornada da Luana ----------------
+function confete(x = innerWidth / 2, y = innerHeight / 3) {
+  const cv = h('canvas', {class: 'confete'}); cv.width = innerWidth; cv.height = innerHeight; document.body.append(cv);
+  const ctx = cv.getContext('2d'); const cs = ['#7B2BE9', '#4A78E2', '#2DB7E0', '#F5B301', '#FF5C8A'];
+  const ps = Array.from({length: 140}, () => ({x, y, vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 13 - 3, r: Math.random() * 6 + 3, c: cs[Math.random() * cs.length | 0], a: Math.random() * 6}));
+  let t = 0; (function quadro() {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    for (const p of ps) { p.vy += 0.35; p.x += p.vx; p.y += p.vy; p.a += 0.2; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a); ctx.fillStyle = p.c; ctx.fillRect(-p.r / 2, -p.r / 2, p.r, p.r * 0.6); ctx.restore(); }
+    if (++t < 110) requestAnimationFrame(quadro); else cv.remove();
+  })();
+}
+function flutua(el, texto) {
+  const r = el.getBoundingClientRect();
+  const f = h('div', {class: 'xp-flutua', style: {left: r.left + r.width / 2 + 'px', top: r.top + 'px'}}, texto); document.body.append(f); setTimeout(() => f.remove(), 1400);
+}
+const chaveFeitas = () => 'missoes-' + estado.hoje;
+const feitasHoje = () => { try { return JSON.parse(localStorage.getItem(chaveFeitas()) || '[]'); } catch { return []; } };
+
+function telaLuana() {
+  const {cp, acoes, itens, hoje} = estado;
+  const j = L.luana(acoes, cp, itens, hoje);
+  const feitas = new Set(feitasHoje());
+  const pend = j.missoes.filter((m) => !feitas.has(m.id));
+  const atrasados = j.semPostar.filter((c) => c.dias_na_etapa > 1).length;
+  const nome = souLuana() ? (estado.eu.nome || 'Luana').split(' ')[0] : 'Luana';
+  const hora = new Date().getHours();
+  const saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+  const recados = estado.recados.filter((r) => !r.lido_em && (r.para === 'todos' || /luana/i.test(r.para) || r.para === estado.eu?.email)).slice(0, 5);
+  const pctNivel = Math.round(100 * j.noNivel / j.porNivel);
+  const maxDia = Math.max(1, ...j.semana.map((d) => d.xp));
+  const DS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+
+  const marcar = (m, botao) => {
+    const f = feitasHoje(); if (!f.includes(m.id)) f.push(m.id); localStorage.setItem(chaveFeitas(), JSON.stringify(f));
+    const r = botao.getBoundingClientRect(); confete(r.left + r.width / 2, r.top); flutua(botao, `+${m.xp} XP`);
+    const card = botao.closest('.missao'); card.classList.add('concluida');
+    setTimeout(() => rotear(), 900);
+  };
+  const missao = (m) => h('div', {class: 'missao ' + m.nivel},
+    h('div', {class: 'mi'}, m.icone),
+    h('div', {class: 'mc'},
+      h('div', {class: 'mt'}, m.nivel === 'chefao' ? h('span', {class: 'chefe'}, 'ATRASADO') : null, m.cliente ? m.titulo.replace(m.cliente, nomeCliente(m.cliente)) : m.titulo),
+      h('div', {class: 'muted'}, m.texto),
+      m.cards.length ? h('details', {}, h('summary', {}, `Ver ${m.cards.length} ${m.cards.length === 1 ? 'card' : 'cards'}`),
+        h('ul', {}, m.cards.slice(0, 15).map((c) => h('li', {}, h('a', {href: c.link, target: '_blank', rel: 'noopener'}, c.card), h('span', {class: 'muted'}, ` · há ${c.dias_na_etapa} ${c.dias_na_etapa === 1 ? 'dia' : 'dias'}`))))) : null),
+    h('div', {class: 'mx'}, h('div', {class: 'xp'}, `+${m.xp} XP`), h('button', {class: 'btn ok', onclick: (e) => marcar(m, e.currentTarget)}, 'Feito ✓')));
+
+  const caixaRecado = !souLuana() ? (() => {
+    const t = h('textarea', {placeholder: 'Escreva um recado para a Luana. Ele aparece no topo da tela dela.', rows: 2});
+    return h('div', {class: 'card sec'}, h('h2', {}, 'Deixar recado para a Luana'), t,
+      h('div', {style: {marginTop: '8px'}}, h('button', {class: 'btn', onclick: async () => {
+        if (!t.value.trim()) return;
+        try { await salvar('recados', [{para: 'luana', de: (estado.eu?.nome || 'Cilene').split(' ')[0], texto: t.value.trim()}]); if (!DEMO) { toast('Recado enviado para a tela da Luana.'); await carregarDados(); rotear(); } } catch (e) { toast(e.message); }
+      }}, 'Enviar recado')));
+  })() : null;
+
+  return casca(`${saud}, ${nome}! 👋`, `Sua jornada nos últimos 30 dias · dados do Trello de ${L.fmtData(hoje)}`, [h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
+    recados.length ? h('div', {class: 'recados'}, recados.map((r) => h('div', {class: 'recado'}, h('span', {class: 'pin'}, '📌'),
+      h('div', {}, h('b', {}, `Recado de ${r.de || 'Cilene'}`), h('div', {}, r.texto), h('div', {class: 'muted f'}, new Date(r.criado_em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}))),
+      souLuana() || DEMO ? h('button', {class: 'btn sec', onclick: async () => { if (DEMO) return toast('Modo demonstração.'); await sb.from('recados').update({lido_em: new Date().toISOString()}).eq('id', r.id); await carregarDados(); rotear(); }}, 'Li ✓') : null))) : null,
+    h('div', {class: 'hero-game'},
+      h('div', {class: 'nivel'}, h('div', {class: 'medalha'}, h('span', {}, j.nivel)), h('div', {},
+        h('div', {class: 'nv'}, 'Nível ' + j.nivel), h('div', {class: 'nn'}, j.nomeNivel),
+        h('div', {class: 'barra'}, h('i', {style: {'--w': pctNivel + '%'}})),
+        h('div', {class: 'muted f'}, j.proxNivel ? `${j.noNivel} / ${j.porNivel} XP para virar ${j.proxNivel}` : 'Nível máximo! 👑'))),
+      h('div', {class: 'stat'}, h('div', {class: 'sv'}, '🔥 ' + j.seq), h('div', {class: 'sl'}, j.seq === 1 ? 'dia seguido' : 'dias seguidos')),
+      h('div', {class: 'stat'}, h('div', {class: 'sv'}, '⭐ ' + j.xp), h('div', {class: 'sl'}, 'XP em 30 dias')),
+      h('div', {class: 'stat'}, h('div', {class: 'sv ' + (atrasados ? 'bad' : 'ok')}, (atrasados ? '⚠️ ' : '✅ ') + atrasados), h('div', {class: 'sl'}, 'aprovados atrasados'))),
+    h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('h2', {}, `Missões de hoje (${pend.length})`), h('div', {class: 'sub'}, 'O que está atrasado vem primeiro. Faça no Trello e clique em Feito. O XP de verdade entra na próxima leitura do Trello.'),
+        pend.length ? h('div', {class: 'missoes'}, pend.map(missao)) : h('div', {class: 'vitoria'}, h('div', {class: 'trofeu'}, '🏆'), h('b', {}, 'Todas as missões de hoje concluídas!'), h('div', {class: 'muted'}, 'O feed agradece.')),
+        feitas.size ? h('p', {class: 'muted f', style: {marginTop: '10px'}}, `${feitas.size} ${feitas.size === 1 ? 'missão concluída' : 'missões concluídas'} hoje. `, h('a', {href: '#', onclick: (e) => { e.preventDefault(); localStorage.removeItem(chaveFeitas()); rotear(); }}, 'desfazer')) : null),
+      h('div', {},
+        h('div', {class: 'card'}, h('h2', {}, 'XP da semana'), h('div', {class: 'semana-xp'}, j.semana.map((d, i) => h('div', {class: 'col'},
+          h('span', {class: 'n'}, d.xp || ''), h('b', {style: {'--h': Math.max(4, 90 * d.xp / maxDia) + 'px', animationDelay: i * 70 + 'ms'}}), h('span', {}, DS[L.dia(d.dia).getUTCDay()]))))),
+        h('div', {class: 'card sec'}, h('h2', {}, 'Conquistas'), h('div', {class: 'conquistas'}, j.conquistas.map((c) => h('div', {class: 'conq ' + (c.ok ? 'on' : ''), title: c.desc},
+          h('div', {class: 'ci'}, c.icone), h('b', {}, c.nome), h('div', {class: 'muted f'}, c.desc))))),
+        h('div', {class: 'card sec'}, h('h2', {}, 'Últimas jogadas'), j.eventos.length ? h('ul', {class: 'eventos'}, j.eventos.map((e) => h('li', {}, h('span', {class: 'xp'}, '+' + e.xp), e.texto,
+          h('span', {class: 'muted f'}, ' · ' + new Date(e.data).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'}))))) : h('p', {class: 'muted'}, 'Nada ainda nos últimos 30 dias.')))),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Radar Comex 📡'), h('div', {class: 'sub'}, 'O que está acontecendo no comércio exterior. Bom para pauta e para puxar assunto com o cliente.'), radarComex(10)),
+    caixaRecado,
+    h('details', {class: 'card sec regras'}, h('summary', {}, 'Como ganho XP?'),
+      h('ul', {}, h('li', {}, `+${L.XP.post} XP por post publicado (card em Postados)`), h('li', {}, `+${L.XP.rapido} XP de bônus se postar até 1 dia depois da aprovação`),
+        h('li', {}, `+${L.XP.envio} XP por peça enviada para aprovação do cliente`), h('li', {}, `+${L.XP.checklist} XP por item do checklist MZEN concluído`),
+        h('li', {}, 'Os níveis sobem com o XP dos últimos 30 dias. Ficar parada faz o nível cair, então mantenha a sequência 🔥'))));
+}
+
+// ---------------- Programação da semana ----------------
+function telaSemana() {
+  const {cp, hoje} = estado;
+  const ativos = estado.clientes.filter((c) => c.ativo !== false);
+  const progs = ativos.map((c) => ({c, p: L.programacaoSemana(c.nome, cp, estado.calendario, hoje, {contato: c.contato, nomeExibicao: c.nome_exibicao})}));
+  const com = progs.filter((x) => x.p.itens.length), sem = progs.filter((x) => !x.p.itens.length);
+  const ex = progs[0]?.p;
+  return casca('Programação da semana', ex ? `Semana de ${L.fmtData(ex.ini)} a ${L.fmtData(ex.fim)} · mensagem pronta para cada cliente` : '', null,
+    h('p', {class: 'muted'}, 'Revise o texto e clique em "Abrir no WhatsApp": a conversa abre com a mensagem pronta, é só apertar enviar. Os posts vêm do calendário importado ou, se não houver, dos cards do Trello com data na semana.'),
+    h('div', {class: 'grid g2'}, com.map(({c, p}) => {
+      const txt = h('textarea', {rows: Math.min(16, p.itens.length + 8)}, p.texto);
+      const num = (c.whatsapp || '').replace(/\D/g, '');
+      return h('div', {class: 'card'}, h('h2', {}, nomeCliente(c.nome)), h('div', {class: 'sub'}, `${p.itens.length} ${p.itens.length === 1 ? 'post' : 'posts'} · ${c.contato || 'sem contato cadastrado'}`), txt,
+        h('div', {class: 'linha', style: {marginTop: '10px', gap: '8px', display: 'flex', flexWrap: 'wrap'}},
+          num ? h('a', {class: 'btn ok', target: '_blank', rel: 'noopener', href: `https://wa.me/${num}`, onclick: (e) => { e.currentTarget.href = `https://wa.me/${num}?text=${encodeURIComponent(txt.value)}`; }}, 'Abrir no WhatsApp')
+            : h('a', {class: 'btn sec', href: '#/config'}, 'Cadastrar WhatsApp do cliente'),
+          h('button', {class: 'btn sec', onclick: () => { navigator.clipboard.writeText(txt.value).then(() => toast('Mensagem copiada.')); }}, 'Copiar texto')));
+    })),
+    sem.length ? h('p', {class: 'muted sec'}, 'Sem posts nesta semana: ' + sem.map((x) => nomeCliente(x.c.nome)).join(', ') + '.') : null);
+}
+
 async function sincronizarAgora(e) {
   e.target.disabled = true; e.target.textContent = 'Lendo o Trello…';
   try { const j = await chamarApi('/api/sync'); toast(`Atualizado: ${j.cards} cards.`); await carregarDados(); rotear(); }
@@ -438,7 +575,8 @@ function rotear() {
   let tela;
   if (r.startsWith('#/cliente/')) tela = telaCliente(r.slice(10));
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
-  else tela = ({'#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
+  else tela = ({'#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.replaceChildren(tela);
   window.scrollTo(0, 0);
 }

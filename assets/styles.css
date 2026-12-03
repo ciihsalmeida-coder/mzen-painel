@@ -176,3 +176,63 @@ tr.clica{cursor:pointer} tr.clica:hover td{background:#FAF8FF}
   .rel h3{break-after:avoid}.linha-item,.rede,.rel-kpis{break-inside:avoid}
   .notas-edit textarea{border:0;padding:0;resize:none}
 }
+
+/* ---------- insights e radar ---------- */
+.insights{display:flex;flex-direction:column;gap:10px}
+.insight{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--soft)}
+.insight.ok{background:#E9F8F1}.insight.warn{background:#FFF5E5}.insight.bad{background:#FDECEC}
+.insight .ic{font-size:20px;line-height:1}
+.radar{display:flex;flex-direction:column;gap:2px}
+.noticia{display:block;text-decoration:none;color:var(--fg);padding:9px 8px;border-radius:10px;border-bottom:1px solid var(--line)}
+.noticia:hover{background:var(--soft)} .noticia .t{font-weight:600;margin:4px 0 2px} .f{font-size:12px}
+
+/* ---------- Jornada da Luana ---------- */
+@keyframes sobe{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes enche{from{width:0}to{width:var(--w)}}
+@keyframes cresce{from{height:0}to{height:var(--h)}}
+@keyframes pulsa{0%,100%{box-shadow:0 0 0 0 rgba(229,72,77,.45)}50%{box-shadow:0 0 0 8px rgba(229,72,77,0)}}
+@keyframes brilho{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+@keyframes flutua{from{opacity:1;transform:translate(-50%,0)}to{opacity:0;transform:translate(-50%,-70px)}}
+@keyframes balanca{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}
+.recados{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+.recado{display:flex;gap:12px;align-items:center;background:#FFF8D6;border:1px solid #F5E08A;border-radius:14px;padding:12px 16px;animation:sobe .5s both;transform-origin:top}
+.recado>div{flex:1} .recado .pin{font-size:22px;animation:balanca 2s ease-in-out infinite}
+.hero-game{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:14px;background:var(--grad);background-size:200% 100%;animation:brilho 8s linear infinite alternate;
+  color:#fff;border-radius:20px;padding:22px;box-shadow:0 10px 30px rgba(91,31,192,.25)}
+.hero-game .muted{color:rgba(255,255,255,.8)}
+.nivel{display:flex;gap:16px;align-items:center}
+.medalha{width:74px;height:74px;border-radius:50%;background:rgba(255,255,255,.18);border:3px solid rgba(255,255,255,.7);display:grid;place-items:center;flex:none;animation:sobe .6s both}
+.medalha span{font-size:32px;font-weight:800}
+.nv{font-size:12px;text-transform:uppercase;letter-spacing:.08em;opacity:.85} .nn{font-size:20px;font-weight:800;margin-bottom:8px}
+.barra{height:12px;border-radius:99px;background:rgba(255,255,255,.25);overflow:hidden;width:260px;max-width:100%;margin-bottom:6px}
+.barra i{display:block;height:100%;width:var(--w);background:#fff;border-radius:99px;animation:enche 1.4s cubic-bezier(.2,.8,.2,1) both}
+.stat{background:rgba(255,255,255,.14);border-radius:14px;padding:14px;display:flex;flex-direction:column;justify-content:center;animation:sobe .6s both}
+.stat:nth-child(3){animation-delay:.1s}.stat:nth-child(4){animation-delay:.2s}
+.stat .sv{font-size:26px;font-weight:800} .stat .sv.bad{color:#FFE1E1} .stat .sv.ok{color:#D8FFEC} .stat .sl{font-size:12px;opacity:.85}
+.missoes{display:flex;flex-direction:column;gap:10px}
+.missao{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:14px;padding:12px;background:#fff;animation:sobe .45s both;transition:transform .4s,opacity .4s}
+.missao:nth-child(2){animation-delay:.06s}.missao:nth-child(3){animation-delay:.12s}.missao:nth-child(4){animation-delay:.18s}.missao:nth-child(5){animation-delay:.24s}
+.missao.chefao{border-color:#F6B4B6;background:#FFF6F6;animation:sobe .45s both,pulsa 2.2s 1s infinite}
+.missao.concluida{opacity:0;transform:scale(.9) translateX(40px)}
+.missao .mi{font-size:26px;line-height:1}
+.missao .mc{flex:1;min-width:0} .missao .mt{font-weight:700;margin-bottom:2px}
+.missao details{margin-top:6px} .missao summary{cursor:pointer;color:var(--roxo);font-size:13px} .missao ul{margin:6px 0 0;padding-left:18px;font-size:13px}
+.missao .mx{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.xp{font-weight:800;color:var(--roxo);font-size:13px;white-space:nowrap}
+.chefe{background:var(--bad);color:#fff;font-size:10px;font-weight:800;letter-spacing:.06em;padding:2px 7px;border-radius:99px;margin-right:6px;vertical-align:2px}
+.vitoria{text-align:center;padding:30px 10px} .trofeu{font-size:56px;animation:balanca 1.6s ease-in-out infinite}
+.semana-xp{display:flex;gap:10px;align-items:flex-end;height:130px;padding-top:10px}
+.semana-xp .col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;font-size:12px;color:var(--muted);height:100%}
+.semana-xp b{width:100%;max-width:34px;height:var(--h);border-radius:8px 8px 3px 3px;background:var(--grad);animation:cresce .9s cubic-bezier(.2,.8,.2,1) both}
+.semana-xp .n{font-weight:700;color:var(--fg)}
+.conquistas{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.conq{border:1px dashed var(--line);border-radius:14px;padding:10px;text-align:center;filter:grayscale(1);opacity:.55;transition:.3s}
+.conq.on{filter:none;opacity:1;border:1px solid #D9C7FB;background:var(--soft);animation:sobe .5s both}
+.conq .ci{font-size:28px} .conq b{display:block;font-size:13px}
+.eventos{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.eventos .xp{display:inline-block;min-width:38px}
+.regras ul{margin:8px 0 0;padding-left:18px} .regras summary{cursor:pointer;font-weight:700}
+.xp-flutua{position:fixed;z-index:60;font-weight:900;font-size:22px;color:var(--roxo);text-shadow:0 2px 8px rgba(123,43,233,.35);animation:flutua 1.4s ease-out forwards;pointer-events:none}
+.confete{position:fixed;inset:0;pointer-events:none;z-index:50}
+@media (max-width:900px){.hero-game{grid-template-columns:1fr 1fr}.nivel{grid-column:1/-1}.conquistas{grid-template-columns:repeat(2,1fr)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}

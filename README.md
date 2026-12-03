@@ -91,3 +91,11 @@ No celular, abra o endereço e use "Adicionar à tela de início" para ele virar
 - As descrições dos cards do Trello (onde hoje há senhas) **nunca são lidas** pelo app.
 - Só e-mails da tabela `equipe` entram no painel. O cliente só vê o próprio calendário, pelo link de aprovação. Para desativar um link, marque `ativo = false` na tabela `links_aprovacao`.
 - A chave *service_role* e as chaves do Trello e do Brevo ficam só na Vercel.
+
+## Novidades (dez/2026)
+
+- **Jornada da Luana** (`#/luana`): missões do dia com o que está atrasado primeiro, XP e níveis calculados pelo histórico do Trello, sequência de dias, conquistas e recados da Cilene. Quem entra com e-mail da Luana cai direto nessa tela.
+- **Recados**: rode `supabase/002_recados.sql` uma vez no SQL Editor.
+- **Insights e Radar Comex** na Visão geral (`/api/noticias`, Google Notícias, cache de 1h).
+- **Programação da semana** (`#/semana`): mensagem pronta por cliente com botão "Abrir no WhatsApp".
+- **E-mail pelo Gmail**: publique `gmail/Mailer.gs` no Apps Script (instruções no arquivo) e crie `GMAIL_URL`, `GMAIL_SEGREDO` e `EMAIL_AVISOS` na Vercel. Teste em `/api/diag?teste=email` logado.

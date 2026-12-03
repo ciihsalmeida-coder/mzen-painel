@@ -36,9 +36,13 @@ const ALIAS = [['LEVEDICA','LEVIDICA'],['LETÍCIA','LEVIDICA'],['LEVIDICA','LEVI
   ['NICOLAS','NICOLAS BONATO'],['LAB COMEX','LABCOMEX'],['LABCOMEX','LABCOMEX'],['CONFRA','CONFRA DO COMEX'],['· E-MAIL','E-MAIL'],['MALA FIRST','FIRST'],
   ['MULHERES DO COMEX','MOC'],['MONNIKE','MONNIKE'],['TAURI','TAURI'],['OCANA','OCANA'],['FIRST','FIRST'],['HCX','HCX'],['MZEN','MZEN'],['MOC','MOC'],['HUBIZ','HUBIZ'],['ASCENSUS','ASCENSUS']];
 
+// Cards que não são de um cliente (peças internas ou genéricas)
+export const NAO_CLIENTE = new Set(['E-MAIL', 'DESTAQUES', 'OUTROS']);
+export const ehCliente = (n) => !NAO_CLIENTE.has(n);
+
 export function cliente(nome) {
   const m = /^\s*\d{1,2}\/\d{1,2}\s*[-–]?\s*(.*)$/.exec(nome);
-  const resto = (m ? m[1] : nome).toUpperCase().trim();
+  const resto = (m ? m[1] : nome).toUpperCase().replace(/^[\s·•\-–]+/, '').trim();
   for (const [k, v] of ALIAS) if (resto.startsWith(k)) return v;
   return resto.split(/\s[-–|]\s|\s\d/)[0].trim() || 'OUTROS';
 }
@@ -142,7 +146,7 @@ export function fluxo(cards) {
 
 export function saudeClientes(cards, hoje) {
   const i30 = mais(hoje, -30); const out = [];
-  for (const nome of [...new Set(cards.map((c) => c.cliente))]) {
+  for (const nome of [...new Set(cards.map((c) => c.cliente))].filter(ehCliente)) {
     const cs = cards.filter((c) => c.cliente === nome);
     const entregues = cs.filter((c) => postadoEntre(c, i30, hoje)).length;
     const foraMzen = cs.filter((c) => c.fora_prazo && c.etapa !== 'Aguardando cliente').length;
@@ -198,7 +202,7 @@ export function alertas(cards, itens, hoje) {
     if (media >= 3 && e30 <= 0.8 * media) out.push({nivel: 'media', tipo: 'Ritmo em queda', cliente: null, quem: area, cards: [],
       texto: `${e30} entregas postadas nos últimos 30 dias, ${Math.round(100 * (1 - e30 / media))}% abaixo da média mensal (${Math.round(media)}).`, acao: 'Ver se falta demanda, aprovação ou capacidade'});
   }
-  for (const [cli, cs] of Object.entries(grupo(cards, (c) => c.cliente))) {
+  for (const [cli, cs] of Object.entries(grupo(cards.filter((c) => ehCliente(c.cliente)), (c) => c.cliente))) {
     const abertos = cs.filter((c) => c.aberto).length;
     if (abertos && !cs.some((c) => postadoEntre(c, i30, hoje))) out.push({nivel: 'baixa', tipo: 'Sem entrega no mês', cliente: cli, quem: 'Luana', cards: [],
       texto: `Nenhuma entrega postada em 30 dias, com ${plural(abertos, 'card aberto', 'cards abertos')}.`, acao: 'Mostrar ao cliente o que está em andamento'});
@@ -326,3 +330,120 @@ export function tituloPeca(c) {
   return f || (c.area === 'Design' ? 'Peça de design' : 'Vídeo');
 }
 export const formatoPeca = (c) => (c.tipo ? normalizaFormato(c.tipo.split(', ')[0]) : c.area === 'Design' ? 'Design' : 'Vídeo');
+
+// ---------- Jornada da Luana (gamificação) ----------
+// XP vem do histórico real do Trello: postar, postar rápido, mandar para aprovação, fechar checklist.
+export const XP = {post: 10, rapido: 5, envio: 5, checklist: 2};
+export const NIVEIS = ['Estagiária do feed', 'Guardiã da pauta', 'Caçadora de aprovações', 'Mestre das postagens', 'Rainha do Comex', 'Lenda do engajamento', 'Diretora de Galáxias'];
+export const LIMIARES = [0, 200, 450, 800, 1250, 1800, 2500];
+export function luana(acoes, cards, itens, hoje, pessoa = 'Luana Brito') {
+  const A = [...acoes].sort((a, b) => (a.data < b.data ? -1 : 1));
+  const ini = mais(hoje, -30);
+  const minhas = A.filter((a) => a.pessoa === pessoa && a.data.slice(0, 10) > ini);
+  const aprovEm = {};
+  let xp = 0; const porDia = {}; const eventos = [];
+  const marca = (d, n) => { porDia[d] = (porDia[d] || 0) + n; };
+  let rapidos = 0, posts = 0, envios = 0;
+  for (const a of A) {
+    if (a.para_lista === 'Aprovado pelo cliente' || a.para_lista === 'Aprovados') aprovEm[a.card_id] = a.data;
+    if (a.pessoa !== pessoa || a.data.slice(0, 10) <= ini) continue;
+    const d = a.data.slice(0, 10);
+    if (a.para_lista === 'Postados ou Concluídos') {
+      let g = XP.post; posts++;
+      if (aprovEm[a.card_id] && horas(aprovEm[a.card_id], a.data) <= 1) { g += XP.rapido; rapidos++; }
+      xp += g; marca(d, g); eventos.push({data: a.data, xp: g, texto: `Postou ${tiraData(a.card_nome || '')}`.slice(0, 90)});
+    } else if (a.para_lista === 'Aprovação do Cliente') {
+      xp += XP.envio; envios++; marca(d, XP.envio); eventos.push({data: a.data, xp: XP.envio, texto: `Enviou para aprovação: ${tiraData(a.card_nome || '')}`.slice(0, 90)});
+    }
+  }
+  const feitos = itens.filter((i) => i.feito && i.data > ini);
+  for (const i of feitos) { xp += XP.checklist; marca(i.data, XP.checklist); }
+  // sequência: dias úteis seguidos com alguma entrega (hoje ainda pode contar)
+  let seq = 0; let d = hoje; if (!porDia[d]) d = mais(d, -1);
+  for (let guarda = 0; guarda < 60; guarda++) {
+    const dw = dia(d).getUTCDay();
+    if (dw === 0 || dw === 6) { d = mais(d, -1); continue; }
+    if (!porDia[d]) break; seq++; d = mais(d, -1);
+  }
+  const nivel = LIMIARES.filter((l) => xp >= l).length;
+  const base = LIMIARES[nivel - 1], prox = LIMIARES[nivel];
+  const POR_NIVEL = prox ? prox - base : 1, noNivel = prox ? xp - base : 1;
+  const semPostar = cards.filter((c) => c.aberto && c.etapa === 'Aprovado, falta postar').sort((a, b) => b.dias_na_etapa - a.dias_na_etapa);
+  const esperando = cards.filter((c) => c.aberto && c.etapa === 'Aguardando cliente').sort((a, b) => b.dias_na_etapa - a.dias_na_etapa);
+  const ultimo = itens.reduce((m, i) => (i.data > m ? i.data : m), '');
+  const chk = itens.filter((i) => i.data === ultimo);
+  // missões: o que está atrasado primeiro
+  const missoes = [];
+  const atrasPost = semPostar.filter((c) => c.dias_na_etapa > 1);
+  if (atrasPost.length) missoes.push({id: 'postar', nivel: 'chefao', icone: '🔥', titulo: `Postar ${atrasPost.length} ${atrasPost.length === 1 ? 'material aprovado' : 'materiais aprovados'}`,
+    texto: `O cliente já aprovou e ainda não foi ao ar. O mais antigo está esperando há ${atrasPost[0].dias_na_etapa} dias.`, xp: atrasPost.length * (XP.post + XP.rapido), cards: atrasPost});
+  const cobrar = esperando.filter((c) => c.dias_na_etapa > 3);
+  const porCli = grupo(cobrar, (c) => c.cliente);
+  for (const [cli, cs] of Object.entries(porCli).sort((a, b) => b[1][0].dias_na_etapa - a[1][0].dias_na_etapa)) {
+    const max = cs[0].dias_na_etapa;
+    missoes.push({id: 'cobrar-' + cli, nivel: max >= 14 ? 'chefao' : 'missao', icone: max >= 14 ? '📞' : '💬', cliente: cli,
+      titulo: !ehCliente(cli) ? `Cobrar aprovação das peças de ${cli}` : max >= 14 ? `Ligar para ${cli}` : `Cobrar aprovação de ${cli}`,
+      texto: `${plural(cs.length, 'peça parada', 'peças paradas')} com o cliente há até ${max} dias.`, xp: 5, cards: cs});
+  }
+  const noPrazo = semPostar.filter((c) => c.dias_na_etapa <= 1);
+  if (noPrazo.length) missoes.push({id: 'postar-hoje', nivel: 'missao', icone: '📲', titulo: `Postar ${plural(noPrazo.length, 'peça aprovada', 'peças aprovadas')} ainda no prazo`,
+    texto: 'Postando hoje você ganha o bônus de rapidez.', xp: noPrazo.length * (XP.post + XP.rapido), cards: noPrazo});
+  const pend = chk.filter((i) => !i.feito);
+  if (pend.length) missoes.push({id: 'checklist', nivel: 'missao', icone: '✅', titulo: `Fechar ${plural(pend.length, 'tarefa', 'tarefas')} do checklist de ${fmtData(ultimo)}`,
+    texto: pend.slice(0, 4).map((i) => `${i.cliente}: ${i.tarefa}`).join(' · '), xp: pend.length * XP.checklist, cards: []});
+  // conquistas
+  const conquistas = [
+    {id: 'zero', icone: '🛡️', nome: 'Feed em dia', desc: 'Nenhum aprovado esperando mais de 1 dia', ok: atrasPost.length === 0},
+    {id: 'seq5', icone: '🔥', nome: 'Em chamas', desc: '5 dias úteis seguidos entregando', ok: seq >= 5},
+    {id: 'rapida', icone: '⚡', nome: 'Raio', desc: '10 posts no mesmo dia da aprovação (30 dias)', ok: rapidos >= 10},
+    {id: 'p30', icone: '🚀', nome: 'Foguete', desc: '30 postagens em 30 dias', ok: posts >= 30},
+    {id: 'envios', icone: '📬', nome: 'Carteira cheia', desc: '20 envios para aprovação em 30 dias', ok: envios >= 20},
+    {id: 'chk', icone: '🏆', nome: 'Checklist perfeito', desc: '100% do checklist do último dia', ok: chk.length > 0 && chk.every((i) => i.feito)},
+  ];
+  return {xp, nivel, nomeNivel: NIVEIS[nivel - 1], proxNivel: NIVEIS[nivel] || null, noNivel, porNivel: POR_NIVEL, seq, posts, rapidos, envios,
+    missoes, conquistas, eventos: eventos.reverse().slice(0, 8), semPostar, esperando,
+    semana: Array.from({length: 7}, (_, i) => { const x = mais(hoje, i - 6); return {dia: x, xp: porDia[x] || 0}; })};
+}
+
+// ---------- Programação da semana (mensagem para o cliente) ----------
+export function programacaoSemana(nome, cards, calendario, hoje, {contato, nomeExibicao} = {}) {
+  const w = (dia(hoje).getUTCDay() + 6) % 7; // 0 = segunda
+  const ini = w >= 4 ? mais(hoje, 7 - w) : mais(hoje, -w); // de sexta em diante, já mostra a próxima semana
+  const fim = mais(ini, 6);
+  const dentro = (d) => d && d >= ini && d <= fim;
+  const DS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  let itens = calendario.filter((p) => p.cliente === nome && dentro(p.data)).map((p) => ({data: p.data, formato: p.formato, tema: p.tema, status: p.status}));
+  if (!itens.length) itens = cards.filter((c) => c.cliente === nome && dentro(c.data_post)).map((c) => ({data: c.data_post, formato: formatoPeca(c), tema: tituloPeca(c), status: c.etapa}));
+  itens.sort((a, b) => (a.data < b.data ? -1 : 1));
+  const linhas = itens.map((p) => `• ${DS[dia(p.data).getUTCDay()]} ${fmtData(p.data)} · ${p.formato ? p.formato + ': ' : ''}${p.tema}`);
+  const oi = contato ? `Oi, ${contato.split(' ')[0]}!` : 'Oi!';
+  const texto = itens.length
+    ? `${oi} Aqui é a Mzen 💜\n\nEssa é a programação de ${nomeExibicao || nome} para a semana de ${fmtData(ini)} a ${fmtData(fim)}:\n\n${linhas.join('\n')}\n\nQualquer ajuste, é só responder por aqui. Boa semana! 🚀`
+    : '';
+  return {ini, fim, itens, texto};
+}
+
+// ---------- Insights automáticos ----------
+export function insights(cards, acoes, itens, hoje) {
+  const out = [];
+  const i30 = mais(hoje, -30), i60 = mais(hoje, -60);
+  const p30 = cards.filter((c) => postadoEntre(c, i30, hoje)).length, p60 = cards.filter((c) => postadoEntre(c, i60, i30)).length;
+  if (p60) { const v = Math.round(100 * (p30 - p60) / p60); out.push({icone: v >= 0 ? '📈' : '📉', tom: v >= 0 ? 'ok' : 'bad', texto: `A agência postou ${p30} peças nos últimos 30 dias, ${Math.abs(v)}% ${v >= 0 ? 'a mais' : 'a menos'} que nos 30 dias anteriores (${p60}).`}); }
+  const esp = cards.filter((c) => c.aberto && c.etapa === 'Aguardando cliente');
+  const porCli = grupo(esp, (c) => c.cliente);
+  const top = Object.entries(porCli).filter(([k]) => ehCliente(k)).sort((a, b) => b[1].length - a[1].length)[0];
+  if (top && top[1].length >= 5) out.push({icone: '⏳', tom: 'warn', texto: `${top[0]} concentra ${top[1].length} das ${esp.length} peças esperando aprovação. Vale propor uma call de aprovação em lote ou um aprovador substituto.`});
+  const lag = []; const aprov = {};
+  for (const a of [...acoes].sort((x, y) => (x.data < y.data ? -1 : 1))) {
+    if (a.para_lista === 'Aprovado pelo cliente' || a.para_lista === 'Aprovados') aprov[a.card_id] = a.data;
+    if (a.para_lista === 'Postados ou Concluídos' && aprov[a.card_id] && a.data.slice(0, 10) > i30) lag.push(horas(aprov[a.card_id], a.data));
+  }
+  if (lag.length >= 5) { const m = mediana(lag); out.push({icone: m <= 1 ? '⚡' : '🐢', tom: m <= 1 ? 'ok' : 'warn', texto: `Entre a aprovação do cliente e a postagem passam ${m < 1 ? 'menos de 1 dia' : m.toFixed(1).replace('.', ',') + ' dias'} (mediana de ${lag.length} posts).`}); }
+  const dsem = {}; cards.filter((c) => postadoEntre(c, mais(hoje, -90), hoje)).forEach((c) => { const k = dia(c.data_post).getUTCDay(); dsem[k] = (dsem[k] || 0) + 1; });
+  const nomesD = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  const ord = Object.entries(dsem).sort((a, b) => b[1] - a[1]);
+  if (ord.length >= 3) out.push({icone: '🗓️', tom: '', texto: `Nos últimos 90 dias, ${nomesD[ord[0][0]]} foi o dia com mais posts (${ord[0][1]}) e ${nomesD[ord[ord.length - 1][0]]} o com menos (${ord[ord.length - 1][1]}).`});
+  const semMes = Object.entries(grupo(cards.filter((c) => ehCliente(c.cliente)), (c) => c.cliente)).filter(([, cs]) => cs.some((c) => c.aberto) && !cs.some((c) => postadoEntre(c, i30, hoje))).map(([k]) => k);
+  if (semMes.length) out.push({icone: '👀', tom: 'bad', texto: `${semMes.slice(0, 4).join(', ')} ${semMes.length === 1 ? 'não teve' : 'não tiveram'} nenhuma postagem em 30 dias. É o tipo de cliente que diz "não teve entrega": mande o relatório com o que está em andamento.`});
+  return out;
+}

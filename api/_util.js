@@ -37,8 +37,15 @@ export async function usuarioDaEquipe(req) {
   return eq && eq[0] ? eq[0] : null;
 }
 
-// E-mail transacional pelo Brevo
+// E-mail: pelo Gmail da Mzen (Apps Script, se GMAIL_URL existir) ou pelo Brevo
 export async function enviarEmail({para, assunto, html, responderPara}) {
+  if (process.env.GMAIL_URL) {
+    const r = await fetch(process.env.GMAIL_URL.trim(), {method: 'POST', headers: {'Content-Type': 'text/plain'}, redirect: 'follow',
+      body: JSON.stringify({segredo: (process.env.GMAIL_SEGREDO || '').trim(), para, assunto, html, responderPara, nome: process.env.EMAIL_NOME || 'Mzen Marketing'})});
+    const j = await r.json().catch(async () => ({ok: false, erro: `resposta ${r.status}`}));
+    if (!j.ok) throw new Error('Gmail: ' + (j.erro || r.status));
+    return j;
+  }
   precisa('BREVO_API_KEY', 'EMAIL_REMETENTE');
   const r = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
