@@ -9,7 +9,7 @@ export const COLUNAS = {
   'Demandas': 'Na fila', 'OAB': 'Na fila', 'Edição em andamento': 'Em produção',
   'Ajustes': 'Ajustes', 'Ajustes e Alteração': 'Ajustes', 'Aprovação Interna': 'Aprovação interna',
   'Aprovação do Cliente': 'Aguardando cliente', 'Aprovado pelo cliente': 'Aprovado, falta postar',
-  'Aprovados': 'Aprovado, falta postar', 'Postados ou Concluídos': 'Postado'
+  'Aprovados': 'Aprovado, falta postar', 'Agendado': 'Agendado', 'Agendados': 'Agendado', 'Postados ou Concluídos': 'Postado'
 };
 
 // Prazos (dias) e responsáveis de cada etapa
@@ -27,7 +27,7 @@ export function prazo(c) {
 }
 export function dono(c) {
   return {'Na fila': c.area === 'Design' ? 'Débora' : 'Edição', 'Em produção': 'Edição', 'Ajustes': c.area === 'Design' ? 'Débora' : 'Edição',
-    'Aprovação interna': 'Cilene', 'Aguardando cliente': 'Luana', 'Aprovado, falta postar': 'Luana'}[c.etapa] || '—';
+    'Aprovação interna': 'Cilene', 'Aguardando cliente': 'Luana', 'Aprovado, falta postar': 'Luana', 'Agendado': 'Luana'}[c.etapa] || '—';
 }
 
 const ALIAS = [['LEVEDICA','LEVIDICA'],['LETÍCIA','LEVIDICA'],['LEVIDICA','LEVIDICA'],['ICGT','IGCT'],['IGCT','IGCT'],['WOLFF','WOLFF'],['SCHRYVER','SCHRYVER'],
@@ -663,4 +663,61 @@ export function diario(fechamentos, checkins, posts, cards, calendario, hoje, di
     return {data: d, fechamento: f, postadosDeclarados: ck.filter((x) => x.status === 'postado').length, naoSaiu: ck.filter((x) => x.status === 'nao_saiu').length,
       reagendados: ck.filter((x) => x.status === 'reagendado').length, checkins: ck, previstos, noAr: ig.length, clientesNoAr: [...new Set(ig.map((p) => p.cliente))]};
   });
+}
+
+// ---------- Conciliação Trello × Instagram (card a card) ----------
+const PALAVRAS_FORA = new Set('para pelo pela com sem que como mais mas por dos das nos nas uma uns umas você voce sua seu suas seus isso essa esse este esta empresa'.split(' '));
+const palavras = (s) => new Set(String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 4 && !PALAVRAS_FORA.has(w) && !/^\d+$/.test(w)));
+const parecido = (a, b) => { const A = palavras(a), B = palavras(b); if (!A.size || !B.size) return 0; let n = 0; for (const w of A) if (B.has(w)) n++; return n / Math.min(A.size, B.size); };
+const formatoGrupo = (f) => { f = String(f || '').toLowerCase(); return /stor/.test(f) ? 'Stories' : /reel|v[ií]deo/.test(f) ? 'Reels' : /carross/.test(f) ? 'Carrossel' : /est[aá]tic|imagem|arte|post/.test(f) ? 'Imagem' : null; };
+
+export function conciliacao(cards, posts, hoje, {dias = 30, inicios = {}} = {}) {
+  const out = [];
+  for (const cli of [...new Set(posts.map((p) => p.cliente))]) {
+    const ini = [mais(hoje, -dias), inicios[cli] ? mais(inicios[cli], -1) : null].filter(Boolean).sort().pop();
+    const ps = posts.filter((p) => p.cliente === cli && String(p.data).slice(0, 10) > ini && String(p.data).slice(0, 10) <= hoje)
+      .map((p) => ({...p, dia: String(p.data).slice(0, 10), grupo: formatoGrupo(p.tipo), usados: 0}));
+    const cs = cards.filter((c) => c.cliente === cli && c.data_post && c.data_post > ini && c.data_post <= hoje && (c.etapa === 'Postado' || c.etapa === 'Aprovado, falta postar' || c.etapa === 'Agendado'))
+      .map((c) => ({card: c, titulo: tituloPeca(c), formato: formatoPeca(c), grupo: formatoGrupo(formatoPeca(c)), soData: !palavras(tiraData(c.card).replace(new RegExp(cli, 'i'), '')).size}));
+    const pares = [];
+    for (const c of cs) {
+      if (c.grupo === 'Stories') continue;
+      for (const p of ps) {
+        const d = Math.abs(difDias(p.dia, c.card.data_post));
+        const txt = parecido(c.card.card + ' ' + c.titulo, p.legenda);
+        if (d > 3 && txt < 0.5) continue;
+        if (d > 12) continue;
+        let s = (d === 0 ? 50 : d === 1 ? 38 : d === 2 ? 22 : d === 3 ? 10 : 0) + Math.round(50 * txt);
+        if (c.grupo && p.grupo) s += c.grupo === p.grupo ? 12 : -12;
+        if (s >= 45) pares.push({c, p, s, d, txt});
+      }
+    }
+    pares.sort((a, b) => b.s - a.s);
+    const casado = new Map();
+    for (const x of pares) {
+      if (casado.has(x.c)) continue;
+      // um carrossel/post pode ter vários cards de arte no mesmo dia; com tema próprio, 1 card por post
+      const podeDividir = x.d <= 1 && x.c.soData;
+      if (x.p.usados && !podeDividir) continue;
+      x.p.usados++; casado.set(x.c, x);
+    }
+    for (const c of cs) {
+      const m = casado.get(c);
+      const etapa = c.card.etapa;
+      let status, acao;
+      if (c.grupo === 'Stories') { status = 'stories'; acao = 'Story não aparece nos dados: confirme no fechamento'; }
+      else if (m && etapa === 'Postado') { status = 'conferido'; acao = null; }
+      else if (m) { status = 'no_ar_sem_mover'; acao = 'Já está no ar: mover o card para Postados'; }
+      else if (etapa === 'Postado') { status = 'postado_sem_post'; acao = 'Marcado como postado, mas não achei no Instagram: confirmar (outra rede? apagado?)'; }
+      else if (etapa === 'Agendado') { status = c.card.data_post < hoje ? 'agendado_nao_saiu' : 'agendado'; acao = c.card.data_post < hoje ? 'Agendado e não saiu: conferir o agendamento' : null; }
+      else { status = 'aprovado_nao_saiu'; acao = 'Aprovado e não saiu: postar ou reagendar'; }
+      out.push({tipo: 'card', cliente: cli, status, acao, card: c.card, titulo: c.titulo, formato: c.formato, data: c.card.data_post,
+        post: m?.p || null, confianca: m ? Math.min(100, m.s) : null, motivo: m ? (m.txt >= 0.5 ? 'texto da legenda' : m.d === 0 ? 'mesmo dia e formato' : `data a ${m.d} dia(s)`) : null});
+    }
+    for (const p of ps) if (!p.usados) out.push({tipo: 'post', cliente: cli, status: 'post_sem_card', acao: 'Saiu no Instagram sem card no Trello (fora do fluxo ou card sem data)', post: p, data: p.dia});
+  }
+  const resumo = (cli) => { const r = out.filter((x) => !cli || x.cliente === cli); const n = (s) => r.filter((x) => x.status === s).length;
+    return {conferido: n('conferido'), postado_sem_post: n('postado_sem_post'), no_ar_sem_mover: n('no_ar_sem_mover'), aprovado_nao_saiu: n('aprovado_nao_saiu') + n('agendado_nao_saiu'), stories: n('stories'), post_sem_card: n('post_sem_card'), agendado: n('agendado'),
+      total: r.filter((x) => x.tipo === 'card' && x.status !== 'stories').length}; };
+  return {itens: out.sort((a, b) => (a.data < b.data ? 1 : -1)), resumo, clientes: [...new Set(out.map((x) => x.cliente))]};
 }

@@ -305,3 +305,6 @@ body:not(.ver-valores) .din{filter:blur(7px);user-select:none;pointer-events:non
 .dl-num{display:flex;gap:12px;flex-wrap:wrap;font-size:13px}
 .dl-txt{grid-column:2/-1;font-size:13px} .dl-txt p{margin:4px 0}
 @media (max-width:900px){.ck-item{grid-template-columns:1fr}.dia-linha{grid-template-columns:1fr}}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px;align-items:center}
+.chip{display:flex;gap:6px;align-items:center;border:1px solid var(--line);background:#fff;border-radius:99px;padding:4px 10px 4px 4px}
+.chip.on{border-color:var(--roxo);box-shadow:0 0 0 2px #E7DBFD} .chip b{font-size:13px}

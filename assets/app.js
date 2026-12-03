@@ -126,7 +126,7 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral'], ['#/luana', 'Jornada da Luana 🎮'], ['#/diario', 'Diário da Luana 📋'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'],
+const MENU = [['#/', 'Visão geral'], ['#/luana', 'Jornada da Luana 🎮'], ['#/diario', 'Diário da Luana 📋'], ['#/conciliacao', 'Conciliação ✔️'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'],
   ['#/semana', 'Programação da semana'], ['#/envios', 'Relatórios e envios'], ['#/config', 'Configurações']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
@@ -682,6 +682,52 @@ function telaDiario() {
     blocoConferencia());
 }
 
+// ---------------- Conciliação Trello × Instagram ----------------
+const ST_CONC = {
+  conferido: ['ok', '✅ Conferido', 'Card postado e o post está no Instagram'],
+  postado_sem_post: ['bad', '❓ Postado sem post', 'Card em Postados, mas o post não aparece no Instagram'],
+  aprovado_nao_saiu: ['bad', '❌ Aprovado e não saiu', 'Cliente aprovou e não foi ao ar'],
+  no_ar_sem_mover: ['warn', '↪️ No ar, card parado', 'O post saiu, mas o card não foi movido'],
+  post_sem_card: ['warn', '➕ Post sem card', 'Saiu no Instagram sem card com data no Trello'],
+  stories: ['cinza', '👁️ Stories', 'Não aparece nos dados do Instagram'],
+  agendado: ['', '🗓️ Agendado', 'Agendado para frente'],
+};
+let filtroConc = {cliente: '', status: '', dias: 30};
+function telaConciliacao() {
+  const r = L.conciliacao(estado.cp, estado.posts, estado.hoje, {dias: filtroConc.dias, inicios: inicios()});
+  const R = r.resumo(filtroConc.cliente || null);
+  const taxa = R.total ? Math.round(100 * R.conferido / R.total) : null;
+  const itens = r.itens.filter((x) => (!filtroConc.cliente || x.cliente === filtroConc.cliente) && (!filtroConc.status || x.status === filtroConc.status));
+  const chip = (st, n) => h('button', {class: 'chip ' + (filtroConc.status === st ? 'on' : ''), onclick: () => { filtroConc.status = filtroConc.status === st ? '' : st; rotear(); }},
+    h('span', {class: 'tag ' + ST_CONC[st][0]}, ST_CONC[st][1]), h('b', {}, n));
+  const porCli = r.clientes.map((c) => ({c, ...r.resumo(c)})).sort((a, b) => (b.postado_sem_post + b.aprovado_nao_saiu) - (a.postado_sem_post + a.aprovado_nao_saiu));
+  return casca('Conciliação Trello × Instagram', `Card a card: o que o Trello diz × o que foi ao ar · últimos ${filtroConc.dias} dias`, [
+      h('select', {onchange: (e) => { filtroConc.dias = +e.target.value; rotear(); }}, [15, 30, 60].map((d) => h('option', {value: d, selected: d === filtroConc.dias}, `${d} dias`))),
+      h('select', {onchange: (e) => { filtroConc.cliente = e.target.value; rotear(); }}, h('option', {value: ''}, 'Todos os clientes'), r.clientes.map((c) => h('option', {value: c, selected: c === filtroConc.cliente}, nomeCliente(c)))),
+      h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar')],
+    h('div', {class: 'grid g4'},
+      kpi('Conciliado', taxa == null ? '—' : taxa + '%', `${R.conferido} de ${R.total} cards batem com um post`, 'var(--grad)', taxa != null && taxa < 70 ? 'warn' : 'ok'),
+      kpi('Postado sem post', R.postado_sem_post, 'marcados como postados que não achei no ar', 'var(--bad)', R.postado_sem_post ? 'bad' : ''),
+      kpi('Aprovado e não saiu', R.aprovado_nao_saiu, 'o cliente aprovou e não foi ao ar', 'var(--bad)', R.aprovado_nao_saiu ? 'bad' : ''),
+      kpi('Post sem card', R.post_sem_card, 'saiu no Instagram fora do Trello', 'var(--warn)', R.post_sem_card ? 'warn' : '')),
+    !filtroConc.cliente ? h('div', {class: 'card sec'}, h('h2', {}, 'Por cliente'), h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Cliente', 'Conferidos', 'Postado sem post', 'Aprovado e não saiu', 'No ar, card parado', 'Post sem card', 'Stories'].map((t, i) => h('th', {class: i ? 'r' : null}, t)))),
+      h('tbody', {}, porCli.map((x) => h('tr', {class: 'clica', onclick: () => { filtroConc.cliente = x.c; rotear(); }}, h('td', {}, h('b', {}, nomeCliente(x.c))),
+        h('td', {class: 'r num ok'}, x.conferido), h('td', {class: 'r num ' + (x.postado_sem_post ? 'bad' : '')}, x.postado_sem_post), h('td', {class: 'r num ' + (x.aprovado_nao_saiu ? 'bad' : '')}, x.aprovado_nao_saiu),
+        h('td', {class: 'r num'}, x.no_ar_sem_mover), h('td', {class: 'r num'}, x.post_sem_card), h('td', {class: 'r num muted'}, x.stories))))))) : null,
+    h('div', {class: 'card sec'}, h('h2', {}, filtroConc.cliente ? nomeCliente(filtroConc.cliente) : 'Card a card'),
+      h('div', {class: 'chips'}, Object.keys(ST_CONC).filter((st) => st !== 'agendado' || R.agendado).map((st) => chip(st, st === 'aprovado_nao_saiu' ? R.aprovado_nao_saiu : R[st] ?? 0)),
+        filtroConc.status || filtroConc.cliente ? h('button', {class: 'link', onclick: () => { filtroConc = {...filtroConc, cliente: '', status: ''}; rotear(); }}, 'limpar filtros') : null),
+      h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Data', 'Cliente', 'No Trello', 'No Instagram', 'Situação', 'O que fazer'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, itens.slice(0, 300).map((x) => h('tr', {class: ST_CONC[x.status][0] === 'bad' ? 'linha-alerta' : ''},
+          h('td', {class: 'num'}, L.fmtData(x.data)), h('td', {}, nomeCliente(x.cliente)),
+          h('td', {}, x.card ? [h('a', {href: x.card.link, target: '_blank', rel: 'noopener'}, x.titulo || x.card.card), h('div', {class: 'muted f'}, `${x.formato} · ${x.card.etapa}`)] : h('span', {class: 'muted'}, '—')),
+          h('td', {}, x.post ? [h('a', {href: x.post.link, target: '_blank', rel: 'noopener'}, `${L.fmtData(x.post.data)} · ${x.post.tipo}`), h('div', {class: 'muted f'}, (x.post.legenda || '').slice(0, 70)),
+            x.confianca ? h('div', {class: 'f muted'}, `casou por ${x.motivo} · ${x.confianca}%`) : null] : h('span', {class: 'muted'}, '—')),
+          h('td', {}, h('span', {class: 'tag ' + ST_CONC[x.status][0], title: ST_CONC[x.status][2]}, ST_CONC[x.status][1])),
+          h('td', {class: 'f'}, x.acao || '')))))),
+      h('p', {class: 'muted f', style: {marginTop: '8px'}}, 'Como casa: mesmo cliente, data igual ou até 3 dias de diferença, mesmo formato e palavras do nome do card na legenda. Vários cards de arte do mesmo dia podem casar com um carrossel. Stories não aparecem nos dados do Instagram. Clientes sem Instagram conectado no Windsor não entram.')));
+}
+
 // ---------------- Programação da semana ----------------
 function telaSemana() {
   const {cp, hoje} = estado;
@@ -956,7 +1002,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/diario': telaDiario, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x))) marcarValores(tela);
   document.body.replaceChildren(tela);
