@@ -286,3 +286,22 @@ tr.linha-alerta td{background:#FFF6F6}
 .din{transition:filter .2s}
 body:not(.ver-valores) .din{filter:blur(7px);user-select:none;pointer-events:none}
 .olho{white-space:nowrap}
+/* fechamento do dia */
+.fechamento{margin-bottom:16px;border:2px solid #D9C7FB}
+.fechamento.urgente{border-color:var(--bad);animation:pulsa 2.2s infinite}
+.fechamento.feito{border-color:#BFEBD6;background:#FBFFFD}
+.fech-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.ck-lista{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.ck-item{display:grid;grid-template-columns:1.4fr auto 1fr;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px}
+.ck-item.atrasado{background:#FFF6F6;border-color:#F6B4B6}
+.ck-info .tag{margin-left:6px}
+.ck-botoes{display:flex;gap:4px}
+.ck{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 10px;font-size:12px;white-space:nowrap}
+.ck.on.postado{background:#E9F8F1;border-color:var(--ok);font-weight:700}.ck.on.reagendado{background:#FFF5E5;border-color:var(--warn);font-weight:700}.ck.on.nao_saiu{background:#FDECEC;border-color:var(--bad);font-weight:700}
+.diario{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.dia-linha{display:grid;grid-template-columns:70px 170px 1fr;gap:10px;align-items:start;border-left:4px solid var(--line);padding:8px 12px;border-radius:8px;background:#fff}
+.dia-linha.ok{border-left-color:var(--ok)}.dia-linha.falta{border-left-color:var(--bad);background:#FFF8F8}.dia-linha.hoje{border-left-color:var(--warn)}
+.dl-data{display:flex;flex-direction:column} .dl-data span{font-size:12px;color:var(--muted)}
+.dl-num{display:flex;gap:12px;flex-wrap:wrap;font-size:13px}
+.dl-txt{grid-column:2/-1;font-size:13px} .dl-txt p{margin:4px 0}
+@media (max-width:900px){.ck-item{grid-template-columns:1fr}.dia-linha{grid-template-columns:1fr}}

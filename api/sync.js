@@ -1,6 +1,7 @@
 import {trelloKey, trelloToken} from './_util.js';
 // Sincroniza Trello → Supabase e manda os avisos do dia por e-mail.
 // Roda sozinho pela Vercel (vercel.json → crons) e pelo botão "Atualizar agora" do app.
+import {montarDiario} from './_diario.js';
 import {db, upsert, usuarioDaEquipe, enviarEmail, enviarWhatsapp, hojeSP, esc, json, precisa} from './_util.js';
 import {transformarTrello, transformarChecklists, comPrazo, indicadores, alertas, pessoas, fmtData, tiraData} from '../assets/logic.js';
 
@@ -174,7 +175,13 @@ export default async function handler(req, res) {
   try {
     const r = await sincronizar();
     let email = 'não enviado';
-    if (cron && process.env.EMAIL_AVISOS) {
+    const noite = /tipo=noite/.test(req.url || '');
+    if (cron && noite && process.env.EMAIL_AVISOS) {
+      const d = await montarDiario(r.hoje, 'Luana', r.cards);
+      await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
+        assunto: d.enviado ? `📋 Diário da Luana · ${fmtData(r.hoje)} · ${d.declarados}/${d.previstos} postados` : `⚠️ Luana não fechou o dia · ${fmtData(r.hoje)}`, html: d.html});
+      email = 'diário enviado';
+    } else if (cron && process.env.EMAIL_AVISOS) {
       const {html, urgentes} = emailAvisos(r, process.env.APP_URL);
       await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
         assunto: urgentes ? `⚠️ Mzen · ${urgentes} avisos urgentes · ${fmtData(r.hoje)}` : `Mzen · Tudo no prazo · ${fmtData(r.hoje)}`, html});

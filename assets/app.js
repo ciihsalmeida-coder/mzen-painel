@@ -25,7 +25,7 @@ function toast(msg) { const t = h('div', {class: 'toast'}, msg); document.body.a
 
 // ---------------- dados ----------------
 let sb = null, sessao = null;
-const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], posts: [], eu: null, sinc: null, hoje: null,
+const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], posts: [], fechamentos: [], checkins: [], eu: null, sinc: null, hoje: null,
   g: {contratos: [], fornecedores: [], alocacao: [], despesas: [], parametros: {}, reunioes: [], eventos: [], envios: []}};
 
 async function carregarSupabase() {
@@ -52,16 +52,18 @@ async function carregarDados() {
       eu: {email: 'demo', nome: new URLSearchParams(location.search).get('demo') || 'Cilene Almeida', papel: 'Gestão'},
       sinc: {em: '2026-12-02T20:50:00Z', ok: true, detalhe: 'dados de demonstração'}});
     const g = await j('gestao'); if (g && !Array.isArray(g)) estado.g = g;
-    estado.posts = await j('posts');
+    estado.posts = await j('posts'); estado.fechamentos = []; estado.checkins = [];
   } else {
     const desde = new Date(Date.now() - 40 * 864e5).toISOString();
-    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts] = await Promise.all([
+    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins] = await Promise.all([
       tudo('cards'), tudo('acoes', (q) => q.gte('data', desde)), tudo('checklist_itens'), tudo('clientes'), tudo('social_metricas'),
       tudo('relatorio_notas'), tudo('calendario'), sb.from('sincronizacoes').select('*').order('em', {ascending: false}).limit(1).then((r) => r.data?.[0]),
       tudo('recados', (q) => q.order('criado_em', {ascending: false})).catch(() => []), tudo('equipe').catch(() => []),
-      tudo('posts_redes', (q) => q.gte('data', new Date(Date.now() - 62 * 864e5).toISOString())).catch(() => [])]);
+      tudo('posts_redes', (q) => q.gte('data', new Date(Date.now() - 62 * 864e5).toISOString())).catch(() => []),
+      tudo('fechamentos', (q) => q.gte('data', new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10))).catch(() => []),
+      tudo('checkins', (q) => q.gte('data', new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10))).catch(() => [])]);
     const meuEmail = (sessao?.user?.email || '').toLowerCase();
-    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts,
+    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins,
       eu: equipe.find((e) => e.email.toLowerCase() === meuEmail) || {email: meuEmail, nome: meuEmail},
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
     if (souGestao()) {
@@ -124,7 +126,7 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral'], ['#/luana', 'Jornada da Luana 🎮'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'],
+const MENU = [['#/', 'Visão geral'], ['#/luana', 'Jornada da Luana 🎮'], ['#/diario', 'Diário da Luana 📋'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'],
   ['#/semana', 'Programação da semana'], ['#/envios', 'Relatórios e envios'], ['#/config', 'Configurações']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
@@ -491,7 +493,7 @@ const feitasHoje = () => { try { return JSON.parse(localStorage.getItem(chaveFei
 
 function telaLuana() {
   const {cp, acoes, itens, hoje} = estado;
-  const j = L.luana(acoes, cp, itens, hoje);
+  const j = L.luana(acoes, cp, itens, hoje, 'Luana Brito', estado.fechamentos);
   const feitas = new Set(feitasHoje());
   const pend = j.missoes.filter((m) => !feitas.has(m.id));
   const atrasados = j.semPostar.filter((c) => c.dias_na_etapa > 1).length;
@@ -531,6 +533,7 @@ function telaLuana() {
     recados.length ? h('div', {class: 'recados'}, recados.map((r) => h('div', {class: 'recado'}, h('span', {class: 'pin'}, '📌'),
       h('div', {}, h('b', {}, `Recado de ${r.de || 'Cilene'}`), h('div', {}, r.texto), h('div', {class: 'muted f'}, new Date(r.criado_em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}))),
       souLuana() || DEMO ? h('button', {class: 'btn sec', onclick: async () => { if (DEMO) return toast('Modo demonstração.'); await sb.from('recados').update({lido_em: new Date().toISOString()}).eq('id', r.id); await carregarDados(); rotear(); }}, 'Li ✓') : null))) : null,
+    blocoFechamento(),
     h('div', {class: 'hero-game'},
       h('div', {class: 'nivel'}, h('div', {class: 'medalha'}, h('span', {}, j.nivel)), h('div', {},
         h('div', {class: 'nv'}, 'Nível ' + j.nivel), h('div', {class: 'nn'}, j.nomeNivel),
@@ -607,6 +610,76 @@ function blocoConferencia() {
             h('a', {href: p.link, target: '_blank', rel: 'noopener'}, `${L.fmtData(p.data)} · ${p.tipo}`), ' ', h('span', {class: 'muted'}, (p.legenda || '').slice(0, 60)))))) : null));
         return linha;
       })))));
+}
+
+// ---------------- Fechamento do dia (Luana) ----------------
+const STATUS_CK = [['postado', '✅ Postado'], ['reagendado', '⏭️ Reagendado'], ['nao_saiu', '❌ Não saiu']];
+function blocoFechamento() {
+  const hoje = estado.hoje;
+  const prev = L.previstosDoDia(estado.cp, estado.calendario, estado.posts, hoje);
+  const jaFech = estado.fechamentos.find((f) => f.data === hoje && f.pessoa === 'Luana');
+  const ck = Object.fromEntries(estado.checkins.filter((c) => c.data === hoje && c.pessoa === 'Luana').map((c) => [c.ref, {...c}]));
+  const txt = {feito: jaFech?.feito || '', bloqueios: jaFech?.bloqueios || '', amanha: jaFech?.amanha || ''};
+  const hora = +new Date().toLocaleString('en-US', {timeZone: 'America/Sao_Paulo', hour: 'numeric', hour12: false});
+  const urgente = !jaFech && hora >= 16;
+  const item = (i) => {
+    const c = (ck[i.ref] ||= {ref: i.ref, cliente: i.cliente, descricao: i.descricao, status: null, link: '', nota: ''});
+    const botoes = h('div', {class: 'ck-botoes'}, STATUS_CK.map(([v, t]) => h('button', {class: 'ck ' + (c.status === v ? 'on ' + v : ''), onclick: (e) => {
+      c.status = v; e.currentTarget.parentNode.querySelectorAll('.ck').forEach((b) => (b.className = 'ck')); e.currentTarget.className = 'ck on ' + v; }}, t)));
+    return h('div', {class: 'ck-item' + (i.atrasado ? ' atrasado' : '')},
+      h('div', {class: 'ck-info'}, h('b', {}, nomeCliente(i.cliente)), ' · ', i.formato || '', i.atrasado ? h('span', {class: 'tag bad'}, `atrasado desde ${L.fmtData(i.data)}`) : null,
+        h('div', {class: 'muted f'}, i.descricao || '', ' · ', i.etapa), i.ig ? h('div', {class: 'ok f'}, `✓ O Instagram já mostra ${i.ig} ${i.ig === 1 ? 'post' : 'posts'} de hoje desse cliente`) : null),
+      botoes,
+      h('input', {placeholder: 'link do post ou motivo (se não saiu)', value: c.link || c.nota || '', oninput: (e) => { const v = e.target.value; if (/^https?:/.test(v)) { c.link = v; c.nota = ''; } else { c.nota = v; c.link = ''; } }}));
+  };
+  const area = (k, t, ph) => h('label', {}, h('span', {}, t), h('textarea', {rows: 2, placeholder: ph, oninput: (e) => (txt[k] = e.target.value)}, txt[k]));
+  return h('div', {class: 'card fechamento' + (urgente ? ' urgente' : '') + (jaFech ? ' feito' : '')},
+    h('div', {class: 'fech-topo'}, h('div', {}, h('h2', {}, jaFech ? '✅ Dia fechado' : '📋 Fechamento do dia'),
+      h('div', {class: 'sub'}, jaFech ? `Enviado às ${new Date(jaFech.enviado_em).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}. Pode atualizar e reenviar se mudar algo.`
+        : 'Antes de sair (até 17h30): marque o que foi ao ar, o que travou e a prioridade de amanhã. Vai direto para a Cilene. Às 18h45 o painel confere com o Instagram e avisa a Cilene se o dia não foi fechado.')),
+      h('div', {class: 'xp'}, '+10 XP')),
+    prev.length ? h('div', {class: 'ck-lista'}, prev.map(item)) : h('p', {class: 'muted'}, 'Nada com data de hoje nem aprovado esperando postagem. 👏'),
+    h('div', {class: 'form duas', style: {marginTop: '12px'}}, area('feito', 'O que eu fiz hoje', 'ex.: postei Feaduaneiros, cobrei First, mandei 3 peças da Tauri para aprovação'),
+      area('bloqueios', 'O que travou / preciso de ajuda', 'ex.: cliente X não responde, vídeo da Ocana ainda na edição'), area('amanha', 'Prioridade de amanhã', 'as 3 coisas mais importantes')),
+    h('div', {style: {marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center'}},
+      h('button', {class: 'btn ok', onclick: async (e) => {
+        const faltam = prev.filter((i) => !ck[i.ref]?.status).length;
+        if (faltam) { toast(`Marque as ${faltam} peças antes de enviar (postado, reagendado ou não saiu).`); return; }
+        if (!txt.feito.trim()) return toast('Escreva rapidinho o que você fez hoje.');
+        if (DEMO) return toast('Modo demonstração: nada foi enviado.');
+        e.target.disabled = true; e.target.textContent = 'Enviando…';
+        try {
+          const linhas = Object.values(ck).filter((c) => c.status).map((c) => ({data: hoje, pessoa: 'Luana', ref: c.ref, cliente: c.cliente, descricao: c.descricao, status: c.status, link: c.link || null, nota: c.nota || null}));
+          if (linhas.length) await salvar('checkins', linhas, 'data,pessoa,ref');
+          await salvar('fechamentos', [{data: hoje, pessoa: 'Luana', feito: txt.feito, bloqueios: txt.bloqueios || null, amanha: txt.amanha || null, enviado_em: new Date().toISOString()}], 'data,pessoa');
+          await chamarApi('/api/fechamento', {data: hoje, pessoa: 'Luana'});
+          confete(); await recarregar('Dia fechado! A Cilene recebeu o seu fechamento. 💜');
+        } catch (err) { toast(err.message); e.target.disabled = false; e.target.textContent = 'Enviar fechamento'; }
+      }}, jaFech ? 'Reenviar fechamento' : 'Enviar fechamento'),
+      urgente ? h('span', {class: 'bad f'}, '⏰ Já passou das 16h e o dia ainda não foi fechado') : null));
+}
+
+function telaDiario() {
+  const INICIO = '2026-12-03'; // dia em que o fechamento passou a existir
+  const dias = L.diario(estado.fechamentos, estado.checkins, estado.posts, estado.cp, estado.calendario, estado.hoje, 21).filter((d) => DEMO || d.data >= INICIO);
+  const fechados = dias.filter((d) => d.fechamento).length;
+  const prev = L.previstosDoDia(estado.cp, estado.calendario, estado.posts, estado.hoje);
+  return casca('Diário da Luana', 'Todo dia: o que estava previsto, o que ela declarou e o que o Instagram mostra', [h('a', {class: 'btn sec', href: '#/luana'}, 'Ver a tela da Luana')],
+    h('div', {class: 'grid g4'},
+      kpi('Dias fechados', `${fechados}/${dias.length}`, 'dias úteis desde que o fechamento começou', 'var(--grad)', fechados < dias.length ? 'warn' : 'ok'),
+      kpi('Hoje', prev.length, prev.filter((i) => i.atrasado).length + ' atrasados de outros dias', 'var(--warn)'),
+      kpi('Declarou "não saiu"', dias.reduce((a, d) => a + d.naoSaiu, 0), 'peças nas últimas 3 semanas', 'var(--bad)'),
+      kpi('Posts no ar (Instagram)', dias.reduce((a, d) => a + d.noAr, 0), 'nos clientes conectados, mesmo período', 'var(--ok)')),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Dia a dia'), h('div', {class: 'sub'}, 'Dia sem fechamento = vermelho. Você também recebe isso por e-mail todo dia útil às 18h45.'),
+      h('div', {class: 'diario'}, dias.map((d) => h('div', {class: 'dia-linha ' + (d.fechamento ? 'ok' : d.data === estado.hoje ? 'hoje' : 'falta')},
+        h('div', {class: 'dl-data'}, h('b', {}, L.fmtData(d.data)), h('span', {}, ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][L.dia(d.data).getUTCDay()])),
+        h('div', {class: 'dl-st'}, d.fechamento ? `✅ fechado às ${new Date(d.fechamento.enviado_em).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}` : d.data === estado.hoje ? '⏳ ainda não fechou' : '❌ não fechou'),
+        h('div', {class: 'dl-num'}, h('span', {}, `${d.previstos} previstos`), h('span', {}, `${d.postadosDeclarados} declarados postados`), d.naoSaiu ? h('span', {class: 'bad'}, `${d.naoSaiu} não saíram`) : null,
+          h('span', {class: d.noAr ? 'ok' : 'muted'}, `${d.noAr} no ar no Instagram${d.clientesNoAr.length ? ' (' + d.clientesNoAr.map(nomeCliente).join(', ') + ')' : ''}`)),
+        d.fechamento ? h('details', {class: 'dl-txt'}, h('summary', {}, 'ver o que ela escreveu'),
+          h('p', {}, h('b', {}, 'Fiz: '), d.fechamento.feito || '—'), d.fechamento.bloqueios ? h('p', {}, h('b', {}, 'Travou: '), d.fechamento.bloqueios) : null, d.fechamento.amanha ? h('p', {}, h('b', {}, 'Amanhã: '), d.fechamento.amanha) : null,
+          d.checkins.length ? h('ul', {}, d.checkins.map((c) => h('li', {}, (STATUS_CK.find(([v]) => v === c.status) || [, c.status])[1], ' · ', nomeCliente(c.cliente || ''), ' · ', c.descricao || '', c.nota ? ` (${c.nota})` : '', c.link ? [' · ', h('a', {href: c.link, target: '_blank', rel: 'noopener'}, 'link')] : null))) : null) : null)))),
+    blocoConferencia());
 }
 
 // ---------------- Programação da semana ----------------
@@ -883,7 +956,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/diario': telaDiario, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x))) marcarValores(tela);
   document.body.replaceChildren(tela);

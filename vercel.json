@@ -1,4 +1,23 @@
 {
-  "crons": [{"path": "/api/sync", "schedule": "30 10 * * 1-5"}],
-  "headers": [{"source": "/aprovar.html", "headers": [{"key": "X-Robots-Tag", "value": "noindex"}]}]
+  "crons": [
+    {
+      "path": "/api/sync",
+      "schedule": "30 10 * * 1-5"
+    },
+    {
+      "path": "/api/sync?tipo=noite",
+      "schedule": "45 21 * * 1-5"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/aprovar.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    }
+  ]
 }

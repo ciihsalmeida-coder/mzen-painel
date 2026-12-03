@@ -336,7 +336,7 @@ export const formatoPeca = (c) => (c.tipo ? normalizaFormato(c.tipo.split(', ')[
 export const XP = {post: 10, rapido: 5, envio: 5, checklist: 2};
 export const NIVEIS = ['Estagiária do feed', 'Guardiã da pauta', 'Caçadora de aprovações', 'Mestre das postagens', 'Rainha do Comex', 'Lenda do engajamento', 'Diretora de Galáxias'];
 export const LIMIARES = [0, 200, 450, 800, 1250, 1800, 2500];
-export function luana(acoes, cards, itens, hoje, pessoa = 'Luana Brito') {
+export function luana(acoes, cards, itens, hoje, pessoa = 'Luana Brito', fechamentos = []) {
   const A = [...acoes].sort((a, b) => (a.data < b.data ? -1 : 1));
   const ini = mais(hoje, -30);
   const minhas = A.filter((a) => a.pessoa === pessoa && a.data.slice(0, 10) > ini);
@@ -356,6 +356,7 @@ export function luana(acoes, cards, itens, hoje, pessoa = 'Luana Brito') {
       xp += XP.envio; envios++; marca(d, XP.envio); eventos.push({data: a.data, xp: XP.envio, texto: `Enviou para aprovação: ${tiraData(a.card_nome || '')}`.slice(0, 90)});
     }
   }
+  for (const f of fechamentos.filter((x) => x.data > ini)) { xp += 10; marca(f.data, 10); eventos.push({data: f.enviado_em || f.data, xp: 10, texto: 'Fechou o dia'}); }
   const feitos = itens.filter((i) => i.feito && i.data > ini);
   for (const i of feitos) { xp += XP.checklist; marca(i.data, XP.checklist); }
   // sequência: dias úteis seguidos com alguma entrega (hoje ainda pode contar)
@@ -399,6 +400,7 @@ export function luana(acoes, cards, itens, hoje, pessoa = 'Luana Brito') {
     {id: 'p30', icone: '🚀', nome: 'Foguete', desc: '30 postagens em 30 dias', ok: posts >= 30},
     {id: 'envios', icone: '📬', nome: 'Carteira cheia', desc: '20 envios para aprovação em 30 dias', ok: envios >= 20},
     {id: 'carteira', icone: '💚', nome: 'Carteira saudável', desc: 'Todos os clientes com nota 80 ou mais', ok: (() => { const c = carteira(cards, [], hoje); return c.length > 0 && c.every((x) => x.nota >= 80); })()},
+    {id: 'fech', icone: '📋', nome: 'Dia fechado', desc: 'Fechou o dia 5 dias úteis seguidos', ok: (() => { let n = 0, d = hoje; for (let g = 0; g < 10 && n < 5; g++) { const w = dia(d).getUTCDay(); if (w && w !== 6) { if (!fechamentos.some((f) => f.data === d)) break; n++; } d = mais(d, -1); } return n >= 5; })()},
     {id: 'chk', icone: '🏆', nome: 'Checklist perfeito', desc: '100% do checklist do último dia', ok: chk.length > 0 && chk.every((i) => i.feito)},
   ];
   return {xp, nivel, nomeNivel: NIVEIS[nivel - 1], proxNivel: NIVEIS[nivel] || null, noNivel, porNivel: POR_NIVEL, seq, posts, rapidos, envios,
@@ -630,4 +632,35 @@ export function conferencia(cards, posts, hoje, inicios = {}) {
         : !inicio && ps.length < 8 ? `Só ${ps.length} posts no Instagram em 30 dias (menos de 2 por semana)` : null,
       inicio, posts: ps.sort((a, b) => (a.data < b.data ? 1 : -1))};
   }).sort((a, b) => b.dif - a.dif || a.instagram - b.instagram);
+}
+
+// ---------- Fechamento do dia ----------
+// O que tinha que ir ao ar hoje (ou já devia ter ido) e se o Instagram confirma
+export function previstosDoDia(cards, calendario, posts, hoje) {
+  const noArHoje = (cli) => posts.filter((p) => p.cliente === cli && String(p.data).slice(0, 10) === hoje);
+  const itens = [];
+  for (const c of cards) {
+    if (!ehCliente(c.cliente)) continue;
+    const hojeCard = c.data_post === hoje && (c.aberto || c.etapa === 'Postado');
+    const atrasado = c.aberto && c.etapa === 'Aprovado, falta postar';
+    if (!hojeCard && !atrasado) continue;
+    itens.push({ref: 'card:' + c.id, cliente: c.cliente, descricao: tituloPeca(c), formato: formatoPeca(c), data: c.data_post, etapa: c.etapa, link: c.link,
+      atrasado: atrasado && c.data_post && c.data_post < hoje, aprovado: c.etapa === 'Aprovado, falta postar' || c.etapa === 'Postado'});
+  }
+  for (const p of calendario) {
+    if (String(p.data).slice(0, 10) !== hoje || itens.some((i) => i.cliente === p.cliente && i.data === hoje)) continue;
+    itens.push({ref: 'cal:' + p.id, cliente: p.cliente, descricao: p.tema, formato: p.formato, data: hoje, etapa: p.status === 'aprovado' ? 'Aprovado no calendário' : 'Calendário (' + p.status + ')', aprovado: p.status === 'aprovado'});
+  }
+  for (const i of itens) i.ig = noArHoje(i.cliente).length;
+  return itens.sort((a, b) => (b.atrasado - a.atrasado) || a.cliente.localeCompare(b.cliente));
+}
+export function diario(fechamentos, checkins, posts, cards, calendario, hoje, dias = 14, pessoa = 'Luana') {
+  return Array.from({length: dias}, (_, i) => mais(hoje, -i)).filter((d) => { const w = dia(d).getUTCDay(); return w !== 0 && w !== 6; }).map((d) => {
+    const f = fechamentos.find((x) => x.data === d && x.pessoa === pessoa) || null;
+    const ck = checkins.filter((x) => x.data === d && x.pessoa === pessoa);
+    const previstos = cards.filter((c) => ehCliente(c.cliente) && c.data_post === d).length + calendario.filter((p) => String(p.data).slice(0, 10) === d).length;
+    const ig = posts.filter((p) => String(p.data).slice(0, 10) === d);
+    return {data: d, fechamento: f, postadosDeclarados: ck.filter((x) => x.status === 'postado').length, naoSaiu: ck.filter((x) => x.status === 'nao_saiu').length,
+      reagendados: ck.filter((x) => x.status === 'reagendado').length, checkins: ck, previstos, noAr: ig.length, clientesNoAr: [...new Set(ig.map((p) => p.cliente))]};
+  });
 }
