@@ -8,7 +8,7 @@ const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julh
 async function trello(caminho) {
   precisa('TRELLO_KEY', 'TRELLO_TOKEN');
   const sep = caminho.includes('?') ? '&' : '?';
-  const r = await fetch(`https://api.trello.com/1/${caminho}${sep}key=${process.env.TRELLO_KEY}&token=${process.env.TRELLO_TOKEN}`);
+  const r = await fetch(`https://api.trello.com/1/${caminho}${sep}key=${(process.env.TRELLO_KEY || "").trim()}&token=${(process.env.TRELLO_TOKEN || "").trim()}`);
   if (!r.ok) throw new Error(`Trello ${caminho.split('?')[0]}: ${r.status} ${await r.text()}`);
   return r.json();
 }
