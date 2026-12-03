@@ -323,7 +323,7 @@ export const ETAPA_CLIENTE = {'Na fila': 'Na fila de produção', 'Em produção
 
 // Nome da peça para o cliente: o título do card, ou o formato quando o card só tem data e cliente
 // Título da peça a partir da descrição do card (só a primeira linha útil; nunca guarda o resto do texto)
-const INSTRUCAO = /^(debs|deb|lu|@|obs|ajust|pfv|por favor|refer|link|drive|briefing|copy:?$|legenda:?$|cards?:?$|texto:?$)/i;
+const INSTRUCAO = /^(debs|deb|lu\b|@|obs|ajust|pfv|por favor|refer|link|drive|briefing|foto|imagem|cena|take|grava|aqui |mesclar|usar |copy:?$|legenda:?$|cards?:?$|texto:?$|roteiro:?$)/i;
 export function extrairTitulo(desc) {
   if (!desc) return null;
   if (/senha|password|login\s*:/i.test(desc)) return null;
@@ -333,7 +333,9 @@ export function extrairTitulo(desc) {
   if (t) return t.replace(/^t[ií]tulo\s*:\s*/i, '').slice(0, 110) || null;
   const capa = linhas.find((l) => /^(1\.\s*)?capa\s*:/i.test(l));
   const boa = linhas.find((l) => !INSTRUCAO.test(l) && l.split(' ').length >= 3 && !/^\d+\.\s/.test(l) && !/^https?:/.test(l));
-  const r = boa || (capa ? capa.replace(/^(1\.\s*)?capa\s*:\s*/i, '') : null);
+  let r = boa || (capa ? capa.replace(/^(1\.\s*)?capa\s*:\s*/i, '') : null);
+  if (!r) return null;
+  r = r.replace(/^(gancho|tema|t[íi]tulo do v[íi]deo|headline|chamada)\s*:\s*/i, '').replace(/^[“"']+|[”"']+$/g, '').trim();
   return r ? r.slice(0, 110) : null;
 }
 
