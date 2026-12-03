@@ -277,3 +277,8 @@ button.link{background:none;border:0;color:var(--roxo);padding:0 4px;font-size:1
 .preco{background:var(--soft);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;gap:8px}
 .modal .caixa{max-height:90vh;overflow:auto}
 @media (max-width:900px){.rodape-conta{grid-template-columns:1fr 1fr}.form.duas{grid-template-columns:1fr}}
+.semanas{display:flex;gap:4px;align-items:flex-end;height:42px}
+.semanas>div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;font-size:10px;color:var(--muted);width:18px}
+.semanas i{display:block;width:12px;background:var(--grad);border-radius:3px 3px 1px 1px}
+tr.linha-alerta td{background:#FFF6F6}
+.lista-posts{margin:6px 0 0;padding-left:16px;font-size:12px;max-width:340px}

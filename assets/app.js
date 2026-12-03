@@ -25,7 +25,7 @@ function toast(msg) { const t = h('div', {class: 'toast'}, msg); document.body.a
 
 // ---------------- dados ----------------
 let sb = null, sessao = null;
-const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], eu: null, sinc: null, hoje: null,
+const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], posts: [], eu: null, sinc: null, hoje: null,
   g: {contratos: [], fornecedores: [], alocacao: [], despesas: [], parametros: {}, reunioes: [], eventos: [], envios: []}};
 
 async function carregarSupabase() {
@@ -52,14 +52,16 @@ async function carregarDados() {
       eu: {email: 'demo', nome: new URLSearchParams(location.search).get('demo') || 'Cilene Almeida', papel: 'Gestão'},
       sinc: {em: '2026-12-02T20:50:00Z', ok: true, detalhe: 'dados de demonstração'}});
     const g = await j('gestao'); if (g && !Array.isArray(g)) estado.g = g;
+    estado.posts = await j('posts');
   } else {
     const desde = new Date(Date.now() - 40 * 864e5).toISOString();
-    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe] = await Promise.all([
+    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts] = await Promise.all([
       tudo('cards'), tudo('acoes', (q) => q.gte('data', desde)), tudo('checklist_itens'), tudo('clientes'), tudo('social_metricas'),
       tudo('relatorio_notas'), tudo('calendario'), sb.from('sincronizacoes').select('*').order('em', {ascending: false}).limit(1).then((r) => r.data?.[0]),
-      tudo('recados', (q) => q.order('criado_em', {ascending: false})).catch(() => []), tudo('equipe').catch(() => [])]);
+      tudo('recados', (q) => q.order('criado_em', {ascending: false})).catch(() => []), tudo('equipe').catch(() => []),
+      tudo('posts_redes', (q) => q.gte('data', new Date(Date.now() - 62 * 864e5).toISOString())).catch(() => [])]);
     const meuEmail = (sessao?.user?.email || '').toLowerCase();
-    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe,
+    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts,
       eu: equipe.find((e) => e.email.toLowerCase() === meuEmail) || {email: meuEmail, nome: meuEmail},
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
     if (souGestao()) {
@@ -536,6 +538,7 @@ function telaLuana() {
       h('div', {class: 'stat'}, h('div', {class: 'sv'}, '⭐ ' + j.xp), h('div', {class: 'sl'}, 'XP em 30 dias')),
       h('div', {class: 'stat'}, h('div', {class: 'sv ' + (atrasados ? 'bad' : 'ok')}, (atrasados ? '⚠️ ' : '✅ ') + atrasados), h('div', {class: 'sl'}, 'aprovados atrasados'))),
     blocoCarteira(),
+    blocoConferencia(),
     h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
       h('div', {class: 'card'}, h('h2', {}, `Missões de hoje (${pend.length})`), h('div', {class: 'sub'}, 'O que está atrasado vem primeiro. Faça no Trello e clique em Feito. O XP de verdade entra na próxima leitura do Trello.'),
         pend.length ? h('div', {class: 'missoes'}, pend.map(missao)) : h('div', {class: 'vitoria'}, h('div', {class: 'trofeu'}, '🏆'), h('b', {}, 'Todas as missões de hoje concluídas!'), h('div', {class: 'muted'}, 'O feed agradece.')),
@@ -556,7 +559,7 @@ function telaLuana() {
 }
 
 function blocoCarteira() {
-  const cs = L.carteira(estado.cp, estado.redes, estado.hoje);
+  const cs = L.carteira(estado.cp, estado.redes, estado.hoje, estado.posts);
   const emDia = cs.filter((c) => c.status === 'Em dia').length;
   const media = cs.length ? Math.round(cs.reduce((m, c) => m + c.nota, 0) / cs.length) : 0;
   const cor = {'Em dia': 'var(--ok)', 'Atenção': 'var(--warn)', 'Crítico': 'var(--bad)'};
@@ -570,7 +573,8 @@ function blocoCarteira() {
       h('div', {class: 'cab'}, h('b', {}, nomeCliente(c.cliente)), h('div', {class: 'nota', title: 'Nota de atendimento (0 a 100)'}, c.nota)),
       h('div', {class: 'barrinha'}, h('i', {style: {'--w': c.nota + '%'}})),
       h('ul', {},
-        h('li', {}, h('span', {}, 'Posts em 30 dias'), h('b', {}, c.p30)),
+        h('li', {}, h('span', {}, c.ig30 != null ? 'Postados no Trello (30d)' : 'Posts em 30 dias'), h('b', {}, c.p30)),
+        c.ig30 != null ? h('li', {}, h('span', {}, 'No ar no Instagram (30d)'), h('b', {class: c.p30 - c.ig30 >= 3 || c.ig30 < 8 ? 'bad' : 'ok'}, c.ig30)) : null,
         h('li', {}, h('span', {}, 'Último post'), h('b', {class: c.semPost > 7 ? 'bad' : ''}, c.ultimo ? (c.semPost === 0 ? 'hoje' : `há ${c.semPost} ${c.semPost === 1 ? 'dia' : 'dias'}`) : '—')),
         h('li', {}, h('span', {}, 'Aprovados sem postar'), h('b', {class: c.atrasoPost ? 'bad' : ''}, c.semPostar)),
         h('li', {}, h('span', {}, 'Esperando o cliente'), h('b', {class: c.maxEsp > 7 ? 'bad' : c.maxEsp > 3 ? 'warn' : ''}, c.esperando ? `${c.esperando} (até ${c.maxEsp}d)` : 0)),
@@ -579,6 +583,28 @@ function blocoCarteira() {
           : c.ig?.engajamento != null ? h('li', {}, h('span', {}, 'Curtidas + coment. (mês)'), h('b', {}, fmtN(c.ig.engajamento), varia(c.ig, c.igAnterior, 'engajamento'))) : null),
       h('div', {class: 'dica'}, '👉 ' + c.dica)))),
     !estado.redes.length ? h('p', {class: 'muted f', style: {marginTop: '10px'}}, 'Os números do Instagram (seguidores e alcance) aparecem aqui assim que as contas forem conectadas no Windsor.') : null);
+}
+
+function blocoConferencia() {
+  const cf = L.conferencia(estado.cp, estado.posts, estado.hoje);
+  if (!cf.length) return h('div', {class: 'card sec'}, h('h2', {}, 'Trello × Instagram de verdade'), h('p', {class: 'muted'}, 'Aparece assim que os Instagrams dos clientes estiverem conectados no Windsor e o painel atualizar.'));
+  const fmtT = (o) => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(' · ') || '—';
+  return h('div', {class: 'card sec'}, h('h2', {}, 'Trello × Instagram de verdade (30 dias)'),
+    h('div', {class: 'sub'}, 'O Trello mostra o que foi marcado como postado; o Instagram mostra o que de fato foi ao ar. Quando os números não batem, tem post marcado sem publicar, ou publicado em outra rede.'),
+    h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Cliente', 'Trello', 'No ar', 'Por semana (4 sem.)', 'Último post', 'Formatos no ar', 'Média curt.+coment.', ''].map((t, i) => h('th', {class: [1, 2, 6].includes(i) ? 'r' : null}, t)))),
+      h('tbody', {}, cf.map((c) => {
+        const max = Math.max(1, ...c.semanas);
+        const linha = h('tr', {class: c.alerta ? 'linha-alerta' : ''},
+          h('td', {}, h('b', {}, nomeCliente(c.cliente)), c.alerta ? h('div', {class: 'bad f'}, '⚠️ ' + c.alerta) : null),
+          h('td', {class: 'r num'}, c.trello, h('div', {class: 'muted f'}, fmtT(c.porTipoTrello))),
+          h('td', {class: 'r num ' + (c.dif >= 3 || c.instagram < 8 ? 'bad' : 'ok')}, h('b', {}, c.instagram)),
+          h('td', {}, h('div', {class: 'semanas'}, c.semanas.map((n, i) => h('div', {title: `${n} na semana`}, h('i', {style: {height: Math.max(3, 26 * n / max) + 'px'}}), h('span', {}, n))))),
+          h('td', {class: 'num ' + (c.diasSem > 3 ? 'bad' : '')}, c.ultimo ? (c.diasSem === 0 ? 'hoje' : `há ${c.diasSem}d`) : '—'),
+          h('td', {class: 'f'}, fmtT(c.porTipoIg)), h('td', {class: 'r num'}, c.mediaEngaj ?? '—'),
+          h('td', {}, c.posts.length ? h('details', {}, h('summary', {}, 'ver posts'), h('ul', {class: 'lista-posts'}, c.posts.map((p) => h('li', {},
+            h('a', {href: p.link, target: '_blank', rel: 'noopener'}, `${L.fmtData(p.data)} · ${p.tipo}`), ' ', h('span', {class: 'muted'}, (p.legenda || '').slice(0, 60)))))) : null));
+        return linha;
+      })))));
 }
 
 // ---------------- Programação da semana ----------------
@@ -628,7 +654,7 @@ const num = (v) => (v === '' || v == null ? null : +String(v).replace(',', '.'))
 
 function telaCarteira() {
   const rent = calcRent();
-  const ret = L.retencao({...estado.g, cards: estado.cp, hoje: estado.hoje, rent});
+  const ret = L.retencao({...estado.g, cards: estado.cp, posts: estado.posts, hoje: estado.hoje, rent});
   const rec = rent.resumo.receita;
   const emRisco = ret.filter((r) => r.nivel === 'Risco');
   const valorRisco = emRisco.reduce((a, r) => a + r.valor, 0);
@@ -667,6 +693,7 @@ function telaCarteira() {
         h('div', {class: 'dica'}, '👉 ' + r.acao),
         h('div', {class: 'acoes-mini'}, h('button', {class: 'btn sec', onclick: () => registrar(r.cliente)}, 'Registrar contato'),
           h('button', {class: 'btn sec', onclick: () => editar(r.cliente)}, 'Contrato'), h('a', {class: 'btn sec', href: '#/cliente/' + encodeURIComponent(r.cliente)}, 'Relatório')))))),
+    blocoConferencia(),
     renov.length ? h('div', {class: 'card sec'}, h('h2', {}, 'Renovações nos próximos 60 dias'), h('ul', {}, renov.map((c) => h('li', {}, `${nomeCliente(c.cliente)} · ${L.fmtData(c.renovacao)} · ${brl(c.valor_mes)}/mês. Mande a proposta de continuidade 30 dias antes.`)))) : null,
     semContrato.length ? h('div', {class: 'card sec'}, h('h2', {}, 'Com trabalho no Trello e sem valor cadastrado'),
       h('div', {class: 'sub'}, 'Esses clientes ocupam a equipe, mas não têm contrato aqui. Se pagam, cadastre o valor; se é cortesia ou evento, você está pagando para trabalhar.'),

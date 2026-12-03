@@ -450,7 +450,7 @@ export function insights(cards, acoes, itens, hoje) {
 }
 
 // ---------- Carteira da Luana: como está cada cliente ----------
-export function carteira(cards, metricas, hoje) {
+export function carteira(cards, metricas, hoje, posts = []) {
   const i30 = mais(hoje, -30);
   const out = [];
   for (const [cli, cs] of Object.entries(grupo(cards.filter((c) => ehCliente(c.cliente)), (c) => c.cliente))) {
@@ -462,7 +462,10 @@ export function carteira(cards, metricas, hoje) {
     const esperando = abertos.filter((c) => c.etapa === 'Aguardando cliente');
     const atrasoPost = semPostar.filter((c) => c.dias_na_etapa > 1).length;
     const maxEsp = Math.max(0, ...esperando.map((c) => c.dias_na_etapa));
-    const ultimo = postados[0]?.data_post || null;
+    const ig = posts.filter((p) => p.cliente === cli).map((p) => String(p.data).slice(0, 10)).sort().reverse();
+    const ig30 = ig.filter((d) => d > i30 && d <= hoje).length;
+    const temIg = posts.some((p) => p.cliente === cli);
+    const ultimo = [postados[0]?.data_post, ig[0]].filter(Boolean).sort().pop() || null;
     const semPost = ultimo ? difDias(hoje, ultimo) : null;
     const proximos = abertos.filter((c) => c.data_post && c.data_post >= hoje).sort((a, b) => (a.data_post < b.data_post ? -1 : 1));
     // nota de 0 a 100: quanto a Luana está cuidando bem do cliente
@@ -472,13 +475,13 @@ export function carteira(cards, metricas, hoje) {
     nota -= semPost == null ? 20 : semPost > 14 ? 25 : semPost > 7 ? 10 : 0;
     nota = Math.max(0, nota);
     const status = nota >= 80 ? 'Em dia' : nota >= 55 ? 'Atenção' : 'Crítico';
-    const ig = (metricas || []).filter((m) => m.cliente === cli && /instagram/i.test(m.rede)).sort((a, b) => (a.mes < b.mes ? 1 : -1));
+    const igm = (metricas || []).filter((m) => m.cliente === cli && /instagram/i.test(m.rede)).sort((a, b) => (a.mes < b.mes ? 1 : -1));
     const dica = atrasoPost ? `Postar ${atrasoPost === 1 ? 'o aprovado' : 'os ' + atrasoPost + ' aprovados'}`
       : maxEsp > 7 ? 'Cobrar aprovação (ligar)' : maxEsp > 3 ? 'Cobrar aprovação'
       : semPost != null && semPost > 7 ? `Sem post há ${semPost} dias: mostrar o que está em produção`
       : !proximos.length ? 'Sem posts agendados: alinhar pauta' : 'Tudo certo 👏';
     out.push({cliente: cli, nota, status, p30, semPostar: semPostar.length, atrasoPost, esperando: esperando.length, maxEsp, ultimo, semPost,
-      proximo: proximos[0]?.data_post || null, ig: ig[0] || null, igAnterior: ig[1] || null, dica});
+      proximo: proximos[0]?.data_post || null, ig: igm[0] || null, igAnterior: igm[1] || null, ig30: temIg ? ig30 : null, dica});
   }
   return out.sort((a, b) => a.nota - b.nota || b.esperando - a.esperando);
 }
@@ -544,7 +547,7 @@ export function rentabilidade({contratos = [], fornecedores = [], alocacao = [],
 }
 
 // Risco de perder o cliente (0 = tranquilo, 100 = saindo)
-export function retencao({contratos = [], cards = [], envios = [], reunioes = [], hoje, rent}) {
+export function retencao({contratos = [], cards = [], envios = [], reunioes = [], posts = [], hoje, rent}) {
   const i30 = mais(hoje, -30);
   return contratos.filter((c) => c.status !== 'encerrado').map((ct) => {
     const cli = ct.cliente; const cs = cards.filter((c) => c.cliente === cli);
@@ -558,7 +561,10 @@ export function retencao({contratos = [], cards = [], envios = [], reunioes = []
     const reu = reunioes.filter((x) => x.cliente === cli).map((x) => x.data).sort().pop();
     const diasReu = reu ? difDias(hoje, reu) : null;
     if (diasReu == null || diasReu > 30) { r += 10; motivos.push(diasReu == null ? 'Sem contato registrado' : `Último contato há ${diasReu} dias`); }
-    const entregues = cs.filter((c) => c.etapa === 'Postado' && c.data_post > i30 && c.data_post <= hoje).length;
+    const temIg = posts.some((p) => p.cliente === cli);
+    const noAr = posts.filter((p) => p.cliente === cli && String(p.data).slice(0, 10) > i30 && String(p.data).slice(0, 10) <= hoje).length;
+    const entregues = temIg ? noAr : cs.filter((c) => c.etapa === 'Postado' && c.data_post > i30 && c.data_post <= hoje).length;
+    if (temIg && noAr < 8) { r += 15; motivos.push(`Só ${noAr} posts no ar no Instagram em 30 dias`); }
     const abertos = cs.filter((c) => c.aberto).length;
     if (!entregues && abertos) { r += 20; motivos.push('Nenhuma entrega no mês (cliente sente que "não teve nada")'); }
     const atrasos = cs.filter((c) => c.fora_prazo && c.etapa !== 'Aguardando cliente').length;
@@ -589,4 +595,25 @@ export function contaEvento(ev, aliquota = 0) {
   const imposto = (+ev.valor || 0) * aliquota / 100;
   const margem = (+ev.valor || 0) - custo - imposto;
   return {custo, imposto, margem, pct: +ev.valor ? Math.round(100 * margem / ev.valor) : null};
+}
+
+// Conferência: o que o Trello diz que foi postado × o que de fato foi ao ar no Instagram (30 dias)
+export function conferencia(cards, posts, hoje) {
+  const i30 = mais(hoje, -30);
+  const clis = [...new Set(posts.map((p) => p.cliente))];
+  return clis.map((cli) => {
+    const ps = posts.filter((p) => p.cliente === cli && String(p.data).slice(0, 10) > i30 && String(p.data).slice(0, 10) <= hoje);
+    const tr = cards.filter((c) => c.cliente === cli && c.etapa === 'Postado' && c.data_post && c.data_post > i30 && c.data_post <= hoje);
+    const trTipo = grupo(tr, (c) => c.area === 'Design' ? 'Design' : 'Vídeo');
+    const igTipo = grupo(ps, (p) => p.tipo || 'Post');
+    const semanas = Array.from({length: 4}, (_, i) => { const fim = mais(hoje, -7 * i), ini = mais(fim, -7); return ps.filter((p) => { const d = String(p.data).slice(0, 10); return d > ini && d <= fim; }).length; }).reverse();
+    const ultimo = ps.map((p) => String(p.data).slice(0, 10)).sort().pop() || posts.filter((p) => p.cliente === cli).map((p) => String(p.data).slice(0, 10)).sort().pop() || null;
+    const dif = tr.length - ps.length;
+    const engaj = ps.reduce((a, p) => a + (p.curtidas || 0) + (p.comentarios || 0), 0);
+    return {cliente: cli, instagram: ps.length, trello: tr.length, dif, semanas, ultimo, diasSem: ultimo ? difDias(hoje, ultimo) : null,
+      porTipoIg: Object.fromEntries(Object.entries(igTipo).map(([k, v]) => [k, v.length])), porTipoTrello: Object.fromEntries(Object.entries(trTipo).map(([k, v]) => [k, v.length])),
+      mediaEngaj: ps.length ? Math.round(engaj / ps.length) : null,
+      alerta: dif >= 3 ? `Trello marca ${tr.length} postados, mas só ${ps.length} foram ao ar no Instagram` : ps.length < 8 ? `Só ${ps.length} posts no Instagram em 30 dias (menos de 2 por semana)` : null,
+      posts: ps.sort((a, b) => (a.data < b.data ? 1 : -1))};
+  }).sort((a, b) => b.dif - a.dif || a.instagram - b.instagram);
 }

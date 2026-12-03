@@ -74,15 +74,19 @@ async function sincronizarRedes(hoje) {
 
   // Instagram público: seguidores (hoje) e posts/curtidas/comentários dos posts do mês
   try {
-    const rows = await windsor('instagram_public', 'account_name,profile_followers_count,media_id,media_timestamp,media_like_count,media_comments_count', mesAnt, hoje);
-    const vistos = new Set();
+    const rows = await windsor('instagram_public', 'account_name,profile_followers_count,media_id,media_timestamp,media_like_count,media_comments_count,media_type,media_product_type,media_permalink,media_caption', mesAnt, hoje);
+    const vistos = new Set(); const posts = [];
     for (const l of rows) {
       const cli = acha(l.account_name); if (!cli) continue;
+      if (l.media_id && l.media_timestamp && !posts.some((p) => p.id === String(l.media_id))) posts.push({id: String(l.media_id), cliente: cli, rede: 'Instagram', conta: l.account_name,
+        data: new Date(l.media_timestamp).toISOString(), tipo: l.media_product_type === 'REELS' || l.media_type === 'REEL' ? 'Reels' : l.media_type === 'CAROUSEL_ALBUM' ? 'Carrossel' : l.media_type === 'VIDEO' ? 'Vídeo' : 'Imagem',
+        link: l.media_permalink || null, legenda: String(l.media_caption || '').slice(0, 160) || null, curtidas: +l.media_like_count || 0, comentarios: +l.media_comments_count || 0, lido_em: new Date().toISOString()});
       if (l.profile_followers_count) linha(cli, 'Instagram', mesAtual).seguidores = Math.max(linha(cli, 'Instagram', mesAtual).seguidores || 0, +l.profile_followers_count);
       if (!l.media_id || vistos.has(l.media_id) || !l.media_timestamp) continue; vistos.add(l.media_id);
       const m = mesDe(l.media_timestamp); if (m !== mesAtual && m !== mesAnt) continue;
       const o = linha(cli, 'Instagram', m); soma(o, 'posts', 1); soma(o, 'engajamento', (+l.media_like_count || 0) + (+l.media_comments_count || 0));
     }
+    if (posts.length) await upsert('posts_redes', posts).catch((e) => log.push('posts: ' + e.message.slice(0, 60)));
     log.push(`IG público ${vistos.size} posts`);
   } catch (e) { log.push('IG público: ' + e.message); }
 
