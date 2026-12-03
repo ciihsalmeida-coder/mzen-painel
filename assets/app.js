@@ -590,14 +590,14 @@ function blocoConferencia() {
   if (!cf.length) return h('div', {class: 'card sec'}, h('h2', {}, 'Trello × Instagram de verdade'), h('p', {class: 'muted'}, 'Aparece assim que os Instagrams dos clientes estiverem conectados no Windsor e o painel atualizar.'));
   const fmtT = (o) => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(' · ') || '—';
   return h('div', {class: 'card sec'}, h('h2', {}, 'Trello × Instagram de verdade (30 dias)'),
-    h('div', {class: 'sub'}, 'O Trello mostra o que foi marcado como postado; o Instagram mostra o que de fato foi ao ar. Quando os números não batem, tem post marcado sem publicar, ou publicado em outra rede.'),
-    h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Cliente', 'Trello', 'No ar', 'Por semana (4 sem.)', 'Último post', 'Formatos no ar', 'Média curt.+coment.', ''].map((t, i) => h('th', {class: [1, 2, 6].includes(i) ? 'r' : null}, t)))),
+    h('div', {class: 'sub'}, 'O Trello mostra o que foi marcado como postado; o Instagram mostra o que de fato foi ao ar no feed (stories não entram). Comparo por dia, porque um carrossel pode ter vários cards de arte. Dia marcado sem post = publicado em outra rede, agendado e não saiu, ou card movido sem postar.'),
+    h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Cliente', 'Trello (postado)', 'Instagram (no ar)', 'Por semana (4 sem.)', 'Último post', 'Formatos no ar', 'Média curt.+coment.', ''].map((t, i) => h('th', {class: [1, 2, 6].includes(i) ? 'r' : null}, t)))),
       h('tbody', {}, cf.map((c) => {
         const max = Math.max(1, ...c.semanas);
         const linha = h('tr', {class: c.alerta ? 'linha-alerta' : ''},
           h('td', {}, h('b', {}, nomeCliente(c.cliente)), c.alerta ? h('div', {class: 'bad f'}, '⚠️ ' + c.alerta) : null),
-          h('td', {class: 'r num'}, c.trello, h('div', {class: 'muted f'}, fmtT(c.porTipoTrello))),
-          h('td', {class: 'r num ' + (c.dif >= 3 || c.instagram < 8 ? 'bad' : 'ok')}, h('b', {}, c.instagram)),
+          h('td', {class: 'r num'}, c.diasTrello, h('div', {class: 'muted f'}, `dias · ${c.trello} cards`)),
+          h('td', {class: 'r num ' + (c.dif || c.instagram < 8 ? 'bad' : 'ok')}, h('b', {}, c.instagram), h('div', {class: 'muted f'}, 'posts')),
           h('td', {}, h('div', {class: 'semanas'}, c.semanas.map((n, i) => h('div', {title: `${n} na semana`}, h('i', {style: {height: Math.max(3, 26 * n / max) + 'px'}}), h('span', {}, n))))),
           h('td', {class: 'num ' + (c.diasSem > 3 ? 'bad' : '')}, c.ultimo ? (c.diasSem === 0 ? 'hoje' : `há ${c.diasSem}d`) : '—'),
           h('td', {class: 'f'}, fmtT(c.porTipoIg)), h('td', {class: 'r num'}, c.mediaEngaj ?? '—'),

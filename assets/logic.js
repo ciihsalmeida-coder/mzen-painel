@@ -608,12 +608,19 @@ export function conferencia(cards, posts, hoje) {
     const igTipo = grupo(ps, (p) => p.tipo || 'Post');
     const semanas = Array.from({length: 4}, (_, i) => { const fim = mais(hoje, -7 * i), ini = mais(fim, -7); return ps.filter((p) => { const d = String(p.data).slice(0, 10); return d > ini && d <= fim; }).length; }).reverse();
     const ultimo = ps.map((p) => String(p.data).slice(0, 10)).sort().pop() || posts.filter((p) => p.cliente === cli).map((p) => String(p.data).slice(0, 10)).sort().pop() || null;
-    const dif = tr.length - ps.length;
+    // compara por DIA (um carrossel ou reels pode ter vários cards de arte no Trello)
+    const diasIg = [...new Set(posts.filter((p) => p.cliente === cli).map((p) => String(p.data).slice(0, 10)))];
+    const diasTr = [...new Set(tr.map((c) => c.data_post))].sort();
+    const perto = (d) => diasIg.some((x) => Math.abs(difDias(x, d)) <= 1);
+    const semPost = diasTr.filter((d) => !perto(d));
+    const dif = semPost.length;
     const engaj = ps.reduce((a, p) => a + (p.curtidas || 0) + (p.comentarios || 0), 0);
     return {cliente: cli, instagram: ps.length, trello: tr.length, dif, semanas, ultimo, diasSem: ultimo ? difDias(hoje, ultimo) : null,
       porTipoIg: Object.fromEntries(Object.entries(igTipo).map(([k, v]) => [k, v.length])), porTipoTrello: Object.fromEntries(Object.entries(trTipo).map(([k, v]) => [k, v.length])),
       mediaEngaj: ps.length ? Math.round(engaj / ps.length) : null,
-      alerta: dif >= 3 ? `Trello marca ${tr.length} postados, mas só ${ps.length} foram ao ar no Instagram` : ps.length < 8 ? `Só ${ps.length} posts no Instagram em 30 dias (menos de 2 por semana)` : null,
+      diasTrello: diasTr.length, semPost,
+      alerta: semPost.length ? `${semPost.length} ${semPost.length === 1 ? 'dia marcado' : 'dias marcados'} como postado no Trello sem post no Instagram: ${semPost.map(fmtData).join(', ')}`
+        : ps.length < 8 ? `Só ${ps.length} posts no Instagram em 30 dias (menos de 2 por semana)` : null,
       posts: ps.sort((a, b) => (a.data < b.data ? 1 : -1))};
   }).sort((a, b) => b.dif - a.dif || a.instagram - b.instagram);
 }
