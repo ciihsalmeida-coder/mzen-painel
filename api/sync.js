@@ -181,6 +181,8 @@ export default async function handler(req, res) {
       await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
         assunto: d.enviado ? `📋 Diário da Luana · ${fmtData(r.hoje)} · ${d.declarados}/${d.previstos} postados` : `⚠️ Luana não fechou o dia · ${fmtData(r.hoje)}`, html: d.html});
       email = 'diário enviado';
+    } else if (cron && /tipo=hora/.test(req.url || '')) {
+      email = 'leitura de hora em hora (sem e-mail)';
     } else if (cron && process.env.EMAIL_AVISOS) {
       const {html, urgentes} = emailAvisos(r, process.env.APP_URL);
       await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
