@@ -458,3 +458,5 @@ create table if not exists public.segredos (
   valor text not null
 );
 alter table public.segredos enable row level security;
+-- Observações da Luana para a Cilene no fechamento do dia
+alter table public.fechamentos add column if not exists obs text;

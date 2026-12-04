@@ -128,7 +128,7 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/diario', 'Diário da Luana', 'clipboard-list'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
+const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
@@ -293,6 +293,8 @@ async function avisosNoCelular() {
   document.body.append(m);
 }
 
+const dataBRT = (iso) => new Date(iso).toLocaleDateString('sv-SE', {timeZone: 'America/Sao_Paulo'});
+
 // Abre a área do cliente (portal) sem enviar nada nem mudar status
 function botaoPortal(cliente) {
   return h('button', {class: 'btn sec', title: 'Abre o link do cliente como ele vê', onclick: async (e) => {
@@ -361,7 +363,7 @@ function telaGeral() {
       onclick: () => { try { localStorage.setItem('vista-geral', v); } catch {} rotear(); }}, ic(i, 15), h('span', {}, t)))),
     h('span', {class: 'resumo'}, aba === 'executivo' ? 'Últimos 30 dias × 30 dias anteriores' : 'Fluxo de hoje')) : null;
   if (aba === 'executivo') return casca('Visão geral', `Painel executivo da Mzen em ${L.fmtData(hoje)}`, [botaoOlho(),
-      h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')], abas, ...painelExecutivo());
+      h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')], abas, recadosDaEquipe(), ...painelExecutivo());
   return casca('Visão geral', `Fluxo da agência em ${L.fmtData(hoje)}`, [
       h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')], abas,
     h('div', {class: 'grid g4'},
@@ -885,11 +887,28 @@ function telaLuana() {
         h('button', {class: 'btn', onclick: enviar}, 'Enviar recado')));
   })() : null;
 
+  const paraCilene = souLuana() || DEMO ? (() => {
+    const meus = estado.recados.filter((r) => r.para === 'gestao' && dataBRT(r.criado_em) === estado.hoje);
+    const t = h('textarea', {rows: 2, placeholder: 'Uma anotação, uma dúvida ou algo que a Cilene precisa saber. Chega na hora para ela.'});
+    return h('div', {class: 'card sec'}, h('h2', {}, ic('message-square', 16), 'Recado para a Cilene'),
+      meus.length ? h('div', {class: 'recados-ativos'}, meus.map((r) => h('div', {class: 'recado-ativo'}, h('div', {class: 'rt'}, r.texto),
+        h('span', {class: 'tag ' + (r.lido_em ? 'ok' : 'cinza')}, r.lido_em ? 'Lido' : 'Enviado ' + new Date(r.criado_em).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'}))))) : null,
+      t, h('div', {class: 'recado-envio'}, h('span', {class: 'muted f'}, 'Também pode usar o campo de anotações no fechamento do dia.'),
+        h('button', {class: 'btn', onclick: async (e) => {
+          const texto = t.value.trim(); if (!texto) return toast('Escreva o recado primeiro.');
+          if (DEMO) return toast('Modo demonstração: nada foi enviado.');
+          e.currentTarget.disabled = true;
+          try { await salvar('recados', [{para: 'gestao', de: (estado.eu?.nome || 'Luana').split(' ')[0], texto}]); chamarApi('/api/diag?op=recado-gestao', {texto}).catch(() => null);
+            await recarregar('Recado enviado para a Cilene.'); } catch (err) { toast(err.message); e.currentTarget.disabled = false; }
+        }}, ic('send', 14), 'Enviar para a Cilene')));
+  })() : null;
+
   return casca(`${saud}, ${nome}! 👋`, `Sua jornada nos últimos 30 dias · dados do Trello de ${L.fmtData(hoje)}`, [h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
     recados.length ? h('div', {class: 'recados'}, recados.map((r) => h('div', {class: 'recado'}, h('span', {class: 'pin'}, '📌'),
       h('div', {}, h('b', {}, `Recado de ${r.de || 'Cilene'}`), h('div', {}, r.texto), h('div', {class: 'muted f'}, new Date(r.criado_em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}))),
       souLuana() || DEMO ? h('button', {class: 'btn sec', onclick: async () => { if (DEMO) return toast('Modo demonstração.'); await sb.from('recados').update({lido_em: new Date().toISOString()}).eq('id', r.id); await carregarDados(); rotear(); }}, 'Li ✓') : null))) : null,
     blocoFechamento(),
+    paraCilene,
     h('div', {class: 'hero-game'},
       h('div', {class: 'nivel'}, h('div', {class: 'medalha'}, h('span', {}, j.nivel)), h('div', {},
         h('div', {class: 'nv'}, 'Nível ' + j.nivel), h('div', {class: 'nn'}, j.nomeNivel),
@@ -975,7 +994,7 @@ function blocoFechamento() {
   const prev = L.previstosDoDia(estado.cp, estado.calendario, estado.posts, hoje);
   const jaFech = estado.fechamentos.find((f) => f.data === hoje && f.pessoa === 'Luana');
   const ck = Object.fromEntries(estado.checkins.filter((c) => c.data === hoje && c.pessoa === 'Luana').map((c) => [c.ref, {...c}]));
-  const txt = {feito: jaFech?.feito || '', bloqueios: jaFech?.bloqueios || '', amanha: jaFech?.amanha || ''};
+  const txt = {feito: jaFech?.feito || '', bloqueios: jaFech?.bloqueios || '', amanha: jaFech?.amanha || '', obs: jaFech?.obs || ''};
   const hora = +new Date().toLocaleString('en-US', {timeZone: 'America/Sao_Paulo', hour: 'numeric', hour12: false});
   const urgente = !jaFech && hora >= 16;
   const item = (i) => {
@@ -996,7 +1015,8 @@ function blocoFechamento() {
       h('div', {class: 'xp'}, '+10 XP')),
     prev.length ? h('div', {class: 'ck-lista'}, prev.map(item)) : h('p', {class: 'muted'}, 'Nada com data de hoje nem aprovado esperando postagem. 👏'),
     h('div', {class: 'form duas', style: {marginTop: '12px'}}, area('feito', 'O que eu fiz hoje', 'ex.: postei Feaduaneiros, cobrei First, mandei 3 peças da Tauri para aprovação'),
-      area('bloqueios', 'O que travou / preciso de ajuda', 'ex.: cliente X não responde, vídeo da Ocana ainda na edição'), area('amanha', 'Prioridade de amanhã', 'as 3 coisas mais importantes')),
+      area('bloqueios', 'O que travou / preciso de ajuda', 'ex.: cliente X não responde, vídeo da Ocana ainda na edição'), area('amanha', 'Prioridade de amanhã', 'as 3 coisas mais importantes'),
+      area('obs', 'Anotações e observações para a Cilene', 'ex.: a Monnike comentou que quer mudar o tom; ideia de pauta para a Tauri; preciso de uma decisão sobre…')),
     h('div', {style: {marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center'}},
       h('button', {class: 'btn ok', onclick: async (e) => {
         const faltam = prev.filter((i) => !ck[i.ref]?.status).length;
@@ -1007,7 +1027,7 @@ function blocoFechamento() {
         try {
           const linhas = Object.values(ck).filter((c) => c.status).map((c) => ({data: hoje, pessoa: 'Luana', ref: c.ref, cliente: c.cliente, descricao: c.descricao, status: c.status, link: c.link || null, nota: c.nota || null}));
           if (linhas.length) await salvar('checkins', linhas, 'data,pessoa,ref');
-          await salvar('fechamentos', [{data: hoje, pessoa: 'Luana', feito: txt.feito, bloqueios: txt.bloqueios || null, amanha: txt.amanha || null, enviado_em: new Date().toISOString()}], 'data,pessoa');
+          await salvar('fechamentos', [{data: hoje, pessoa: 'Luana', feito: txt.feito, bloqueios: txt.bloqueios || null, amanha: txt.amanha || null, obs: txt.obs || null, enviado_em: new Date().toISOString()}], 'data,pessoa');
           await chamarApi('/api/fechamento', {data: hoje, pessoa: 'Luana'});
           confete(); await recarregar('Dia fechado! A Cilene recebeu o seu fechamento. 💜');
         } catch (err) { toast(err.message); e.target.disabled = false; e.target.textContent = 'Enviar fechamento'; }
@@ -1015,18 +1035,83 @@ function blocoFechamento() {
       urgente ? h('span', {class: 'bad f'}, '⏰ Já passou das 16h e o dia ainda não foi fechado') : null));
 }
 
+// Recados da Luana (e da equipe) para a gestão, ainda não lidos
+function recadosDaEquipe() {
+  if (!souGestao() && !DEMO) return null;
+  const novos = estado.recados.filter((r) => r.para === 'gestao' && !r.lido_em);
+  if (!novos.length) return null;
+  return h('div', {class: 'card recados-gestao'}, h('h2', {}, ic('message-square', 16), `Recados da equipe (${novos.length})`),
+    novos.map((r) => h('div', {class: 'rg'}, avatar(r.de || 'Equipe'), h('div', {class: 'rg-t'}, h('div', {}, h('b', {}, r.de || 'Equipe'), h('span', {class: 'muted f num'}, ' · ' + new Date(r.criado_em).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}))), h('div', {}, r.texto)),
+      h('button', {class: 'btn sec', onclick: async () => { if (DEMO) return toast('Modo demonstração.'); await sb.from('recados').update({lido_em: new Date().toISOString()}).eq('id', r.id); await recarregar(); }}, ic('check', 14), 'Li'))));
+}
+
+// Resumo do dia: tudo que aconteceu num dia, em linguagem simples
+let diaResumo = null;
+function resumoDoDia() {
+  const hoje = estado.hoje; const d = diaResumo || hoje;
+  const [linha] = L.diario(estado.fechamentos, estado.checkins, estado.posts, estado.cp, estado.calendario, d, 1);
+  const f = estado.fechamentos.find((x) => x.data === d && x.pessoa === 'Luana');
+  const ck = estado.checkins.filter((x) => x.data === d && x.pessoa === 'Luana');
+  const prevHoje = d === hoje ? L.previstosDoDia(estado.cp, estado.calendario, estado.posts, hoje) : null;
+  const previstos = prevHoje ? prevHoje.length : linha?.previstos || 0;
+  const grupo = (teste) => { const v = new Map(); for (const a of estado.acoes.filter((a) => a.data && dataBRT(a.data) === d && teste(a))) v.set(a.card_id, a); return [...v.values()]; };
+  const mov = [
+    ['Novas demandas', 'plus', grupo((a) => a.tipo === 'criar' || (a.para_lista === 'Demandas' && a.de_lista !== 'Demandas'))],
+    ['Foram para o cliente aprovar', 'send', grupo((a) => a.para_lista === 'Aprovação do Cliente')],
+    ['Cliente aprovou', 'circle-check', grupo((a) => /^Aprovad/.test(a.para_lista || ''))],
+    ['Voltaram para ajuste', 'refresh', grupo((a) => /^Ajustes/.test(a.para_lista || ''))],
+    ['Agendadas', 'calendar', grupo((a) => a.para_lista === 'Agendado')],
+    ['Marcadas como postadas', 'check-check', grupo((a) => /^Postados/.test(a.para_lista || ''))]];
+  const resp = estado.calendario.filter((p) => p.decidido_em && dataBRT(p.decidido_em) === d);
+  const recs = estado.recados.filter((r) => r.para === 'gestao' && dataBRT(r.criado_em) === d);
+  const ds = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][L.dia(d).getUTCDay()];
+  const ir = (n) => { let x = L.mais(d, n); while ([0, 6].includes(L.dia(x).getUTCDay())) x = L.mais(x, n); if (x > hoje) return; diaResumo = x === hoje ? null : x; rotear(); };
+  const pill = f ? h('span', {class: 'tag ok'}, ic('check', 12), `Dia fechado às ${new Date(f.enviado_em).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}`)
+    : d === hoje ? h('span', {class: 'tag warn'}, ic('clock', 12), 'Ainda não fechou o dia') : h('span', {class: 'tag bad'}, ic('circle-x', 12), 'Não fechou o dia');
+  const st = (n, t, cls) => h('div', {class: 'rs-n ' + (cls || '')}, h('b', {class: 'num'}, n), h('span', {}, t));
+  const frase = [];
+  if (linha) {
+    frase.push(`${previstos} ${previstos === 1 ? 'peça prevista' : 'peças previstas'} para o dia`);
+    if (ck.length) frase.push(`a Luana marcou ${linha.postadosDeclarados} como postadas${linha.reagendados ? `, ${linha.reagendados} reagendadas` : ''}${linha.naoSaiu ? ` e ${linha.naoSaiu} que não saíram` : ''}`);
+    frase.push(linha.noAr ? `o Instagram mostra ${linha.noAr} ${linha.noAr === 1 ? 'post' : 'posts'} no ar (${linha.clientesNoAr.map(nomeCliente).join(', ')})` : 'o Instagram ainda não mostra posts do dia');
+  }
+  return h('div', {class: 'card resumo-dia'},
+    h('div', {class: 'rs-topo'},
+      h('div', {class: 'rs-nav'}, h('button', {class: 'ic-btn', title: 'Dia anterior', onclick: () => ir(-1)}, ic('chevron-left')),
+        h('div', {}, h('h2', {}, d === hoje ? 'Resumo de hoje' : `Resumo de ${ds}`), h('div', {class: 'muted f num'}, `${ds}, ${L.fmtData(d)}`)),
+        h('button', {class: 'ic-btn', title: 'Próximo dia', disabled: d >= hoje, onclick: () => ir(1)}, ic('chevron-right'))),
+      pill),
+    frase.length ? h('p', {class: 'rs-frase'}, frase.join('; ') + '.') : null,
+    h('div', {class: 'rs-nums'}, st(previstos, 'previstas'), st(linha?.postadosDeclarados || 0, 'postadas', 'ok'), st(linha?.reagendados || 0, 'reagendadas', 'warn'), st(linha?.naoSaiu || 0, 'não saíram', linha?.naoSaiu ? 'bad' : ''), st(linha?.noAr || 0, 'no ar no Instagram')),
+    f?.obs || recs.length ? h('div', {class: 'rs-obs'}, h('div', {class: 'rs-l'}, ic('message-square', 14), 'Anotações da Luana para você'),
+      f?.obs ? h('p', {}, f.obs) : null, recs.map((r) => h('p', {}, h('span', {class: 'muted num'}, new Date(r.criado_em).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'}) + ' · '), r.texto))) : null,
+    f ? h('div', {class: 'rs-txt'},
+      h('div', {}, h('div', {class: 'rs-l'}, 'O que ela fez'), h('p', {}, f.feito || '—')),
+      h('div', {}, h('div', {class: 'rs-l'}, 'O que travou'), h('p', {}, f.bloqueios || '—')),
+      h('div', {}, h('div', {class: 'rs-l'}, 'Prioridade do dia seguinte'), h('p', {}, f.amanha || '—'))) : null,
+    h('div', {class: 'rs-l', style: {marginTop: '12px'}}, 'Movimento no Trello'),
+    h('div', {class: 'rs-mov'}, mov.map(([t, i, lista]) => h('details', {class: 'rs-m' + (lista.length ? '' : ' zero')},
+      h('summary', {}, ic(i, 14), h('span', {}, t), h('b', {class: 'num'}, lista.length)),
+      lista.length ? h('ul', {}, lista.slice(0, 15).map((a) => h('li', {}, a.card_nome || 'card', h('span', {class: 'muted'}, ' · ' + (a.pessoa || '')))) ) : null))),
+    resp.length ? [h('div', {class: 'rs-l', style: {marginTop: '12px'}}, 'Respostas dos clientes no link'),
+      h('div', {class: 'rs-mov'}, [...new Set(resp.map((p) => p.cliente))].map((c) => { const r = resp.filter((p) => p.cliente === c);
+        return h('div', {class: 'rs-m'}, h('div', {class: 'rs-cli'}, h('b', {}, nomeCliente(c)), h('span', {class: 'muted'}, ` · ${r.filter((p) => p.status === 'aprovado').length} aprovadas · ${r.filter((p) => p.status === 'ajuste').length} com ajuste`))); }))] : null,
+    ck.length ? h('details', {class: 'rs-ck'}, h('summary', {}, `Peça a peça (${ck.length})`), h('ul', {}, ck.map((c) => h('li', {}, (STATUS_CK.find(([v]) => v === c.status) || [, c.status])[1], ' · ', nomeCliente(c.cliente || ''), ' · ', c.descricao || '', c.nota ? ` (${c.nota})` : '', c.link ? [' · ', h('a', {href: c.link, target: '_blank', rel: 'noopener'}, 'ver post')] : null)))) : null);
+}
+
 function telaDiario() {
   const INICIO = '2026-12-03'; // dia em que o fechamento passou a existir
   const dias = L.diario(estado.fechamentos, estado.checkins, estado.posts, estado.cp, estado.calendario, estado.hoje, 21).filter((d) => DEMO || d.data >= INICIO);
   const fechados = dias.filter((d) => d.fechamento).length;
   const prev = L.previstosDoDia(estado.cp, estado.calendario, estado.posts, estado.hoje);
-  return casca('Diário da Luana', 'Todo dia: o que estava previsto, o que ela declarou e o que o Instagram mostra', [h('a', {class: 'btn sec', href: '#/luana'}, 'Ver a tela da Luana')],
-    h('div', {class: 'grid g4'},
+  return casca('Resumo do dia', 'O que aconteceu em cada dia: o que a Luana fez, o que andou no Trello e o que foi ao ar', [h('a', {class: 'btn sec', href: '#/luana'}, 'Ver a tela da Luana')],
+    recadosDaEquipe(), resumoDoDia(),
+    h('div', {class: 'grid g4 sec'},
       kpi('Dias fechados', `${fechados}/${dias.length}`, 'dias úteis desde que o fechamento começou', 'var(--grad)', fechados < dias.length ? 'warn' : 'ok'),
       kpi('Hoje', prev.length, prev.filter((i) => i.atrasado).length + ' atrasados de outros dias', 'var(--warn)'),
       kpi('Declarou "não saiu"', dias.reduce((a, d) => a + d.naoSaiu, 0), 'peças nas últimas 3 semanas', 'var(--bad)'),
       kpi('Posts no ar (Instagram)', dias.reduce((a, d) => a + d.noAr, 0), 'nos clientes conectados, mesmo período', 'var(--ok)')),
-    h('div', {class: 'card sec'}, h('h2', {}, 'Dia a dia'), h('div', {class: 'sub'}, 'Dia sem fechamento = vermelho. Você também recebe isso por e-mail todo dia útil às 18h45.'),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Últimas 3 semanas'), h('div', {class: 'sub'}, 'Dia sem fechamento = vermelho. Você também recebe isso por e-mail todo dia útil às 18h45.'),
       h('div', {class: 'diario'}, dias.map((d) => h('div', {class: 'dia-linha ' + (d.fechamento ? 'ok' : d.data === estado.hoje ? 'hoje' : 'falta')},
         h('div', {class: 'dl-data'}, h('b', {}, L.fmtData(d.data)), h('span', {}, ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][L.dia(d.data).getUTCDay()])),
         h('div', {class: 'dl-st'}, d.fechamento ? `✅ fechado às ${new Date(d.fechamento.enviado_em).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}` : d.data === estado.hoje ? '⏳ ainda não fechou' : '❌ não fechou'),

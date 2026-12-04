@@ -30,6 +30,11 @@ export default async function handler(req, res) {
       const n = await avisar({emails: [u.email]}, {titulo: 'Mzen Lab', texto: 'Avisos ligados neste aparelho. Você vai saber na hora quando um cliente responder.', url: '/#/', tag: 'teste'});
       return json(res, 200, {ok: n > 0, aparelhos: n});
     }
+    if (op === 'recado-gestao') {   // a Luana manda um recado: avisa a gestão no celular
+      const b = await corpo(req);
+      const n = await avisar({gestao: true}, {titulo: `Recado de ${String(u.nome || 'equipe').split(' ')[0]}`, texto: String(b.texto || '').slice(0, 180), url: '/#/diario', tag: 'recado'});
+      return json(res, 200, {ok: true, aparelhos: n});
+    }
     if (op === 'link-cliente') {   // só abre/copia o link do portal; não envia nada nem muda status
       const b = await corpo(req);
       if (!b.cliente) return json(res, 400, {erro: 'Informe o cliente'});
