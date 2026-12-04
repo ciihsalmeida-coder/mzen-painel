@@ -30,6 +30,10 @@ export default async function handler(req, res) {
       const n = await avisar({emails: [u.email]}, {titulo: 'Mzen Lab', texto: 'Avisos ligados neste aparelho. Você vai saber na hora quando um cliente responder.', url: '/#/', tag: 'teste'});
       return json(res, 200, {ok: n > 0, aparelhos: n});
     }
+    if (op === 'trello-autorizar') {
+      const url = `https://trello.com/1/authorize?expiration=never&name=${encodeURIComponent('Mzen Lab')}&scope=read,write&response_type=token&key=${trelloKey()}`;
+      return json(res, 200, {url});
+    }
     if (op === 'trello-card') {
       const b = await corpo(req);
       const quadro = QUADROS_TRELLO[b.area] || QUADROS_TRELLO.Design;
