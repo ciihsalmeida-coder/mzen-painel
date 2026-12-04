@@ -1,6 +1,7 @@
 // Mzen · app da equipe (gestão, relatórios de clientes e calendários)
 import * as L from './logic.js';
 import {htmlRelatorio} from './relatorio-email.js';
+import {icone as ic, trocarEmojis} from './icones.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const $ = (s, el = document) => el.querySelector(s);
@@ -21,7 +22,7 @@ const corPessoa = (p) => cores[p.cor] || cores.azul;
 const corStatus = {'Crítico': 'var(--bad)', 'Atenção': 'var(--warn)', 'Em dia': 'var(--ok)'};
 const corNivel = {alta: 'var(--bad)', media: 'var(--warn)', baixa: '#B4B1C3'};
 const pct = (v) => (v == null ? '—' : v + '%');
-function toast(msg) { const t = h('div', {class: 'toast'}, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); }
+function toast(msg) { const t = h('div', {class: 'toast'}, msg); trocarEmojis(t); document.body.append(t); setTimeout(() => t.remove(), 3500); }
 
 // ---------------- dados ----------------
 let sb = null, sessao = null;
@@ -127,31 +128,90 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral'], ['#/luana', 'Jornada da Luana 🎮'], ['#/diario', 'Diário da Luana 📋'], ['#/conciliacao', 'Conciliação ✔️'], ['#/briefing', 'Nova demanda ✍️'], ['#/equipe', 'Equipe'], ['#/clientes', 'Clientes'], ['#/calendarios', 'Calendários'],
-  ['#/semana', 'Programação da semana'], ['#/envios', 'Relatórios e envios'], ['#/config', 'Configurações']];
+const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/diario', 'Diário da Luana', 'clipboard-list'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
+  ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
-const MENU_GESTAO = [['#/carteira', 'Carteira e retenção 🛡️'], ['#/rentabilidade', 'Rentabilidade 💰'], ['#/produtora', 'Produtora 🎬']];
+const MENU_GESTAO = [['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
+const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
+  '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
+  '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão'};
+const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
+const avatar = (nome, cls = '') => h('span', {class: 'av ' + cls, title: nome}, iniciais(nome));
+const sideMini = () => localStorage.getItem('sideMini') === '1';
+
 function casca(titulo, sub, acoes, ...conteudo) {
-  const rota = location.hash || '#/';
+  const rota = decodeURIComponent(location.hash || '#/');
   const ativo = MENU.filter(([r]) => r === '#/' ? rota === '#/' : rota.startsWith(r)).map(([r]) => r)[0] ||
-    (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : MENU_GESTAO.some(([r]) => rota.startsWith(r)) ? null : '#/');
-  return h('div', {class: 'app'},
-    h('nav', {class: 'side'}, h('div', {class: 'marca'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'}),
-        h('span', {class: 'aqui'}, (MENU.find(([r]) => r === ativo) || MENU_GESTAO.find(([r]) => rota.startsWith(r)) || [, ''])[1]),
-        h('button', {class: 'hamb', 'aria-label': 'Abrir menu', onclick: (e) => e.currentTarget.closest('.side').classList.toggle('aberto')}, '☰')),
-      h('div', {class: 'menu-links'},
-        MENU.map(([r, t]) => h('a', {href: r, class: r === ativo ? 'on' : null}, t)),
-        souGestao() ? [h('div', {class: 'menu-sec'}, 'Só você vê'), MENU_GESTAO.map(([r, t]) => h('a', {href: r, class: rota.startsWith(r) ? 'on' : null}, t))] : null),
-      h('div', {class: 'rodape'}, estado.sinc ? `Trello lido em ${new Date(estado.sinc.em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})}` : '',
-        h('br'), DEMO ? 'Modo demonstração' : h('button', {onclick: async () => { await sb.auth.signOut(); location.reload(); }}, 'Sair'))),
-    h('main', {class: 'main'},
-      DEMO ? h('div', {class: 'demo-aviso'}, 'Modo demonstração com a foto do Trello de 02/12. Nada é salvo nem enviado.') : null,
-      h('div', {class: 'topo'}, h('div', {}, h('h1', {}, titulo), sub ? h('div', {class: 'sub'}, sub) : null), h('div', {class: 'acoes-topo'}, acoes || [])),
-      ...conteudo));
+    (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : MENU_GESTAO.find(([r]) => rota.startsWith(r))?.[0] || '#/');
+  const item = [...MENU, ...MENU_GESTAO].find(([r]) => r === ativo) || MENU[0];
+  const link = ([r, t, i]) => h('a', {href: r, class: 'nav-i' + (r === ativo ? ' on' : ''), title: t}, ic(i), h('span', {class: 'nav-t'}, t));
+  const eu = estado.eu?.nome || (DEMO ? 'Cilene (demonstração)' : estado.eu?.email || 'Equipe');
+  const trilha = [h('span', {class: 'bc-ws'}, 'Mzen'), ic('chevron-right', 14), h('span', {}, GRUPO[ativo] || 'Operação'), ic('chevron-right', 14)];
+  if (rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/')) trilha.push(h('a', {href: ativo}, item[1]), ic('chevron-right', 14));
+  trilha.push(h('b', {}, rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/') ? titulo.replace(/^Calendário · /, '') : item[1]));
+  const app = h('div', {class: 'app' + (sideMini() ? ' recolhida' : '')},
+    h('nav', {class: 'side'},
+      h('div', {class: 'ws'},
+        h('span', {class: 'ws-logo'}, h('img', {src: 'assets/icone.png', alt: ''})),
+        h('div', {class: 'ws-txt'}, h('b', {}, 'Mzen Marketing'), h('span', {}, souGestao() ? 'Gestão' : 'Equipe')),
+        h('button', {class: 'ic-btn ws-col', title: 'Recolher menu', onclick: () => { localStorage.setItem('sideMini', sideMini() ? '0' : '1'); app.classList.toggle('recolhida', sideMini()); }}, ic('panel-left'))),
+      h('button', {class: 'busca-side', onclick: () => paleta()}, ic('search'), h('span', {class: 'nav-t'}, 'Buscar'), h('kbd', {class: 'nav-t'}, 'Ctrl K')),
+      h('div', {class: 'nav'},
+        h('div', {class: 'nav-sec'}, 'Operação'), MENU.slice(0, 6).map(link),
+        h('div', {class: 'nav-sec'}, 'Clientes'), MENU.slice(6, 10).map(link),
+        souGestao() ? [h('div', {class: 'nav-sec'}, 'Só você vê'), MENU_GESTAO.map(link)] : null,
+        h('div', {class: 'nav-sec'}, 'Sistema'), MENU.slice(10).map(link)),
+      h('div', {class: 'side-pe'},
+        h('div', {class: 'sinc num'}, ic('refresh', 13), h('span', {class: 'nav-t'}, estado.sinc ? `Trello lido ${new Date(estado.sinc.em).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'Trello ainda não lido')),
+        h('div', {class: 'eu'}, avatar(eu), h('span', {class: 'nav-t eu-n'}, eu),
+          DEMO ? null : h('button', {class: 'ic-btn nav-t', title: 'Sair', onclick: async () => { await sb.auth.signOut(); location.reload(); }}, ic('log-out'))))),
+    h('div', {class: 'fundo-menu', onclick: () => app.classList.remove('menu-aberto')}),
+    h('div', {class: 'area'},
+      h('header', {class: 'topbar'},
+        h('button', {class: 'ic-btn so-cel', 'aria-label': 'Abrir menu', onclick: () => app.classList.add('menu-aberto')}, ic('menu', 18)),
+        h('div', {class: 'bc'}, trilha),
+        h('button', {class: 'busca-top', onclick: () => paleta()}, ic('search'), h('span', {}, 'Buscar telas e clientes'), h('kbd', {}, 'Ctrl K')),
+        h('div', {class: 'top-acoes'}, acoes || []),
+        avatar(eu, 'so-desk')),
+      h('main', {class: 'main'},
+        DEMO ? h('div', {class: 'demo-aviso'}, ic('circle-alert', 14), 'Modo demonstração com a foto do Trello de 02/12. Nada é salvo nem enviado.') : null,
+        h('div', {class: 'topo'}, h('div', {}, h('h1', {}, titulo), sub ? h('div', {class: 'sub'}, sub) : null)),
+        ...conteudo)));
+  return app;
 }
+
+// Busca rápida (Ctrl+K): telas e clientes
+function paleta() {
+  if ($('.paleta-fundo')) return;
+  const itens = [...MENU, ...(souGestao() ? MENU_GESTAO : [])].map(([r, t, i]) => ({t, sub: GRUPO[r], i, r}))
+    .concat(estado.clientes.filter((c) => c.ativo !== false).map((c) => ({t: c.nome_exibicao || c.nome, sub: 'Cliente', i: 'building', r: '#/cliente/' + encodeURIComponent(c.nome)})));
+  let sel = 0, vis = itens;
+  const ent = h('input', {placeholder: 'Ir para tela ou cliente…', autocomplete: 'off'});
+  const lista = h('div', {class: 'pl-lista'});
+  const fechar = () => fundo.remove();
+  const ir = (x) => { fechar(); location.hash = x.r; };
+  const desenhar = () => {
+    const q = ent.value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    vis = itens.filter((x) => (x.t + ' ' + x.sub).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(q)).slice(0, 12);
+    sel = Math.min(sel, Math.max(0, vis.length - 1));
+    lista.replaceChildren(...(vis.length ? vis.map((x, k) => h('button', {class: 'pl-i' + (k === sel ? ' on' : ''), onmouseenter: () => { sel = k; desenhar(); }, onclick: () => ir(x)},
+      ic(x.i), h('span', {}, x.t), h('small', {}, x.sub))) : [h('div', {class: 'pl-vazio'}, 'Nada encontrado.')]));
+  };
+  ent.addEventListener('input', () => { sel = 0; desenhar(); });
+  ent.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { sel = Math.min(vis.length - 1, sel + 1); desenhar(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); desenhar(); e.preventDefault(); }
+    else if (e.key === 'Enter' && vis[sel]) ir(vis[sel]);
+    else if (e.key === 'Escape') fechar();
+  });
+  const fundo = h('div', {class: 'paleta-fundo', onclick: (e) => { if (e.target === fundo) fechar(); }},
+    h('div', {class: 'paleta'}, h('div', {class: 'pl-busca'}, ic('search'), ent, h('kbd', {}, 'Esc')), lista));
+  document.body.append(fundo); desenhar(); ent.focus();
+}
+window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); paleta(); } });
 
 function kpi(rotulo, valor, nota, cor, cls) {
   return h('div', {class: 'card kpi', style: {'--c': cor}}, h('div', {class: 'lbl'}, rotulo), h('div', {class: 'val num ' + (cls || '')}, valor), h('div', {class: 'nota'}, nota));
@@ -836,7 +896,7 @@ function telaSemana() {
             try { const r = await chamarApi('/api/link-aprovacao', {cliente: c.nome, periodo: `Semana de ${L.fmtData(p.ini)}`});
               if (!r.pecas) return toast(`Nenhuma peça da ${nomeCliente(c.nome)} esperando aprovação. No Trello, mova os cards para "Aprovação do Cliente" e gere de novo.`);
               txt.value = txt.value.replace(/\n\nPara aprovar as peças[\s\S]*$/, '') + `\n\nPara aprovar as peças, é só abrir este link: ${r.url}\n(Sem resposta em 48h úteis, seguem aprovadas.)`;
-              toast(`Link incluído: ${r.pecas} ${r.pecas === 1 ? 'peça' : 'peças'} para aprovar.` + (r.semLink ? ` Atenção: ${r.semLink} sem link da arte (cole o link do Drive/Canva no card do Trello).` : '')); } catch (e) { toast(e.message); }
+              toast(`Link incluído: ${r.pecas} ${r.pecas === 1 ? 'peça' : 'peças'} para aprovar.` + (r.semLink ? ` Atenção: ${r.semLink} sem arte para o cliente ver (anexe a imagem no card ou cole o link do Drive).` : '')); } catch (e) { toast(e.message); }
           }}, '🔗 Incluir link de aprovação')));
     })),
     sem.length ? h('p', {class: 'muted sec'}, 'Sem posts nesta semana: ' + sem.map((x) => nomeCliente(x.c.nome)).join(', ') + '.') : null);
@@ -1078,13 +1138,14 @@ function marcarValores(raiz) {
 function botaoOlho() {
   return h('button', {class: 'btn sec olho', title: 'Mostrar ou esconder os valores', onclick: () => {
     sessionStorage.setItem('verValores', verValores() ? '0' : '1'); document.body.classList.toggle('ver-valores', verValores()); rotear();
-  }}, verValores() ? '🙈 Esconder valores' : '👁 Mostrar valores');
+  }}, ic(verValores() ? 'eye-off' : 'eye'), verValores() ? 'Esconder valores' : 'Mostrar valores');
 }
 
 async function sincronizarAgora(e) {
+  e = {target: e.currentTarget || e.target};
   e.target.disabled = true; e.target.textContent = 'Lendo o Trello…';
   try { const j = await chamarApi('/api/sync'); toast(`Atualizado: ${j.cards} cards.`); await carregarDados(); rotear(); }
-  catch (err) { toast(err.message); e.target.disabled = false; e.target.textContent = '↻ Atualizar do Trello'; }
+  catch (err) { toast(err.message); e.target.disabled = false; e.target.textContent = 'Atualizar do Trello'; }
 }
 
 // ---------------- rotas e login ----------------
@@ -1098,6 +1159,7 @@ function rotear() {
   else tela = ({'#/briefing': telaBriefing, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x))) marcarValores(tela);
+  trocarEmojis(tela);
   document.body.replaceChildren(tela);
   window.scrollTo(0, 0);
 }

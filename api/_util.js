@@ -97,3 +97,22 @@ export const baseUrl = (req) => (process.env.APP_URL || `https://${req.headers.h
 // Aceita a chave/token mesmo se vier texto a mais colado junto
 export const trelloKey = () => ((process.env.TRELLO_KEY || '').match(/[0-9a-f]{32}/i) || [''])[0];
 export const trelloToken = () => ((process.env.TRELLO_TOKEN || '').match(/ATTA[0-9a-f]{40,}/i) || [''])[0];
+
+// Link de aprovação válido → {cliente, periodo}
+export async function linkValido(token) {
+  if (!token || !/^[A-Za-z0-9_-]{20,80}$/.test(token)) return null;
+  const r = await db(`links_aprovacao?token=eq.${token}&ativo=eq.true&select=cliente,periodo`);
+  return r && r[0] ? r[0] : null;
+}
+
+// Anexos (arquivos enviados) de um card do Trello: imagens, vídeos e PDFs, na ordem do card
+export async function anexosDoCard(cardId) {
+  if (!/^[0-9a-f]{24}$/i.test(cardId)) return [];
+  const r = await fetch(`https://api.trello.com/1/cards/${cardId}/attachments?fields=id,name,mimeType,bytes,isUpload,previews,date` +
+    `&key=${trelloKey()}&token=${trelloToken()}`);
+  if (!r.ok) return [];
+  const lista = await r.json();
+  return lista.filter((a) => a.isUpload && /^(image|video)\/|application\/pdf/.test(a.mimeType || ''))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR', {numeric: true}));
+}
+export const trelloAuth = () => ({Authorization: `OAuth oauth_consumer_key="${trelloKey()}", oauth_token="${trelloToken()}"`});

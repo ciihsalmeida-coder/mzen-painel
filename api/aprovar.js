@@ -1,12 +1,18 @@
 // Página pública de aprovação: o cliente abre /aprovar.html?t=TOKEN, sem login.
 // GET  ?t=TOKEN            → peças do calendário enviadas para aprovação
 // POST {t, decisoes:[{id, decisao:'aprovado'|'ajuste', comentario}], nome}
-import {db, enviarEmail, esc, json, corpo} from './_util.js';
+import {db, enviarEmail, esc, json, corpo, linkValido, anexosDoCard} from './_util.js';
 
-async function linkValido(token) {
-  if (!token || !/^[A-Za-z0-9_-]{20,80}$/.test(token)) return null;
-  const r = await db(`links_aprovacao?token=eq.${token}&ativo=eq.true&select=cliente,periodo`);
-  return r && r[0] ? r[0] : null;
+// Arte de cada peça vinda do Trello: as imagens/vídeos anexados no card, servidos por /api/peca
+async function comMidias(posts, token) {
+  await Promise.all(posts.filter((p) => p.id.startsWith('tr-')).map(async (p) => {
+    const card = p.id.slice(3);
+    const anexos = await anexosDoCard(card).catch(() => []);
+    p.midias = anexos.map((a) => ({tipo: a.mimeType.startsWith('image/') ? 'imagem' : a.mimeType.startsWith('video/') ? 'video' : 'pdf',
+      nome: a.name, grande: a.bytes > 4.3e6 && !a.mimeType.startsWith('image/'),
+      src: `/api/peca?t=${encodeURIComponent(token)}&c=${card}&a=${a.id}`}));
+  }));
+  return posts;
 }
 
 export default async function handler(req, res) {
@@ -21,6 +27,7 @@ export default async function handler(req, res) {
       const posts = await db(`calendario?cliente=eq.${encodeURIComponent(link.cliente)}&status=in.(enviado,aprovado,ajuste)` +
         `&or=(status.in.(enviado,ajuste),decidido_em.gte.${corte})` +
         `&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,link_peca,status,comentario_cliente&order=data.asc`);
+      await comMidias(posts, t);
       return json(res, 200, {cliente: cli?.nome_exibicao || link.cliente, periodo: link.periodo, posts, horas: +(process.env.APROVACAO_TACITA_HORAS ?? 48) || null});
     }
     if (req.method === 'POST') {

@@ -1,7 +1,7 @@
 // Cria o link de aprovação de um cliente.
 // Junta: peças do calendário importado (rascunho → enviado) + cards do Trello que estão em "Aprovação do Cliente".
 // POST {cliente, periodo}  (só equipe)  →  {url, pecas}
-import {db, usuarioDaEquipe, tokenDoCliente, baseUrl, json, corpo} from './_util.js';
+import {db, usuarioDaEquipe, tokenDoCliente, baseUrl, json, corpo, anexosDoCard} from './_util.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, {erro: 'Use POST'});
@@ -33,7 +33,10 @@ export default async function handler(req, res) {
     if (velhas.length) await db(`calendario?id=in.(${velhas.map((p) => encodeURIComponent(p.id)).join(',')})`, {method: 'DELETE'});
     const abertas = await db(`calendario?cliente=eq.${c}&status=in.(enviado,ajuste)&select=id,link_peca`);
     const token = await tokenDoCliente(cliente, u.nome);
+    // peça sem arte visível = sem link da arte e sem imagem/vídeo anexado no card
+    const semArte = (await Promise.all(abertas.filter((p) => !p.link_peca).map(async (p) =>
+      p.id.startsWith('tr-') ? (await anexosDoCard(p.id.slice(3)).catch(() => [])).length === 0 : true))).filter(Boolean).length;
     json(res, 200, {ok: true, url: `${baseUrl(req)}/aprovar.html?t=${token}`, relatorio: `${baseUrl(req)}/api/relatorio?t=${token}`,
-      pecas: abertas.length, semLink: abertas.filter((p) => !p.link_peca).length});
+      pecas: abertas.length, semLink: semArte});
   } catch (e) { json(res, 500, {erro: e.message}); }
 }
