@@ -751,7 +751,14 @@ function telaConfig() {
         if (!/^[^@\s]+@[^@\s]+$/.test(novaPessoa.email) || !novaPessoa.nome) return toast('Preencha e-mail e nome.');
         try { await salvar('equipe', [novaPessoa], 'email'); if (!DEMO) toast(`${novaPessoa.nome} pode entrar no painel.`); } catch (e) { toast(e.message); }
       }}, 'Dar acesso')));
-  return casca('Configurações', 'Clientes, equipe e resultados das redes', null, equipeBox,
+  const botaoTrello = souGestao() ? h('button', {class: 'btn', onclick: async (e) => {
+    const bt = e.currentTarget; bt.disabled = true;
+    const janela = window.open('about:blank', '_blank');
+    try { const j = await chamarApi('/api/diag?op=trello-autorizar'); if (janela) janela.location = j.url; else location.href = j.url; }
+    catch (err) { janela?.close(); toast(err.message); }
+    bt.disabled = false;
+  }}, ic('link', 14), 'Ligar escrita no Trello') : null;
+  return casca('Configurações', 'Clientes, equipe e resultados das redes', [botaoTrello], equipeBox,
     h('div', {class: 'card'}, h('h2', {}, 'Clientes'), h('div', {class: 'sub'}, 'O código precisa ser igual ao nome usado nos cards do Trello.'), h('div', {class: 'tabela'}, tab),
       h('div', {style: {marginTop: '12px'}}, h('button', {class: 'btn', onclick: async () => { try { await salvar('clientes', linhas, 'nome'); if (!DEMO) toast('Clientes salvos.'); } catch (e) { toast(e.message); } }}, 'Salvar clientes'))),
     h('div', {class: 'card sec'}, h('h2', {}, 'Resultados nas redes do mês'), h('div', {class: 'sub'}, `Preencha os números de ${L.fmtData(mes).slice(3)} enquanto o Instagram não está conectado. Eles aparecem no relatório do cliente.`),
