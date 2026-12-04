@@ -96,7 +96,7 @@ export function transformarTrello(quadros, hoje) {
       const desde = String(d0).slice(0, 10);
       cards.push({id: c.id, area: q.area, cliente: cliente(c.name), card: c.name.trim().slice(0, 140), etapa, aberto,
         data_post: p, desde, dias_na_etapa: aberto ? Math.max(0, difDias(hoje, desde)) : 0,
-        tipo: (c.labels || []).map((l) => l.name).filter((n) => n && !ETIQUETAS_IGNORADAS.has(n)).join(', '), link: c.shortUrl, titulo: extrairTitulo(c.desc), briefing_ok: briefingOk(c.desc)});
+        tipo: (c.labels || []).map((l) => l.name).filter((n) => n && !ETIQUETAS_IGNORADAS.has(n)).join(', '), link: c.shortUrl, titulo: extrairTitulo(c.desc), briefing_ok: briefingOk(c.desc), link_peca: linkPeca(c.desc, c.attachments)});
     }
   }
   return {cards, acoes};
@@ -331,6 +331,15 @@ export function briefingOk(desc) {
   const titulo = /t[ií]tulo\s*:/i.test(d) || !!extrairTitulo(d);
   const texto = /(texto|roteiro|cards?|legenda|copy)\s*:?\s*\n|legenda\s*:/i.test(d) || d.length > 400;
   return titulo && texto;
+}
+// Link para o cliente ver a peça (Drive, Canva, Figma, vídeo). Só links, nunca o texto da descrição.
+const HOSTS_PECA = /(drive\.google|docs\.google|canva\.com|canva\.link|figma\.com|dropbox\.com|frame\.io|youtu\.?be|vimeo\.com|wetransfer|we\.tl|onedrive|1drv\.ms|sharepoint)/i;
+export function linkPeca(desc, anexos) {
+  const doAnexo = (anexos || []).find((a) => a && !a.isUpload && /^https?:\/\//.test(a.url || '') && !/trello\.com/.test(a.url));
+  if (doAnexo) return doAnexo.url;
+  if (!desc || /senha|password|login\s*:/i.test(desc)) return null;
+  const urls = desc.match(/https?:\/\/[^\s)\]>"']+/g) || [];
+  return urls.find((u) => HOSTS_PECA.test(u)) || null;
 }
 export function extrairTitulo(desc) {
   if (!desc) return null;

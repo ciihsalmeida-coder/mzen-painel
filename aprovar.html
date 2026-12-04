@@ -26,6 +26,18 @@
     .ap-acoes{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
     .ap-acoes .btn{flex:1;justify-content:center;min-width:140px}
     .ap-fim{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px;display:flex;justify-content:center;gap:10px;z-index:6}
+    .ap-ver{margin-top:12px;display:inline-flex}
+    .ap-barra input{flex:1;min-width:140px}
+    @media (max-width:600px){
+      .ap-hero{padding:20px 16px 62px}.ap-hero h1{font-size:22px;line-height:1.25;margin-top:14px}
+      .ap-main{padding:0 10px 110px}
+      .ap-barra{position:static;padding:12px}.ap-barra .prog{flex-basis:100%}
+      .ap-barra input,.ap-barra .btn{flex:1 1 100%;width:100%;justify-content:center}
+      .ap-post{padding:14px;border-radius:14px}.ap-post h3{font-size:16px}
+      .ap-acoes .btn{min-width:0;flex:1 1 100%}
+      .ap-ver{display:flex;justify-content:center}
+      .ap-fim .btn{width:100%;justify-content:center}
+    }
   </style>
 </head>
 <body>

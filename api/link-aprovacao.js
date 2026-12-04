@@ -1,5 +1,6 @@
-// Cria o link de aprovação de um cliente e marca as peças em rascunho como "enviado".
-// POST {cliente, periodo}  (só equipe)
+// Cria o link de aprovação de um cliente.
+// Junta: peças do calendário importado (rascunho → enviado) + cards do Trello que estão em "Aprovação do Cliente".
+// POST {cliente, periodo}  (só equipe)  →  {url, pecas}
 import {db, usuarioDaEquipe, tokenDoCliente, baseUrl, json, corpo} from './_util.js';
 
 export default async function handler(req, res) {
@@ -7,11 +8,32 @@ export default async function handler(req, res) {
   const u = await usuarioDaEquipe(req).catch(() => null);
   if (!u) return json(res, 401, {erro: 'Sem permissão'});
   try {
-    const {cliente, periodo} = await corpo(req);
+    const {cliente} = await corpo(req);
     if (!cliente) return json(res, 400, {erro: 'Informe o cliente'});
     const c = encodeURIComponent(cliente);
-    await db(`calendario?cliente=eq.${c}&status=eq.rascunho`, {method: 'PATCH', body: {status: 'enviado', enviado_em: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}});
+    const agora = new Date().toISOString();
+    await db(`calendario?cliente=eq.${c}&status=eq.rascunho`, {method: 'PATCH', body: {status: 'enviado', enviado_em: agora}, headers: {Prefer: 'return=minimal'}});
+
+    // Cards do Trello esperando o cliente viram peças do link (uma por card; as que já existem ficam como estão)
+    const cards = await db(`cards?cliente=eq.${c}&etapa=eq.${encodeURIComponent('Aguardando cliente')}&select=id,card,titulo,tipo,data_post,desde,link_peca`);
+    if (cards.length) {
+      const hoje = agora.slice(0, 10);
+      const linhas = cards.map((k) => ({
+        id: 'tr-' + k.id, cliente, data: k.data_post || hoje, semana: 'Peças para aprovar',
+        formato: k.tipo || null, tema: k.titulo || k.card.replace(/^\s*\d{1,2}\/\d{1,2}\s*/, '').trim() || k.card,
+        link_peca: k.link_peca || null, status: 'enviado', enviado_em: agora}));
+      await db('calendario?on_conflict=id', {method: 'POST', body: linhas, headers: {Prefer: 'resolution=ignore-duplicates,return=minimal'}});
+      // o link da peça pode ter sido colocado depois no card
+      for (const l of linhas.filter((x) => x.link_peca))
+        await db(`calendario?id=eq.${encodeURIComponent(l.id)}&link_peca=is.null`, {method: 'PATCH', body: {link_peca: l.link_peca}, headers: {Prefer: 'return=minimal'}});
+    }
+    // peças do Trello que saíram de "Aprovação do Cliente" sem resposta não ficam penduradas no link
+    const ids = new Set(cards.map((k) => 'tr-' + k.id));
+    const velhas = (await db(`calendario?cliente=eq.${c}&status=eq.enviado&id=like.tr-*&select=id`)).filter((p) => !ids.has(p.id));
+    if (velhas.length) await db(`calendario?id=in.(${velhas.map((p) => encodeURIComponent(p.id)).join(',')})`, {method: 'DELETE'});
+    const abertas = await db(`calendario?cliente=eq.${c}&status=in.(enviado,ajuste)&select=id,link_peca`);
     const token = await tokenDoCliente(cliente, u.nome);
-    json(res, 200, {ok: true, url: `${baseUrl(req)}/aprovar.html?t=${token}`, relatorio: `${baseUrl(req)}/api/relatorio?t=${token}`});
+    json(res, 200, {ok: true, url: `${baseUrl(req)}/aprovar.html?t=${token}`, relatorio: `${baseUrl(req)}/api/relatorio?t=${token}`,
+      pecas: abertas.length, semLink: abertas.filter((p) => !p.link_peca).length});
   } catch (e) { json(res, 500, {erro: e.message}); }
 }

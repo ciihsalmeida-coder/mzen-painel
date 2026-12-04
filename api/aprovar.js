@@ -16,8 +16,11 @@ export default async function handler(req, res) {
       const link = await linkValido(t);
       if (!link) return json(res, 404, {erro: 'Link inválido ou desativado.'});
       const [cli] = await db(`clientes?nome=eq.${encodeURIComponent(link.cliente)}&select=nome,nome_exibicao`);
+      // abertas + as respondidas nos últimos 14 dias (o histórico antigo não volta para o cliente)
+      const corte = new Date(Date.now() - 14 * 864e5).toISOString();
       const posts = await db(`calendario?cliente=eq.${encodeURIComponent(link.cliente)}&status=in.(enviado,aprovado,ajuste)` +
-        `&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,status,comentario_cliente&order=data.asc`);
+        `&or=(status.in.(enviado,ajuste),decidido_em.gte.${corte})` +
+        `&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,link_peca,status,comentario_cliente&order=data.asc`);
       return json(res, 200, {cliente: cli?.nome_exibicao || link.cliente, periodo: link.periodo, posts, horas: +(process.env.APROVACAO_TACITA_HORAS ?? 48) || null});
     }
     if (req.method === 'POST') {

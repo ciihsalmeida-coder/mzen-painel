@@ -311,3 +311,46 @@ body:not(.ver-valores) .din{filter:blur(7px);user-select:none;pointer-events:non
 .previa-brief{white-space:pre-wrap;background:var(--soft);border-radius:12px;padding:12px;font-size:13px;font-family:inherit;max-height:420px;overflow:auto}
 .barra-rel{height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:8px} .barra-rel i{display:block;height:100%;background:var(--grad);border-radius:99px}
 a.chip{text-decoration:none;color:var(--fg)} a.chip.on{background:#E9F8F1;border-color:var(--ok)}
+
+/* recados: trocar / apagar */
+.recados-ativos{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.recado-ativo{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#FAF9FD;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.recado-ativo .rt{flex:1;white-space:pre-wrap}
+.recado-ativo .ra{display:flex;gap:6px;flex-shrink:0}
+.recado-envio{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:8px}
+.chk{display:flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}
+@media (max-width:600px){.recado-ativo{flex-direction:column;align-items:stretch}.recado-ativo .ra .btn{flex:1;justify-content:center}.recado-envio .btn{width:100%;justify-content:center}}
+
+/* ===== Celular ===== */
+.app{grid-template-columns:232px minmax(0,1fr)}
+.main{min-width:0}
+.grid>*{min-width:0}
+.menu-links{display:contents}
+.marca .hamb,.marca .aqui{display:none}
+@media (max-width:860px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .side{position:sticky;top:0;z-index:30;flex-direction:column;flex-wrap:nowrap;padding:10px 14px;gap:0;height:auto}
+  .side .marca{display:flex;align-items:center;gap:10px;margin:0;padding:0}
+  .side .marca img{height:26px}
+  .marca .aqui{display:block;flex:1;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .marca .hamb{display:block;background:none;border:1px solid #3a3550;color:#fff;border-radius:10px;font-size:20px;width:42px;height:38px;cursor:pointer}
+  .menu-links{display:none}
+  .side.aberto .menu-links{display:flex;flex-direction:column;gap:2px;padding:10px 0 6px;max-height:75vh;overflow-y:auto}
+  .side.aberto .rodape{display:block}
+  .main{padding:14px}
+  .topo{flex-direction:column;align-items:stretch;gap:10px}
+  .topo h1{font-size:22px}
+  .acoes-topo{display:flex;flex-wrap:wrap;gap:8px}
+  .grid.g2,.grid.g3,.grid.g4{grid-template-columns:minmax(0,1fr)}
+  .main table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .main textarea,.main input,.main select{max-width:100%}
+  .btn{min-height:40px}
+  .fluxo{grid-template-columns:1fr 1fr!important}
+}
+@media (max-width:600px){
+  .hero-game{grid-template-columns:1fr 1fr;gap:10px}
+  .missao{flex-wrap:wrap}.missao .mc{flex:1;min-width:0}
+  .missao .mx{flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+  .conquistas{grid-template-columns:1fr 1fr}
+  .kpis,.grid.kpis{grid-template-columns:1fr 1fr}
+}

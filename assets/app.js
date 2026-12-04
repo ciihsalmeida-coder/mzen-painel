@@ -139,9 +139,12 @@ function casca(titulo, sub, acoes, ...conteudo) {
   const ativo = MENU.filter(([r]) => r === '#/' ? rota === '#/' : rota.startsWith(r)).map(([r]) => r)[0] ||
     (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : MENU_GESTAO.some(([r]) => rota.startsWith(r)) ? null : '#/');
   return h('div', {class: 'app'},
-    h('nav', {class: 'side'}, h('div', {class: 'marca'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'})),
-      MENU.map(([r, t]) => h('a', {href: r, class: r === ativo ? 'on' : null}, t)),
-      souGestao() ? [h('div', {class: 'menu-sec'}, 'Só você vê'), MENU_GESTAO.map(([r, t]) => h('a', {href: r, class: rota.startsWith(r) ? 'on' : null}, t))] : null,
+    h('nav', {class: 'side'}, h('div', {class: 'marca'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'}),
+        h('span', {class: 'aqui'}, (MENU.find(([r]) => r === ativo) || MENU_GESTAO.find(([r]) => rota.startsWith(r)) || [, ''])[1]),
+        h('button', {class: 'hamb', 'aria-label': 'Abrir menu', onclick: (e) => e.currentTarget.closest('.side').classList.toggle('aberto')}, '☰')),
+      h('div', {class: 'menu-links'},
+        MENU.map(([r, t]) => h('a', {href: r, class: r === ativo ? 'on' : null}, t)),
+        souGestao() ? [h('div', {class: 'menu-sec'}, 'Só você vê'), MENU_GESTAO.map(([r, t]) => h('a', {href: r, class: rota.startsWith(r) ? 'on' : null}, t))] : null),
       h('div', {class: 'rodape'}, estado.sinc ? `Trello lido em ${new Date(estado.sinc.em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})}` : '',
         h('br'), DEMO ? 'Modo demonstração' : h('button', {onclick: async () => { await sb.auth.signOut(); location.reload(); }}, 'Sair'))),
     h('main', {class: 'main'},
@@ -382,6 +385,7 @@ function telaCalendario(nome) {
         e.target.disabled = true;
         try {
           const j = await chamarApi('/api/link-aprovacao', {cliente: nome, periodo: ps[0]?.data?.slice(0, 7)});
+          if (!j.pecas) { toast('Nenhuma peça esperando aprovação. No Trello, mova os cards para "Aprovação do Cliente" e gere de novo.'); e.target.disabled = false; return; }
           await navigator.clipboard.writeText(j.url).catch(() => {});
           const cli = estado.clientes.find((c) => c.nome === nome) || {};
           modalTexto('Link de aprovação', 'O cliente aprova ou pede ajuste em cada peça, sem login. Você recebe um e-mail a cada resposta.', j.url,
@@ -533,12 +537,33 @@ function telaLuana() {
       h('button', {class: 'btn ok', onclick: (e) => marcar(m, e.currentTarget)}, 'Feito ✓')));
 
   const caixaRecado = !souLuana() ? (() => {
+    const ativos = estado.recados.filter((r) => !r.lido_em && (r.para === 'todos' || /luana/i.test(r.para)));
     const t = h('textarea', {placeholder: 'Escreva um recado para a Luana. Ele aparece no topo da tela dela.', rows: 2});
-    return h('div', {class: 'card sec'}, h('h2', {}, 'Deixar recado para a Luana'), t,
-      h('div', {style: {marginTop: '8px'}}, h('button', {class: 'btn', onclick: async () => {
-        if (!t.value.trim()) return;
-        try { await salvar('recados', [{para: 'luana', de: (estado.eu?.nome || 'Cilene').split(' ')[0], texto: t.value.trim()}]); if (!DEMO) { toast('Recado enviado para a tela da Luana.'); await carregarDados(); rotear(); } } catch (e) { toast(e.message); }
-      }}, 'Enviar recado')));
+    const subst = h('input', {type: 'checkbox', checked: true});
+    const apagar = async (ids) => {
+      if (DEMO) { estado.recados = estado.recados.filter((r) => !ids.includes(r.id)); return; }
+      const {error} = await sb.from('recados').delete().in('id', ids); if (error) throw error;
+    };
+    const enviar = async () => {
+      if (!t.value.trim()) return toast('Escreva o recado primeiro.');
+      try {
+        if (subst.checked && ativos.length) await apagar(ativos.map((r) => r.id));
+        const novo = {para: 'luana', de: (estado.eu?.nome || 'Cilene').split(' ')[0], texto: t.value.trim()};
+        if (DEMO) estado.recados.unshift({id: Date.now(), criado_em: new Date().toISOString(), ...novo}); else await salvar('recados', [novo]);
+        toast(subst.checked && ativos.length ? 'Recado trocado. A Luana já vê o novo.' : 'Recado enviado para a tela da Luana.');
+        if (!DEMO) await carregarDados(); rotear();
+      } catch (e) { toast(e.message); }
+    };
+    return h('div', {class: 'card sec'}, h('h2', {}, 'Recados para a Luana'),
+      ativos.length ? h('div', {class: 'recados-ativos'}, h('div', {class: 'sub'}, ativos.length === 1 ? 'Recado que está na tela dela agora:' : `${ativos.length} recados na tela dela agora:`),
+        ativos.map((r) => h('div', {class: 'recado-ativo'}, h('div', {class: 'rt'}, r.texto),
+          h('div', {class: 'ra'},
+            h('button', {class: 'btn sec', onclick: () => { t.value = r.texto; t.focus(); subst.checked = true; }}, '✏️ Editar'),
+            h('button', {class: 'btn sec', onclick: async () => { try { await apagar([r.id]); toast('Recado apagado.'); if (!DEMO) await carregarDados(); rotear(); } catch (e) { toast(e.message); } }}, '🗑 Apagar'))))) : h('div', {class: 'sub'}, 'Nenhum recado na tela dela agora.'),
+      t,
+      h('div', {class: 'recado-envio'},
+        ativos.length ? h('label', {class: 'chk'}, subst, ' Substituir o recado anterior') : null,
+        h('button', {class: 'btn', onclick: enviar}, 'Enviar recado')));
   })() : null;
 
   return casca(`${saud}, ${nome}! 👋`, `Sua jornada nos últimos 30 dias · dados do Trello de ${L.fmtData(hoje)}`, [h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
@@ -809,7 +834,9 @@ function telaSemana() {
           h('button', {class: 'btn sec', onclick: async () => {
             if (DEMO) return toast('Modo demonstração.');
             try { const r = await chamarApi('/api/link-aprovacao', {cliente: c.nome, periodo: `Semana de ${L.fmtData(p.ini)}`});
-              txt.value += `\n\nPara aprovar as peças, é só abrir este link: ${r.url}\n(Sem resposta em 48h úteis, seguem aprovadas.)`; toast('Link de aprovação incluído na mensagem.'); } catch (e) { toast(e.message); }
+              if (!r.pecas) return toast(`Nenhuma peça da ${nomeCliente(c.nome)} esperando aprovação. No Trello, mova os cards para "Aprovação do Cliente" e gere de novo.`);
+              txt.value = txt.value.replace(/\n\nPara aprovar as peças[\s\S]*$/, '') + `\n\nPara aprovar as peças, é só abrir este link: ${r.url}\n(Sem resposta em 48h úteis, seguem aprovadas.)`;
+              toast(`Link incluído: ${r.pecas} ${r.pecas === 1 ? 'peça' : 'peças'} para aprovar.` + (r.semLink ? ` Atenção: ${r.semLink} sem link da arte (cole o link do Drive/Canva no card do Trello).` : '')); } catch (e) { toast(e.message); }
           }}, '🔗 Incluir link de aprovação')));
     })),
     sem.length ? h('p', {class: 'muted sec'}, 'Sem posts nesta semana: ' + sem.map((x) => nomeCliente(x.c.nome)).join(', ') + '.') : null);

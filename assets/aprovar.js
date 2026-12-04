@@ -37,12 +37,13 @@ function desenhar() {
   document.body.replaceChildren(
     h('header', {class: 'ap-hero'}, h('div', {class: 'in'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'}),
       h('h1', {}, `Calendário de conteúdo · ${dados.cliente}`),
-      h('div', {}, `${posts.length} peças para aprovar. Toque em Aprovar ou peça um ajuste em cada uma e, no fim, clique em Enviar respostas.`),
+      h('div', {}, posts.length ? `${posts.length} ${posts.length === 1 ? 'peça' : 'peças'} para aprovar. Toque em Aprovar ou peça um ajuste em cada uma e, no fim, clique em Enviar respostas.` : 'Nenhuma peça esperando a sua aprovação agora.'),
       dados.horas ? h('div', {style: 'margin-top:8px;font-size:13px;opacity:.85'}, `Peças sem resposta em ${dados.horas}h úteis seguem como aprovadas, conforme o contrato.`) : null)),
     h('main', {class: 'ap-main'},
-      h('div', {class: 'ap-barra'}, h('div', {class: 'prog'}, h('div', {style: 'font-size:13px;margin-bottom:6px'}, h('b', {}, `${feitos} de ${posts.length}`), ' respondidas'),
+      !posts.length ? null : h('div', {class: 'ap-barra'}, h('div', {class: 'prog'}, h('div', {style: 'font-size:13px;margin-bottom:6px'}, h('b', {}, `${feitos} de ${posts.length}`), ' respondidas'),
         h('div', {class: 'trilho'}, h('b', {style: `width:${posts.length ? 100 * feitos / posts.length : 0}%`}))), nome,
         h('button', {class: 'btn sec', onclick: () => { posts.forEach((p) => { if (!decisoes[p.id] && p.status !== 'ajuste') decisoes[p.id] = {id: p.id, decisao: 'aprovado'}; }); desenhar(); }}, 'Aprovar todas')),
+      posts.length ? null : h('div', {class: 'ap-post', style: 'text-align:center'}, h('h3', {}, 'Tudo em dia por aqui ✨'), h('p', {class: 'muted'}, 'Quando a Mzen enviar novas peças, elas aparecem neste mesmo link.')),
       Object.entries(semanas).map(([s, lista]) => [h('h4', {style: 'color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-size:13px;margin:22px 4px 10px'}, s),
         lista.map((p) => {
           const d = decisoes[p.id];
@@ -51,6 +52,7 @@ function desenhar() {
             h('div', {style: 'display:flex;justify-content:space-between;gap:8px;align-items:center'}, h('b', {}, `${fmt(p.data)} · ${diaSem(p.data)}`),
               h('span', {class: 'tag ' + (st(p) === 'aprovado' ? 'ok' : st(p) === 'ajuste' ? 'warn' : '')}, st(p) === 'aprovado' ? 'Aprovado' : st(p) === 'ajuste' ? 'Ajuste pedido' : 'Aguardando você')),
             h('h3', {}, p.tema || 'Peça'), h('div', {class: 'muted'}, [p.formato, p.pilar].filter(Boolean).join(' · ')),
+            p.link_peca ? h('a', {class: 'btn sec ap-ver', href: p.link_peca, target: '_blank', rel: 'noopener'}, '👀 Ver a peça') : null,
             p.texto ? [h('div', {class: 'lbl'}, /roteiro/i.test(p.texto) ? 'Roteiro' : 'Texto da arte'), h('pre', {}, p.texto)] : null,
             p.legenda ? [h('div', {class: 'lbl'}, 'Legenda'), h('pre', {}, p.legenda + (p.hashtags ? '\n\n' + p.hashtags : ''))] : null,
             st(p) === 'ajuste' || d?.abrir ? [h('div', {class: 'lbl'}, 'Pedido de ajuste'), coment] : null,
@@ -60,7 +62,7 @@ function desenhar() {
                 ? h('button', {class: 'btn warn', onclick: () => { decisoes[p.id] = {id: p.id, decisao: 'ajuste', comentario: coment.value}; desenhar(); }}, 'Salvar pedido de ajuste')
                 : h('button', {class: 'btn warn', onclick: () => { decisoes[p.id] = {id: p.id, decisao: 'ajuste', abrir: true}; desenhar(); }}, '✎ Pedir ajuste')));
         })])),
-    h('div', {class: 'ap-fim'}, h('button', {class: 'btn', disabled: !Object.keys(decisoes).length, onclick: enviar}, `Enviar respostas (${Object.keys(decisoes).length})`)));
+    ...(posts.length ? [h('div', {class: 'ap-fim'}, h('button', {class: 'btn', disabled: !Object.keys(decisoes).length, onclick: enviar}, `Enviar respostas (${Object.keys(decisoes).length})`))] : []));
 }
 
 async function enviar(e) {
