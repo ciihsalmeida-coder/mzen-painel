@@ -244,8 +244,15 @@ function telaGeral() {
   const fx = L.fluxo(cp);
   const saude = L.saudeClientes(cp, hoje);
   const fora = cp.filter((c) => c.fora_prazo).sort((a, b) => b.dias_na_etapa - a.dias_na_etapa);
+  const aba = souGestao() ? vistaDe('geral', 'executivo') : 'operacao';
+  const abas = souGestao() ? h('div', {class: 'vistas-linha'}, h('div', {class: 'vistas', role: 'tablist'},
+    [['executivo', 'Executivo', 'chart'], ['operacao', 'Operação', 'layout-dashboard']].map(([v, t, i]) => h('button', {class: v === aba ? 'on' : null, role: 'tab',
+      onclick: () => { try { localStorage.setItem('vista-geral', v); } catch {} rotear(); }}, ic(i, 15), h('span', {}, t)))),
+    h('span', {class: 'resumo'}, aba === 'executivo' ? 'Últimos 30 dias × 30 dias anteriores' : 'Fluxo de hoje')) : null;
+  if (aba === 'executivo') return casca('Visão geral', `Painel executivo da Mzen em ${L.fmtData(hoje)}`, [botaoOlho(),
+      h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')], abas, ...painelExecutivo());
   return casca('Visão geral', `Fluxo da agência em ${L.fmtData(hoje)}`, [
-      h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
+      h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')], abas,
     h('div', {class: 'grid g4'},
       kpi('Pontualidade da equipe', pct(ind.pontualidade), 'entregas de 30 dias ÷ (entregas + atrasos da Mzen)', 'var(--grad)'),
       kpi('Fora do prazo (Mzen)', ind.fora_mzen, 'fila, produção, ajustes, aprovação interna ou postagem', 'var(--bad)', ind.fora_mzen ? 'bad' : ''),
@@ -269,6 +276,96 @@ function telaGeral() {
       h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Dias na etapa', 'Prazo', 'Com quem', 'Cliente', 'Card', 'Etapa'].map((t, i) => h('th', {class: i < 2 ? 'r' : null}, t)))),
         h('tbody', {}, fora.map((c) => h('tr', {}, h('td', {class: 'r num bad'}, c.dias_na_etapa), h('td', {class: 'r num'}, c.prazo_dias), h('td', {}, h('span', {class: 'tag'}, c.dono)),
           h('td', {}, nomeCliente(c.cliente)), h('td', {}, h('a', {href: c.link, target: '_blank', rel: 'noopener'}, c.card)), h('td', {}, c.etapa))))))));
+}
+
+// ---------- Painel executivo (só gestão): negócio + entrega, 30 dias × 30 anteriores ----------
+function kpiX(rotulo, valor, {nota, delta, bomSeSobe = true, cor, cls} = {}) {
+  const d = delta == null || !isFinite(delta) ? null : Math.round(delta);
+  const tom = d == null || d === 0 ? 'neutro' : (d > 0) === bomSeSobe ? 'bom' : 'ruim';
+  return h('div', {class: 'card kpi kx', style: {'--c': cor || 'var(--line)'}},
+    h('div', {class: 'lbl'}, rotulo),
+    h('div', {class: 'kx-v'}, h('span', {class: 'val ' + (cls || '')}, valor),
+      d == null ? null : h('span', {class: 'delta ' + tom}, ic(d >= 0 ? 'trending-up' : 'trending-down', 13), `${d > 0 ? '+' : ''}${d}%`)),
+    nota ? h('div', {class: 'nota'}, nota) : null);
+}
+function painelExecutivo() {
+  const {cp, acoes, itens, hoje} = estado;
+  const i30 = L.mais(hoje, -30), i60 = L.mais(hoje, -60);
+  const entre = (c, a, b) => c.etapa === 'Postado' && c.data_post && c.data_post > a && c.data_post <= b;
+  const ent = cp.filter((c) => L.ehCliente(c.cliente) && entre(c, i30, hoje)).length;
+  const entAnt = cp.filter((c) => L.ehCliente(c.cliente) && entre(c, i60, i30)).length;
+  const var_ = (a, b) => (b ? 100 * (a - b) / b : null);
+  const ind = L.indicadores(cp, itens, hoje);
+  // aprovação do cliente: dias entre ir para "Aprovação do Cliente" e chegar em "Aprovado"
+  const tempos = (de, ate) => { const ida = {}; const out = [];
+    for (const a of [...acoes].sort((x, y) => (x.data < y.data ? -1 : 1))) {
+      if (a.para_lista === 'Aprovação do Cliente') ida[a.card_id] = a.data;
+      else if (/^Aprovad/.test(a.para_lista || '') && ida[a.card_id] && a.data.slice(0, 10) > de && a.data.slice(0, 10) <= ate) { out.push((new Date(a.data) - new Date(ida[a.card_id])) / 864e5); delete ida[a.card_id]; }
+    }
+    if (!out.length) return null; out.sort((x, y) => x - y); return out[out.length >> 1]; };
+  const aprov = tempos(i30, hoje), aprovAnt = tempos(i60, i30);
+  const pe = L.pessoas(acoes, cp, itens, hoje);
+  const refacao = pe.flatMap((p) => p.metricas || []).find((m) => /voltaram para ajuste/i.test(m.nome))?.valor ?? null;
+  const conc = L.conciliacao(cp, estado.posts, hoje, {dias: 30, inicios: inicios()}).resumo(null);
+  const taxaConc = conc.total ? Math.round(100 * conc.conferido / conc.total) : null;
+  const iniMes = hoje.slice(0, 8) + '01';
+  const ativos = estado.clientes.filter((c) => c.ativo !== false);
+  const relEnv = new Set(estado.envios.filter((e) => e.tipo === 'relatorio' && String(e.enviado_em).slice(0, 10) >= iniMes).map((e) => e.cliente)).size;
+  // negócio
+  const rent = calcRent(); const R = rent.resumo;
+  const ret = L.retencao({...estado.g, cards: cp, posts: estado.posts, hoje, rent, inicios: inicios()});
+  const contratosAtivos = estado.g.contratos.filter((c) => c.status !== 'encerrado' && +c.valor_mes);
+  const emRisco = ret.filter((r) => r.nivel === 'Risco');
+  const receitaRisco = emRisco.reduce((a, r) => a + r.valor, 0);
+  const conc1 = R.maior && R.receita ? Math.round(100 * R.maior.receita / R.receita) : null;
+  const semHoras = rent.linhas.filter((l) => l.semHoras).length;
+  // decisões
+  const dec = [];
+  if (emRisco.length) dec.push(['bad', 'shield', `${emRisco.length} ${emRisco.length === 1 ? 'cliente' : 'clientes'} em risco (${brl(receitaRisco)}/mês): ${emRisco.slice(0, 3).map((r) => nomeCliente(r.cliente)).join(', ')}. Marque uma conversa esta semana.`]);
+  if (refacao != null && refacao > 25) dec.push(['warn', 'refresh', `${refacao}% das peças de design voltam para ajuste. Cobre briefing completo e aprovação do texto antes da arte.`]);
+  if (aprov != null && aprov > 2) dec.push(['warn', 'clock', `O cliente leva ${aprov.toFixed(1)} dias (mediana) para aprovar. Use o link com a regra das 48h úteis.`]);
+  if (ind.sem_postar) dec.push(['bad', 'send', `${ind.sem_postar} peças aprovadas e não postadas. Cobrar a Luana hoje.`]);
+  if (taxaConc != null && taxaConc < 60) dec.push(['warn', 'check-check', `Só ${taxaConc}% do que o Trello marca como postado aparece no Instagram. Confira a Conciliação.`]);
+  if (relEnv < ativos.length && hoje.slice(8, 10) >= '05') dec.push(['warn', 'file-text', `Relatórios do mês: ${relEnv} de ${ativos.length} enviados.`]);
+  if (conc1 != null && conc1 >= 30) dec.push(['warn', 'dollar', `${nomeCliente(R.maior.cliente)} é ${conc1}% da receita. Dependência alta de um cliente.`]);
+  if (semHoras) dec.push(['cinza', 'clock', `Suas horas não estão preenchidas em ${semHoras} clientes: a margem desses clientes está otimista.`]);
+  const m6 = L.mensal(cp.filter((c) => L.ehCliente(c.cliente)), hoje, 6).concat([{mes: hoje.slice(0, 7), ...Object.fromEntries(L.AREAS.map((a) => [a, cp.filter((c) => c.area === a && c.etapa === 'Postado' && (c.data_post || '').startsWith(hoje.slice(0, 7))).length]))}]);
+  const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const out = [
+    h('div', {class: 'exec-sec'}, 'Negócio'),
+    h('div', {class: 'grid g4'},
+      kpiX('Receita mensal', brl(R.receita), {nota: `${contratosAtivos.length} contratos ativos · ticket médio ${brl(contratosAtivos.length ? R.receita / contratosAtivos.length : 0)}`, cor: 'var(--roxo)'}),
+      kpiX('Resultado do mês', brl(R.lucroCaixa), {nota: R.lucroPct == null ? 'preencha os contratos' : `${R.lucroPct}% da receita · antes da sua retirada`, cor: R.lucroCaixa >= 0 ? 'var(--ok)' : 'var(--bad)', cls: R.lucroCaixa >= 0 ? '' : 'bad'}),
+      kpiX('Receita em risco', brl(receitaRisco), {nota: `${emRisco.length} em risco · ${ret.filter((r) => r.nivel === 'Atenção').length} em atenção`, cor: emRisco.length ? 'var(--bad)' : 'var(--ok)', cls: emRisco.length ? 'bad' : ''}),
+      kpiX('Maior cliente', conc1 == null ? '—' : conc1 + '%', {nota: R.maior ? `${nomeCliente(R.maior.cliente)} · da receita total` : 'sem contratos', cor: conc1 >= 30 ? 'var(--warn)' : 'var(--azul)'})),
+    h('div', {class: 'exec-sec'}, 'Entrega'),
+    h('div', {class: 'grid g6'},
+      kpiX('Peças entregues', ent, {delta: var_(ent, entAnt), nota: `${entAnt} nos 30 dias anteriores`, cor: 'var(--azul)'}),
+      kpiX('Pontualidade', pct(ind.pontualidade), {nota: `${ind.fora_mzen} cards fora do prazo hoje`, cor: ind.pontualidade >= 80 ? 'var(--ok)' : 'var(--warn)'}),
+      kpiX('Refação (design)', refacao == null ? '—' : refacao + '%', {nota: 'peças que voltaram para ajuste · meta até 25%', cor: refacao > 25 ? 'var(--bad)' : 'var(--ok)', cls: refacao > 25 ? 'bad' : ''}),
+      kpiX('Aprovação do cliente', aprov == null ? '—' : aprov.toFixed(1) + ' d', {delta: aprov != null && aprovAnt ? var_(aprov, aprovAnt) : null, bomSeSobe: false, nota: 'mediana · meta 2 dias úteis', cor: aprov > 2 ? 'var(--warn)' : 'var(--ok)'}),
+      kpiX('Postado de verdade', taxaConc == null ? '—' : taxaConc + '%', {nota: `${conc.conferido} de ${conc.total} cards achados no Instagram`, cor: taxaConc < 60 ? 'var(--bad)' : 'var(--ok)', cls: taxaConc < 60 ? 'bad' : ''}),
+      kpiX('Relatórios do mês', `${relEnv}/${ativos.length}`, {nota: 'enviados aos clientes desde o dia 1', cor: relEnv >= ativos.length ? 'var(--ok)' : 'var(--warn)'})),
+    h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('h2', {}, 'Decisões da semana'), h('div', {class: 'sub'}, 'O que os números pedem de você agora'),
+        dec.length ? h('div', {class: 'decisoes'}, dec.map(([tom, i, t]) => h('div', {class: 'dec ' + tom}, ic(i, 15), h('span', {}, t)))) : h('p', {class: 'muted'}, 'Nada pedindo decisão. Bom sinal.')),
+      h('div', {class: 'card'}, h('h2', {}, 'Clientes que pedem atenção'), h('div', {class: 'sub'}, 'Risco de saída, valor do contrato e o motivo principal'),
+        h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Cliente'), h('th', {}, 'Situação'), h('th', {class: 'r'}, 'Contrato'), h('th', {}, 'Motivo'))),
+          h('tbody', {}, ret.slice(0, 7).map((r) => h('tr', {class: 'clica', onclick: () => (location.hash = '#/carteira')},
+            h('td', {}, h('b', {}, nomeCliente(r.cliente))), h('td', {}, h('span', {class: 'tag ' + (r.nivel === 'Risco' ? 'bad' : r.nivel === 'Atenção' ? 'warn' : 'ok')}, r.nivel)),
+            h('td', {class: 'r num'}, brl(r.valor) + '/mês'), h('td', {class: 'muted', style: {fontSize: '12.5px'}}, r.motivos[0] || '—')))))))),
+    h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('h2', {}, 'Entregas por mês'), h('div', {class: 'sub'}, 'Peças postadas · design e vídeo · o mês atual ainda está correndo'),
+        h('div', {class: 'legenda-h'}, h('span', {}, h('i', {style: {background: cores.roxo}}), 'Edição de vídeo'), h('span', {}, h('i', {style: {background: cores.ciano}}), 'Design')),
+        barras(m6.map((m) => ({x: m.mes, 'Edição de vídeo': m['Edição de vídeo'], Design: m.Design})), {altura: 200, rotulos: (x) => MESES[+x.slice(5, 7) - 1]})),
+      h('div', {class: 'card'}, h('h2', {}, 'Margem por cliente'), h('div', {class: 'sub'}, 'Do pior para o melhor · regra da Mzen: mínimo de 40%'),
+        h('div', {class: 'margens'}, rent.linhas.filter((l) => l.receita).slice(0, 8).map((l) => h('div', {class: 'mg'},
+          h('span', {class: 'mg-n'}, nomeCliente(l.cliente)),
+          h('span', {class: 'mg-b'}, h('i', {style: {width: Math.max(2, Math.min(100, l.pct ?? 0)) + '%', background: corSem[L.SEMAFORO(l.pct)]}})),
+          h('span', {class: 'mg-v num ' + L.SEMAFORO(l.pct)}, l.pct == null ? '—' : l.pct + '%')))),
+        h('a', {class: 'btn sec', href: '#/rentabilidade', style: {marginTop: '10px'}}, 'Abrir rentabilidade', ic('arrow-right', 14)))),
+  ];
+  return out;
 }
 
 function telaEquipe() {
@@ -1201,7 +1298,7 @@ function rotear() {
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
   else tela = ({'#/briefing': telaBriefing, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
-  if (MENU_GESTAO.some(([x]) => r.startsWith(x))) marcarValores(tela);
+  if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);
   document.body.replaceChildren(tela);
   window.scrollTo(0, 0);
