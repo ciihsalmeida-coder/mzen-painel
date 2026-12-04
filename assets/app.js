@@ -27,7 +27,7 @@ function toast(msg) { const t = h('div', {class: 'toast'}, msg); trocarEmojis(t)
 // ---------------- dados ----------------
 let sb = null, sessao = null;
 const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], posts: [], fechamentos: [], checkins: [], envios: [], eu: null, sinc: null, hoje: null,
-  g: {contratos: [], fornecedores: [], alocacao: [], despesas: [], parametros: {}, reunioes: [], eventos: [], envios: []}};
+  g: {contratos: [], fornecedores: [], alocacao: [], despesas: [], parametros: {}, reunioes: [], eventos: [], envios: [], jobs: [], bonus: []}};
 
 async function carregarSupabase() {
   const {SUPABASE_URL, SUPABASE_ANON_KEY} = await import('/api/config');
@@ -52,7 +52,7 @@ async function carregarDados() {
       recados: [{id: 1, para: 'todos', de: 'Cilene', texto: 'Luana, prioridade hoje: postar os aprovados da Feaduaneiros e ligar para a First. 💜', criado_em: '2026-12-02T11:00:00Z'}],
       eu: {email: 'demo', nome: new URLSearchParams(location.search).get('demo') || 'Cilene Almeida', papel: 'Gestão'},
       sinc: {em: '2026-12-02T20:50:00Z', ok: true, detalhe: 'dados de demonstração'}});
-    const g = await j('gestao'); if (g && !Array.isArray(g)) estado.g = g;
+    const g = await j('gestao'); if (g && !Array.isArray(g)) estado.g = {jobs: [], bonus: [], ...g};
     estado.posts = await j('posts'); estado.fechamentos = []; estado.checkins = [];
   } else {
     const desde = new Date(Date.now() - 40 * 864e5).toISOString();
@@ -70,9 +70,9 @@ async function carregarDados() {
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
     if (souGestao()) {
       const t = (n, q) => tudo(n, q).catch(() => []);
-      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios] = await Promise.all([
-        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios')]);
-      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
+      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus] = await Promise.all([
+        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus')]);
+      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
     }
   }
   estado.cp = L.comPrazo(estado.cards);
@@ -132,12 +132,12 @@ const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada d
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
-const MENU_GESTAO = [['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard']];
+const MENU_GESTAO = [['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
 const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
-  '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão'};
+  '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 const avatar = (nome, cls = '') => h('span', {class: 'av ' + cls, title: nome}, iniciais(nome));
 const sideMini = () => localStorage.getItem('sideMini') === '1';
@@ -166,6 +166,7 @@ function casca(titulo, sub, acoes, ...conteudo) {
         h('div', {class: 'nav-sec'}, 'Sistema'), MENU.slice(10).map(link)),
       h('div', {class: 'side-pe'},
         h('div', {class: 'sinc num'}, ic('refresh', 13), h('span', {class: 'nav-t'}, estado.sinc ? `Trello lido ${new Date(estado.sinc.em).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'Trello ainda não lido')),
+        h('button', {class: 'nav-i', style: {width: '100%', border: 0, background: 'none'}, title: 'Personalizar fundo', onclick: escolherFundo}, ic('palette'), h('span', {class: 'nav-t'}, 'Personalizar fundo')),
         h('div', {class: 'eu'}, avatar(eu), h('span', {class: 'nav-t eu-n'}, eu),
           DEMO ? null : h('button', {class: 'ic-btn nav-t', title: 'Sair', onclick: async () => { await sb.auth.signOut(); location.reload(); }}, ic('log-out'))))),
     h('div', {class: 'fundo-menu', onclick: () => app.classList.remove('menu-aberto')}),
@@ -197,16 +198,64 @@ function quadro(colunas, cartao) {
     h('div', {class: 'kb-lista'}, c.itens.length ? c.itens.map(cartao) : h('div', {class: 'kb-vazio'}, 'Nada aqui')))));
 }
 
+// ---------- Fundo da área de trabalho (cada pessoa escolhe o seu, fica salvo neste aparelho) ----------
+const svgUrl = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+const FUNDOS = [
+  {id: 'padrao', nome: 'Padrão', css: '#F8FAFC'},
+  {id: 'lilas', nome: 'Névoa lilás', css: '#F6F1FE'},
+  {id: 'ceu', nome: 'Céu Mzen', css: '#EEF7FB'},
+  {id: 'areia', nome: 'Areia', css: '#FAF6EF'},
+  {id: 'menta', nome: 'Menta', css: '#EEF8F2'},
+  {id: 'pontos', nome: 'Pontilhado', css: `radial-gradient(#CBD5E1 1px, transparent 1.2px) 0 0/18px 18px, #F8FAFC`},
+  {id: 'quadriculado', nome: 'Caderno', css: `linear-gradient(#E8EDF4 1px, transparent 1px) 0 0/24px 24px, linear-gradient(90deg, #E8EDF4 1px, transparent 1px) 0 0/24px 24px, #FBFCFE`},
+  {id: 'aurora', nome: 'Aurora Mzen', css: `radial-gradient(60% 50% at 10% 0%, rgba(123,43,233,.30), transparent 70%), radial-gradient(50% 45% at 95% 10%, rgba(45,183,224,.32), transparent 70%), radial-gradient(60% 50% at 60% 100%, rgba(74,120,226,.26), transparent 70%), #F8FAFC`},
+  {id: 'formas', nome: 'Formas Mzen', css: `${svgUrl('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><path d="M14 20 Q34 8 50 24 L32 40Z" fill="#7B2BE9" opacity=".07"/><path d="M70 70 Q92 60 104 82 L84 96Z" fill="#2DB7E0" opacity=".09"/><circle cx="92" cy="22" r="6" fill="#4A78E2" opacity=".07"/><circle cx="26" cy="88" r="4" fill="#7B2BE9" opacity=".06"/></svg>')} 0 0/120px 120px, #F8FAFC`},
+  {id: 'por-do-sol', nome: 'Fim de tarde', css: `linear-gradient(160deg, #FFF4EC 0%, #FBEFF6 45%, #EEF2FD 100%)`},
+  {id: 'noite', nome: 'Grafite', css: `linear-gradient(180deg, #E5E9F0, #DDE3EC)`},
+];
+const fundoAtual = () => { try { return localStorage.getItem('fundo') || 'padrao'; } catch { return 'padrao'; } };
+function aplicarFundo() {
+  const id = fundoAtual(); let css = FUNDOS.find((f) => f.id === id)?.css;
+  if (id === 'meu') { let img = null; try { img = localStorage.getItem('fundoImg'); } catch {} css = img ? `linear-gradient(rgba(248,250,252,.62), rgba(248,250,252,.62)), url("${img}") center/cover no-repeat` : null; }
+  document.documentElement.style.setProperty('--fundo', css || '#F8FAFC');
+}
+function escolherFundo() {
+  const sel = fundoAtual();
+  const salvar = (id) => { try { localStorage.setItem('fundo', id); } catch {} aplicarFundo(); m.remove(); escolherFundo(); };
+  const arquivo = h('input', {type: 'file', accept: 'image/*', style: {display: 'none'}, onchange: async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const bmp = await createImageBitmap(f); const esc = Math.min(1, 1920 / bmp.width);
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * esc); c.height = Math.round(bmp.height * esc);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      localStorage.setItem('fundoImg', c.toDataURL('image/jpeg', 0.78)); salvar('meu');
+    } catch { toast('Não deu para usar essa imagem. Tente uma menor (JPG ou PNG).'); }
+  }});
+  let minha = null; try { minha = localStorage.getItem('fundoImg'); } catch {}
+  const amostra = (id, nome, css) => h('button', {class: 'fd' + (sel === id ? ' on' : ''), onclick: () => salvar(id)},
+    h('span', {class: 'fd-img', style: {background: css}}, sel === id ? h('span', {class: 'fd-ok'}, ic('check', 14)) : null), h('span', {class: 'fd-n'}, nome));
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '640px'}},
+    h('h2', {}, 'Fundo da área de trabalho'), h('p', {class: 'muted', style: {margin: '2px 0 12px'}}, 'Fica só para você, neste aparelho. Os cards continuam brancos, para tudo ficar legível.'),
+    h('div', {class: 'galeria'}, FUNDOS.map((f) => amostra(f.id, f.nome, f.css)),
+      minha ? amostra('meu', 'Minha imagem', `url("${minha}") center/cover`) : null,
+      h('button', {class: 'fd', onclick: () => arquivo.click()}, h('span', {class: 'fd-img fd-up'}, ic('upload', 18)), h('span', {class: 'fd-n'}, minha ? 'Trocar imagem' : 'Usar uma foto minha'))),
+    arquivo,
+    h('div', {class: 'linha', style: {display: 'flex', justifyContent: 'flex-end', marginTop: '14px'}}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Fechar'))));
+  document.body.append(m);
+}
+aplicarFundo();
+
 // Busca rápida (Ctrl+K): telas e clientes
 function paleta() {
   if ($('.paleta-fundo')) return;
   const itens = [...MENU, ...(souGestao() ? MENU_GESTAO : [])].map(([r, t, i]) => ({t, sub: GRUPO[r], i, r}))
     .concat(estado.clientes.filter((c) => c.ativo !== false).map((c) => ({t: c.nome_exibicao || c.nome, sub: 'Cliente', i: 'building', r: '#/cliente/' + encodeURIComponent(c.nome)})));
+  itens.push({t: 'Personalizar fundo', sub: 'Aparência', i: 'palette', r: null, acao: escolherFundo});
   let sel = 0, vis = itens;
   const ent = h('input', {placeholder: 'Ir para tela ou cliente…', autocomplete: 'off'});
   const lista = h('div', {class: 'pl-lista'});
   const fechar = () => fundo.remove();
-  const ir = (x) => { fechar(); location.hash = x.r; };
+  const ir = (x) => { fechar(); if (x.acao) x.acao(); else location.hash = x.r; };
   const desenhar = () => {
     const q = ent.value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     vis = itens.filter((x) => (x.t + ' ' + x.sub).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(q)).slice(0, 12);
@@ -313,8 +362,8 @@ function painelExecutivo() {
   const relEnv = new Set(estado.envios.filter((e) => e.tipo === 'relatorio' && String(e.enviado_em).slice(0, 10) >= iniMes).map((e) => e.cliente)).size;
   // negócio
   const rent = calcRent(); const R = rent.resumo;
+  const FM = L.financeiroMes({mes: hoje.slice(0, 7), ...estado.g, jobs: estado.g.jobs || [], bonus: estado.g.bonus || []});
   const ret = L.retencao({...estado.g, cards: cp, posts: estado.posts, hoje, rent, inicios: inicios()});
-  const contratosAtivos = estado.g.contratos.filter((c) => c.status !== 'encerrado' && +c.valor_mes);
   const emRisco = ret.filter((r) => r.nivel === 'Risco');
   const receitaRisco = emRisco.reduce((a, r) => a + r.valor, 0);
   const conc1 = R.maior && R.receita ? Math.round(100 * R.maior.receita / R.receita) : null;
@@ -334,8 +383,8 @@ function painelExecutivo() {
   const out = [
     h('div', {class: 'exec-sec'}, 'Negócio'),
     h('div', {class: 'grid g4'},
-      kpiX('Receita mensal', brl(R.receita), {nota: `${contratosAtivos.length} contratos ativos · ticket médio ${brl(contratosAtivos.length ? R.receita / contratosAtivos.length : 0)}`, cor: 'var(--roxo)'}),
-      kpiX('Resultado do mês', brl(R.lucroCaixa), {nota: R.lucroPct == null ? 'preencha os contratos' : `${R.lucroPct}% da receita · antes da sua retirada`, cor: R.lucroCaixa >= 0 ? 'var(--ok)' : 'var(--bad)', cls: R.lucroCaixa >= 0 ? '' : 'bad'}),
+      kpiX('Entradas do mês', brl(FM.entradas.receita), {nota: `contratos ${brl(FM.entradas.rContratos)} · jobs ${brl(FM.entradas.rJobs)} · eventos ${brl(FM.entradas.rEventos)}`, cor: 'var(--roxo)'}),
+      kpiX('Resultado do mês', brl(FM.resultado), {nota: FM.pct == null ? 'preencha os contratos' : `${FM.pct}% das entradas · ${FM.regra.disponivel > 0 ? 'dá para bônus de até ' + brl(FM.regra.disponivel) : 'sem folga para bônus'}`, cor: FM.resultado >= 0 ? 'var(--ok)' : 'var(--bad)', cls: FM.resultado >= 0 ? '' : 'bad'}),
       kpiX('Receita em risco', brl(receitaRisco), {nota: `${emRisco.length} em risco · ${ret.filter((r) => r.nivel === 'Atenção').length} em atenção`, cor: emRisco.length ? 'var(--bad)' : 'var(--ok)', cls: emRisco.length ? 'bad' : ''}),
       kpiX('Maior cliente', conc1 == null ? '—' : conc1 + '%', {nota: R.maior ? `${nomeCliente(R.maior.cliente)} · da receita total` : 'sem contratos', cor: conc1 >= 30 ? 'var(--warn)' : 'var(--azul)'})),
     h('div', {class: 'exec-sec'}, 'Entrega'),
@@ -1066,6 +1115,116 @@ function modalForm(titulo, campos, aoSalvar) {
 }
 const num = (v) => (v === '' || v == null ? null : +String(v).replace(',', '.'));
 
+// ---------- Financeiro: o mês inteiro num lugar só, e quanto dá para dar de bônus ----------
+let mesFin = null;
+const nomeMes = (m) => { const [a, mm] = m.split('-'); return ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'][+mm - 1] + ' de ' + a; };
+const somaMes = (m, n) => { const d = new Date(m + '-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+function telaFinanceiro() {
+  const g = estado.g; mesFin ||= estado.hoje.slice(0, 7);
+  const F = L.financeiroMes({mes: mesFin, ...g, despesas: g.despesas, jobs: g.jobs || [], bonus: g.bonus || []});
+  const E = F.entradas, S = F.saidas, Rg = F.regra;
+  const pessoas = [...new Set([...g.fornecedores.filter((f) => f.ativo !== false).map((f) => f.nome), ...estado.equipe.map((e) => (e.nome || '').split(' ')[0]).filter(Boolean)])];
+  const clientes = [['', '—'], ...estado.clientes.map((c) => [c.nome, c.nome_exibicao || c.nome])];
+  const STJ = [['proposta', 'Proposta'], ['fechado', 'Fechado'], ['entregue', 'Entregue (a receber)'], ['recebido', 'Recebido'], ['perdido', 'Perdido']];
+  const editarJob = (j) => modalForm(j ? 'Editar job' : 'Novo job avulso', [
+    {k: 'descricao', t: 'O que é o job', v: j?.descricao, ph: 'ex.: vídeo institucional, site, campanha'},
+    {k: 'cliente', t: 'Cliente', v: j?.cliente || '', opcoes: clientes},
+    {k: 'fechado_por', t: 'Quem fechou', v: j?.fechado_por || '', opcoes: [['', '—'], ...pessoas.map((p) => [p, p])]},
+    {k: 'data', t: 'Mês em que conta (data do job)', v: j?.data || estado.hoje, tipo: 'date'},
+    {k: 'valor', t: 'Valor cobrado (R$)', v: j?.valor, tipo: 'number'},
+    {k: 'custo', t: 'Custo direto (R$): freela, impressão, mídia', v: j?.custo ?? 0, tipo: 'number'},
+    {k: 'status', t: 'Situação', v: j?.status || 'fechado', opcoes: STJ},
+    {k: 'recebe_em', t: 'Recebe em', v: j?.recebe_em || '', tipo: 'date'},
+    {k: 'observacoes', t: 'Observações', v: j?.observacoes, tipo: 'area'}],
+    async (v) => {
+      if (!v.descricao) throw new Error('Diga o que é o job.');
+      const linha = {descricao: v.descricao, cliente: v.cliente || null, fechado_por: v.fechado_por || null, data: v.data || estado.hoje, valor: num(v.valor) || 0, custo: num(v.custo) || 0,
+        status: v.status, recebe_em: v.recebe_em || null, observacoes: v.observacoes || null};
+      if (DEMO) { if (j) Object.assign(j, linha); else g.jobs.push({id: Date.now(), ...linha}); return rotear(); }
+      if (j) { const {error} = await sb.from('jobs').update(linha).eq('id', j.id); if (error) throw error; } else await salvar('jobs', [linha]);
+      mesFin = String(linha.data).slice(0, 7); await recarregar('Job salvo.');
+    });
+  const darBonus = (pre) => modalForm('Registrar bônus', [
+    {k: 'pessoa', t: 'Para quem', v: pre?.pessoa || '', opcoes: [['', '—'], ...pessoas.map((p) => [p, p])]},
+    {k: 'valor', t: 'Valor (R$)', v: pre?.valor, tipo: 'number'},
+    {k: 'motivo', t: 'Motivo', v: pre?.motivo || '', ph: 'ex.: fechou o job X'},
+    {k: 'status', t: 'Situação', v: 'aprovado', opcoes: [['aprovado', 'Aprovado (vai pagar)'], ['pago', 'Já pago']]}],
+    async (v) => {
+      if (!v.pessoa || !num(v.valor)) throw new Error('Escolha a pessoa e o valor.');
+      const linha = {pessoa: v.pessoa, mes: mesFin, valor: num(v.valor), motivo: v.motivo || null, job_id: pre?.job_id || null, status: v.status};
+      if (DEMO) { g.bonus.push({id: Date.now(), ...linha}); return rotear(); }
+      await salvar('bonus', [linha]); await recarregar('Bônus registrado.');
+    });
+  const mudarBonus = async (b, status) => { if (DEMO) { b.status = status; return rotear(); } const {error} = await sb.from('bonus').update({status}).eq('id', b.id); if (error) return toast(error.message); await recarregar(); };
+  const apagarBonus = async (b) => { if (DEMO) { g.bonus.splice(g.bonus.indexOf(b), 1); return rotear(); } const {error} = await sb.from('bonus').delete().eq('id', b.id); if (error) return toast(error.message); await recarregar('Bônus removido.'); };
+  const regras = () => modalForm('Regras de bônus', [
+    {k: 'comissao_job_pct', t: 'Comissão de quem fecha um job avulso (% do lucro do job)', v: Rg.comissaoPct, tipo: 'number'},
+    {k: 'lucro_minimo_pct', t: 'Lucro que fica na empresa antes de qualquer bônus (% da receita do mês)', v: Rg.minimoPct, tipo: 'number'},
+    {k: 'fundo_bonus_pct', t: 'Parte do que passar do lucro mínimo que pode virar bônus (%)', v: Rg.fundoPct, tipo: 'number'}],
+    async (v) => {
+      const linhas = ['comissao_job_pct', 'lucro_minimo_pct', 'fundo_bonus_pct'].map((k) => ({chave: k, valor: num(v[k])}));
+      if (DEMO) { linhas.forEach((l) => (g.parametros[l.chave] = l.valor)); return rotear(); }
+      await salvar('parametros', linhas, 'chave'); await recarregar('Regras salvas.');
+    });
+  const linhaV = (rot, v, cls = '', sub) => h('div', {class: 'fl ' + cls}, h('span', {}, rot, sub ? h('small', {}, sub) : null), h('b', {class: 'num'}, brl(v)));
+  const veredito = F.antesBonus <= Rg.minimo
+    ? ['bad', 'circle-x', 'Este mês não dá para dar bônus', `O resultado antes de bônus (${brl(F.antesBonus)}) não passa do lucro mínimo que fica na empresa (${brl(Rg.minimo)}, ${Rg.minimoPct}% da receita).`]
+    : Rg.disponivel > 0
+      ? ['ok', 'circle-check', `Dá para dar até ${brl(Rg.disponivel)} de bônus este mês`, `Passou ${brl(Rg.excedente)} do lucro mínimo; ${Rg.fundoPct}% disso (${brl(Rg.fundo)}) é o fundo de bônus${S.bonus ? `, e ${brl(S.bonus)} já foram dados` : ''}.`]
+      : ['warn', 'alert', 'O fundo de bônus do mês já foi usado', `Fundo de ${brl(Rg.fundo)}, já dado ${brl(S.bonus)}.`];
+  return casca('Financeiro', 'Tudo que entra e sai no mês, num lugar só, e quanto dá para dar de bônus', [botaoOlho(),
+      h('button', {class: 'btn sec', onclick: regras}, ic('settings', 14), 'Regras de bônus'),
+      h('button', {class: 'btn', onclick: () => editarJob(null)}, ic('plus', 14), 'Novo job')],
+    h('div', {class: 'vistas-linha'},
+      h('div', {class: 'mes-nav'}, h('button', {class: 'ic-btn', 'aria-label': 'Mês anterior', onclick: () => { mesFin = somaMes(mesFin, -1); rotear(); }}, ic('chevron-left')),
+        h('b', {}, nomeMes(mesFin)), h('button', {class: 'ic-btn', 'aria-label': 'Próximo mês', onclick: () => { mesFin = somaMes(mesFin, 1); rotear(); }}, ic('chevron-right'))),
+      h('span', {class: 'resumo'}, 'Contratos ativos + jobs avulsos + eventos da Produtora do mês')),
+    h('div', {class: 'grid g4'},
+      kpiX('Entradas do mês', brl(E.receita), {nota: `contratos ${brl(E.rContratos)} · jobs ${brl(E.rJobs)} · eventos ${brl(E.rEventos)}`, cor: 'var(--azul)'}),
+      kpiX('Saídas do mês', brl(S.impostos + S.equipe + S.fixas + S.extras + S.custoJobs + S.custoEventos + S.bonus), {nota: 'equipe, fixas, impostos, custos diretos e bônus', cor: 'var(--muted2)'}),
+      kpiX('Resultado', brl(F.resultado), {nota: F.pct == null ? '—' : `${F.pct}% das entradas · antes da sua retirada`, cor: F.resultado >= 0 ? 'var(--ok)' : 'var(--bad)', cls: F.resultado >= 0 ? '' : 'bad'}),
+      kpiX('Fundo de bônus livre', brl(Rg.disponivel), {nota: `regra: ${Rg.fundoPct}% do que passa de ${Rg.minimoPct}% de lucro`, cor: Rg.disponivel > 0 ? 'var(--roxo)' : 'var(--line)'})),
+    h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('h2', {}, 'Posso dar bônus?'),
+        h('div', {class: 'dec veredito ' + veredito[0]}, ic(veredito[1], 18), h('div', {}, h('b', {}, veredito[2]), h('div', {}, veredito[3]))),
+        F.sugestoes.length ? [h('div', {class: 'exec-sec'}, 'Comissões sugeridas por job fechado'),
+          F.sugestoes.map((x) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, x.pessoa), ` fechou "${x.job.descricao}"`, h('div', {class: 'muted f'}, `lucro do job ${brl(x.job.lucro)} · ${Rg.comissaoPct}% = ${brl(x.valor)}`,
+              x.valor > Rg.disponivel ? ' · passa do fundo livre do mês' : '')),
+            h('button', {class: 'btn sec', onclick: () => darBonus({pessoa: x.pessoa, valor: x.valor, motivo: `Comissão: ${x.job.descricao}`, job_id: x.job.id})}, 'Registrar')))] : null,
+        h('div', {class: 'exec-sec'}, 'Bônus deste mês'),
+        F.bonusMes.length || (g.bonus || []).some((b) => b.mes === mesFin) ? h('div', {class: 'lista-bonus'}, (g.bonus || []).filter((b) => b.mes === mesFin).map((b) => h('div', {class: 'sug'},
+          h('div', {}, h('b', {}, b.pessoa), ' · ', h('span', {class: 'num'}, brl(b.valor)), h('div', {class: 'muted f'}, b.motivo || '—')),
+          h('span', {class: 'tag ' + (b.status === 'pago' ? 'ok' : 'warn')}, b.status === 'pago' ? 'Pago' : 'A pagar'),
+          b.status !== 'pago' ? h('button', {class: 'btn sec', onclick: () => mudarBonus(b, 'pago')}, 'Marcar pago') : null,
+          h('button', {class: 'ic-btn', title: 'Remover', onclick: () => apagarBonus(b)}, ic('trash', 15))))) : h('p', {class: 'muted'}, 'Nenhum bônus registrado neste mês.'),
+        h('button', {class: 'btn sec', style: {marginTop: '8px'}, onclick: () => darBonus(null)}, ic('plus', 14), 'Registrar bônus')),
+      h('div', {class: 'card'}, h('h2', {}, 'Conta do mês'), h('div', {class: 'sub'}, 'De cima para baixo: o que entra, o que sai e o que sobra'),
+        h('div', {class: 'fluxo-fin'},
+          linhaV('Contratos recorrentes', E.rContratos, 'ent', `${E.contratos.length} clientes`),
+          linhaV('Jobs avulsos', E.rJobs, 'ent', `${E.jobs.length} no mês`),
+          linhaV('Eventos da Produtora', E.rEventos, 'ent', `${E.eventos.length} no mês`),
+          linhaV('Entradas', E.receita, 'tot'),
+          linhaV('Impostos', -S.impostos, 'sai', `${g.parametros.aliquota_simples ?? 0}% do Simples`),
+          linhaV('Equipe e fornecedores', -S.equipe, 'sai'),
+          linhaV('Despesas fixas', -S.fixas, 'sai'),
+          linhaV('Custos extras de clientes', -S.extras, 'sai'),
+          linhaV('Custos diretos de jobs e eventos', -(S.custoJobs + S.custoEventos), 'sai'),
+          linhaV('Resultado antes de bônus', F.antesBonus, 'tot'),
+          linhaV('Bônus do mês', -S.bonus, 'sai'),
+          linhaV('Resultado do mês', F.resultado, 'tot fim ' + (F.resultado >= 0 ? 'ok' : 'bad'))))),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Jobs avulsos'), h('div', {class: 'sub'}, 'Trabalhos fora do contrato mensal: quem fechou, quanto entra e quanto sobra'),
+      h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Data', 'Job', 'Cliente', 'Quem fechou', 'Valor', 'Custo', 'Lucro', 'Situação', ''].map((t, i) => h('th', {class: i >= 4 && i <= 6 ? 'r' : null}, t)))),
+        h('tbody', {}, (g.jobs || []).filter((j) => String(j.data).slice(0, 7) === mesFin).sort((a, b) => (a.data < b.data ? 1 : -1)).map((j) => {
+          const luc = (+j.valor || 0) - (+j.custo || 0) - (+j.valor || 0) * (g.parametros.aliquota_simples ?? 0) / 100;
+          return h('tr', {class: 'clica', onclick: () => editarJob(j)}, h('td', {class: 'num'}, L.fmtData(j.data)), h('td', {}, j.descricao), h('td', {}, j.cliente ? nomeCliente(j.cliente) : '—'),
+            h('td', {}, j.fechado_por || '—'), h('td', {class: 'r num'}, brl(j.valor)), h('td', {class: 'r num'}, brl(j.custo)), h('td', {class: 'r num ' + (luc >= 0 ? 'ok' : 'bad')}, brl(luc)),
+            h('td', {}, h('span', {class: 'tag ' + (j.status === 'recebido' ? 'ok' : j.status === 'perdido' ? 'cinza' : j.status === 'proposta' ? '' : 'warn')}, (STJ.find(([v]) => v === j.status) || [, j.status])[1])),
+            h('td', {}, ic('pencil', 14)));
+        })))),
+      (g.jobs || []).some((j) => String(j.data).slice(0, 7) === mesFin) ? null : h('p', {class: 'muted', style: {marginTop: '8px'}}, 'Nenhum job avulso neste mês. Clique em "Novo job".'),
+      h('p', {class: 'muted f', style: {marginTop: '8px'}}, 'Lucro do job = valor − custo direto − imposto. A equipe fixa já está nas saídas do mês, por isso não entra de novo aqui.')));
+}
+
 function telaCarteira() {
   const rent = calcRent();
   const ret = L.retencao({...estado.g, cards: estado.cp, posts: estado.posts, hoje: estado.hoje, rent, inicios: inicios()});
@@ -1296,7 +1455,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/financeiro': telaFinanceiro, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);

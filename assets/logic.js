@@ -773,3 +773,41 @@ export const MODELO_BRIEFING = (b) => [
   `Título: ${b.titulo || ''}`, `Cliente: ${b.cliente || ''}`, `Formato: ${b.formato || ''}`, `Data de postagem: ${b.data ? fmtData(b.data) : ''}`,
   `Objetivo: ${b.objetivo || ''}`, '', 'Texto da arte / roteiro:', b.texto || '', '', 'Legenda:', b.legenda || '', '',
   `Referência: ${b.referencia || '—'}`, `Observações: ${b.obs || '—'}`].join('\n');
+
+// ---------- Financeiro do mês: tudo num só lugar ----------
+// Entradas: contratos + jobs avulsos + eventos da produtora. Saídas: equipe, fixas, impostos, custos diretos, bônus.
+const ATIVO_MES = (c, mes) => c.status !== 'encerrado' && (!c.inicio || String(c.inicio).slice(0, 7) <= mes);
+export function financeiroMes({mes, contratos = [], jobs = [], eventos = [], fornecedores = [], despesas = [], parametros = {}, bonus = []}) {
+  const aliq = +(parametros.aliquota_simples ?? 0);
+  const ct = contratos.filter((c) => ATIVO_MES(c, mes) && +c.valor_mes).map((c) => ({cliente: c.cliente, valor: +c.valor_mes, status: c.status}));
+  const js = jobs.filter((j) => String(j.data).slice(0, 7) === mes && !['proposta', 'perdido'].includes(j.status))
+    .map((j) => ({...j, valor: +j.valor || 0, custo: +j.custo || 0, lucro: (+j.valor || 0) - (+j.custo || 0) - (+j.valor || 0) * aliq / 100}));
+  const evs = eventos.filter((e) => String(e.data || '').slice(0, 7) === mes && ['fechado', 'realizado', 'pago'].includes(e.status))
+    .map((e) => ({...e, ...contaEvento(e, aliq)}));
+  const rContratos = ct.reduce((a, x) => a + x.valor, 0);
+  const rJobs = js.reduce((a, x) => a + x.valor, 0);
+  const rEventos = evs.reduce((a, x) => a + (+x.valor || 0), 0);
+  const receita = rContratos + rJobs + rEventos;
+  const equipe = fornecedores.filter((f) => f.ativo !== false).reduce((a, f) => a + (+f.valor_mes || 0), 0);
+  const fixas = despesas.reduce((a, d) => a + (+d.valor || 0), 0) + (+parametros.parcela_tributaria || 0);
+  const extras = contratos.filter((c) => ATIVO_MES(c, mes)).reduce((a, c) => a + (+c.custo_extra || 0), 0);
+  const impostos = receita * aliq / 100;
+  const custoJobs = js.reduce((a, x) => a + x.custo, 0), custoEventos = evs.reduce((a, x) => a + x.custo, 0);
+  const bonusMes = bonus.filter((b) => b.mes === mes && b.status !== 'sugerido');
+  const bonusTotal = bonusMes.reduce((a, b) => a + (+b.valor || 0), 0);
+  const antesBonus = receita - impostos - equipe - fixas - extras - custoJobs - custoEventos;
+  const resultado = antesBonus - bonusTotal;
+  // regra de bônus
+  const minimo = receita * (+(parametros.lucro_minimo_pct ?? 20)) / 100;
+  const excedente = Math.max(0, antesBonus - minimo);
+  const fundo = excedente * (+(parametros.fundo_bonus_pct ?? 30)) / 100;
+  const disponivel = Math.max(0, fundo - bonusTotal);
+  const com = +(parametros.comissao_job_pct ?? 10);
+  const sugestoes = js.filter((j) => j.fechado_por && j.lucro > 0 && !bonus.some((b) => b.job_id === j.id))
+    .map((j) => ({job: j, pessoa: j.fechado_por, valor: Math.round(j.lucro * com / 100)}));
+  return {mes, entradas: {contratos: ct, jobs: js, eventos: evs, rContratos, rJobs, rEventos, receita},
+    saidas: {impostos, equipe, fixas, extras, custoJobs, custoEventos, bonus: bonusTotal}, bonusMes,
+    antesBonus, resultado, pct: receita ? Math.round(100 * resultado / receita) : null,
+    regra: {minimo, excedente, fundo, disponivel, comissaoPct: com, minimoPct: +(parametros.lucro_minimo_pct ?? 20), fundoPct: +(parametros.fundo_bonus_pct ?? 30)},
+    sugestoes, podeBonus: disponivel > 0};
+}
