@@ -7,12 +7,16 @@
   <title>Aprovação de conteúdo · Mzen</title>
   <link rel="icon" href="assets/icone.png">
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/inter@5/index.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/plus-jakarta-sans@5/index.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/400.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/500.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/600.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/jetbrains-mono@5/index.min.css">
   <style>
-    :root{--bg:#F6F7F9;--panel:#fff;--line:#E2E5EC;--line2:#EDEFF3;--txt:#14161B;--mut:#5F6573;--mut2:#8A909C;
-      --acc:#5B3FD6;--acc-bg:#F0EDFC;--ok:#137A4B;--ok-bg:#E6F4EC;--warn:#9A5B05;--warn-bg:#FDF1DE;--bad:#B42318;--bad-bg:#FDECEA;--r:10px}
+    :root{--bg:#F8FAFC;--panel:#fff;--line:#E2E8F0;--line2:#EEF2F6;--txt:#0F172A;--mut:#475569;--mut2:#94A3B8;
+      --acc:#7B2BE9;--acc-bg:#F3ECFE;--ok:#137A4B;--ok-bg:#E6F4EC;--warn:#9A5B05;--warn-bg:#FDF1DE;--bad:#B42318;--bad-bg:#FDECEA;--r:10px}
     *{box-sizing:border-box}
-    html,body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 'Inter Variable',Inter,system-ui,-apple-system,Segoe UI,sans-serif;-webkit-font-smoothing:antialiased}
+    html,body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 'IBM Plex Sans',system-ui,-apple-system,Segoe UI,sans-serif;-webkit-font-smoothing:antialiased}
     .num{font-variant-numeric:tabular-nums}
     svg.ic{flex-shrink:0}
     .ap-top{position:sticky;top:0;z-index:10;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -23,7 +27,8 @@
     .trilho{height:3px;background:var(--line2)}.trilho b{display:block;height:100%;background:var(--acc);transition:width .15s}
     main{max-width:760px;margin:0 auto;padding:16px 16px 120px}
     .intro{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:14px}
-    .intro h1{font-size:17px;font-weight:600;margin:0 0 4px}
+    .intro h1{font-size:17px;font-weight:700;margin:0 0 4px;font-family:'Plus Jakarta Sans Variable','Plus Jakarta Sans',sans-serif;letter-spacing:-.02em}
+    .num{font-family:'JetBrains Mono Variable','JetBrains Mono',monospace}
     .intro p{margin:0;color:var(--mut);font-size:13px}
     .intro .regra{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:12px;color:var(--mut2)}
     .linha-acoes{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
@@ -32,7 +37,7 @@
     textarea{min-height:76px;resize:vertical;margin-top:6px}
     .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:500;font-size:13px;height:34px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--txt);cursor:pointer;text-decoration:none;transition:background .15s,border-color .15s}
     .btn:hover{background:#F3F4F6}
-    .btn.pri{background:var(--txt);border-color:var(--txt);color:#fff}.btn.pri:hover{background:#2A2D35}
+    .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}.btn.pri:hover{background:#5B1FC0}
     .btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}.btn.ok:hover{filter:brightness(1.08)}
     .btn.ok.on{box-shadow:0 0 0 3px var(--ok-bg)}
     .btn.warn.on{background:var(--warn-bg);border-color:#F2C88A;color:var(--warn)}

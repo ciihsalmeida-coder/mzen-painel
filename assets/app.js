@@ -149,14 +149,14 @@ function casca(titulo, sub, acoes, ...conteudo) {
   const item = [...MENU, ...MENU_GESTAO].find(([r]) => r === ativo) || MENU[0];
   const link = ([r, t, i]) => h('a', {href: r, class: 'nav-i' + (r === ativo ? ' on' : ''), title: t}, ic(i), h('span', {class: 'nav-t'}, t));
   const eu = estado.eu?.nome || (DEMO ? 'Cilene (demonstração)' : estado.eu?.email || 'Equipe');
-  const trilha = [h('span', {class: 'bc-ws'}, 'Mzen'), ic('chevron-right', 14), h('span', {}, GRUPO[ativo] || 'Operação'), ic('chevron-right', 14)];
+  const trilha = [h('span', {class: 'bc-ws'}, 'Mzen Lab'), ic('chevron-right', 14), h('span', {}, GRUPO[ativo] || 'Operação'), ic('chevron-right', 14)];
   if (rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/')) trilha.push(h('a', {href: ativo}, item[1]), ic('chevron-right', 14));
   trilha.push(h('b', {}, rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/') ? titulo.replace(/^Calendário · /, '') : item[1]));
   const app = h('div', {class: 'app' + (sideMini() ? ' recolhida' : '')},
     h('nav', {class: 'side'},
       h('div', {class: 'ws'},
         h('span', {class: 'ws-logo'}, h('img', {src: 'assets/icone.png', alt: ''})),
-        h('div', {class: 'ws-txt'}, h('b', {}, 'Mzen Marketing'), h('span', {}, souGestao() ? 'Gestão' : 'Equipe')),
+        h('div', {class: 'ws-txt'}, h('b', {}, 'Mzen Lab'), h('span', {}, 'Laboratório de ideias')),
         h('button', {class: 'ic-btn ws-col', title: 'Recolher menu', onclick: () => { localStorage.setItem('sideMini', sideMini() ? '0' : '1'); app.classList.toggle('recolhida', sideMini()); }}, ic('panel-left'))),
       h('button', {class: 'busca-side', onclick: () => paleta()}, ic('search'), h('span', {class: 'nav-t'}, 'Buscar'), h('kbd', {class: 'nav-t'}, 'Ctrl K')),
       h('div', {class: 'nav'},
@@ -181,6 +181,20 @@ function casca(titulo, sub, acoes, ...conteudo) {
         h('div', {class: 'topo'}, h('div', {}, h('h1', {}, titulo), sub ? h('div', {class: 'sub'}, sub) : null)),
         ...conteudo)));
   return app;
+}
+
+// Alternador de visualização (Quadro | Lista | Cards), lembrado por tela
+const VISTAS = {quadro: ['Quadro', 'kanban'], lista: ['Lista', 'list'], cards: ['Cards', 'layout-grid']};
+const vistaDe = (tela, padrao) => { try { return localStorage.getItem('vista-' + tela) || padrao; } catch { return padrao; } };
+function alternador(tela, opcoes, atual) {
+  return h('div', {class: 'vistas', role: 'tablist'}, opcoes.map((v) => h('button', {class: v === atual ? 'on' : null, role: 'tab', title: VISTAS[v][0],
+    onclick: () => { try { localStorage.setItem('vista-' + tela, v); } catch {} rotear(); }}, ic(VISTAS[v][1], 15), h('span', {}, VISTAS[v][0]))));
+}
+// Quadro kanban: colunas [{titulo, cor, itens}] e um desenho de card
+function quadro(colunas, cartao) {
+  return h('div', {class: 'kb'}, colunas.map((c) => h('section', {class: 'kb-col', style: {'--c': c.cor}},
+    h('div', {class: 'kb-cab'}, h('i'), c.titulo, h('span', {class: 'kb-n'}, c.itens.length)),
+    h('div', {class: 'kb-lista'}, c.itens.length ? c.itens.map(cartao) : h('div', {class: 'kb-vazio'}, 'Nada aqui')))));
 }
 
 // Busca rápida (Ctrl+K): telas e clientes
@@ -282,16 +296,27 @@ function telaClientes() {
   const {cp, hoje} = estado;
   const saude = L.saudeClientes(cp, hoje);
   const nomes = [...new Set([...estado.clientes.filter((c) => c.ativo !== false).map((c) => c.nome), ...saude.map((s) => s.cliente)])].filter((n) => n !== 'E-MAIL');
+  const dados = nomes.map((n) => ({n, s: saude.find((x) => x.cliente === n) || {status: 'Em dia', entregues: 0, abertos: 0, esperando: 0}, cal: estado.calendario.filter((p) => p.cliente === n)}));
+  const vista = vistaDe('clientes', 'cards');
+  const abrir = (n) => () => (location.hash = '#/cliente/' + encodeURIComponent(n));
+  const tagS = (st) => h('span', {class: 'tag ' + (st === 'Crítico' ? 'bad' : st === 'Atenção' ? 'warn' : 'ok')}, st);
+  let corpo;
+  if (vista === 'lista') {
+    corpo = h('div', {class: 'tabela-lista'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Cliente'), h('th', {}, 'Saúde'), h('th', {class: 'r'}, 'Entregues'), h('th', {class: 'r'}, 'Em aberto'), h('th', {class: 'r'}, 'Esperando aprovação'), h('th', {class: 'r'}, 'Calendário aprovado'))),
+      h('tbody', {}, dados.map(({n, s: x, cal}) => h('tr', {class: 'clica', onclick: abrir(n)}, h('td', {}, h('b', {}, nomeCliente(n))), h('td', {}, tagS(x.status)),
+        h('td', {class: 'r'}, x.entregues), h('td', {class: 'r'}, x.abertos), h('td', {class: 'r'}, x.esperando), h('td', {class: 'r'}, cal.length ? `${cal.filter((p) => p.status === 'aprovado').length}/${cal.length}` : '—'))))));
+  } else if (vista === 'quadro') {
+    corpo = quadro([['Crítico', 'var(--bad)'], ['Atenção', 'var(--warn)'], ['Em dia', 'var(--ok)']].map(([t, cor]) => ({titulo: t, cor, itens: dados.filter((d) => d.s.status === t)})),
+      ({n, s: x}) => h('a', {class: 'kb-card', href: '#/cliente/' + encodeURIComponent(n)}, h('div', {class: 't'}, nomeCliente(n)),
+        h('div', {class: 'm num'}, `${x.entregues} entregues · ${x.abertos} em aberto · ${x.esperando} esperando`)));
+  } else {
+    corpo = h('div', {class: 'grid g3'}, dados.map(({n, s: x, cal}) => h('div', {class: 'card cli-card', onclick: abrir(n)},
+      h('div', {style: {display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}, h('div', {class: 'nome'}, nomeCliente(n)), tagS(x.status)),
+      h('div', {class: 'mini'}, h('span', {}, h('b', {}, x.entregues), ' entregues'), h('span', {}, h('b', {}, x.abertos), ' em aberto'), h('span', {}, h('b', {}, x.esperando), ' esperando aprovação')),
+      cal.length ? h('div', {class: 'mini'}, `Calendário: ${cal.filter((p) => p.status === 'aprovado').length}/${cal.length} peças aprovadas`) : null)));
+  }
   return casca('Clientes', 'Abra um cliente para ver e enviar o relatório', null,
-    h('div', {class: 'grid g3'}, nomes.map((n) => {
-      const s = saude.find((x) => x.cliente === n) || {status: 'Em dia', entregues: 0, abertos: 0, esperando: 0};
-      const cal = estado.calendario.filter((p) => p.cliente === n);
-      return h('div', {class: 'card cli-card', onclick: () => (location.hash = '#/cliente/' + encodeURIComponent(n))},
-        h('div', {style: {display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}, h('div', {class: 'nome'}, nomeCliente(n)),
-          h('span', {class: 'tag ' + (s.status === 'Crítico' ? 'bad' : s.status === 'Atenção' ? 'warn' : 'ok')}, s.status)),
-        h('div', {class: 'mini'}, h('span', {}, h('b', {}, s.entregues), ' entregues'), h('span', {}, h('b', {}, s.abertos), ' em aberto'), h('span', {}, h('b', {}, s.esperando), ' esperando aprovação')),
-        cal.length ? h('div', {class: 'mini'}, `Calendário: ${cal.filter((p) => p.status === 'aprovado').length}/${cal.length} peças aprovadas`) : null);
-    })));
+    h('div', {class: 'vistas-linha'}, alternador('clientes', ['cards', 'lista', 'quadro'], vista), h('span', {class: 'resumo num'}, `${dados.length} clientes · ${dados.filter((d) => d.s.status === 'Crítico').length} críticos`)), corpo);
 }
 
 function telaCliente(nome) {
@@ -439,6 +464,29 @@ function telaCalendario(nome) {
   for (const p of ps) (semanas[p.semana || 'Semana'] ||= []).push(p);
   const badge = {rascunho: ['cinza', 'Rascunho'], enviado: ['', 'Esperando o cliente'], aprovado: ['ok', 'Aprovado'], ajuste: ['warn', 'Pediu ajuste']};
   const diaSem = (d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][L.dia(d).getUTCDay()];
+  const vista = vistaDe('calendario', 'quadro');
+  const cartao = (p) => h('div', {class: 'post'},
+    h('div', {class: 'topo-p'}, h('span', {class: 'data num'}, `${L.fmtData(p.data)} · ${diaSem(p.data)}`), h('span', {class: 'tag ' + badge[p.status][0]}, badge[p.status][1])),
+    h('div', {class: 'tema'}, p.tema), h('div', {class: 'fmt'}, [p.formato, p.pilar, p.publico].filter(Boolean).join(' · ')),
+    p.comentario_cliente ? h('div', {class: 'coment'}, h('b', {}, `${p.decidido_por || 'Cliente'}: `), p.comentario_cliente) : null,
+    p.texto ? h('details', {}, h('summary', {}, 'Texto da arte'), h('pre', {}, p.texto)) : null,
+    p.legenda ? h('details', {}, h('summary', {}, 'Legenda'), h('pre', {}, p.legenda)) : null,
+    p.observacoes ? h('details', {}, h('summary', {}, 'Observações'), h('pre', {}, p.observacoes)) : null);
+  let vistaCal;
+  if (vista === 'quadro') {
+    vistaCal = quadro([['rascunho', 'var(--muted2)'], ['enviado', 'var(--azul)'], ['ajuste', 'var(--warn)'], ['aprovado', 'var(--ok)']].map(([st, cor]) => ({titulo: badge[st][1], cor, itens: ps.filter((p) => p.status === st)})),
+      (p) => h('div', {class: 'kb-card', onclick: (e) => e.currentTarget.querySelector('details')?.toggleAttribute('open')},
+        h('div', {class: 'm'}, h('span', {class: 'd'}, `${L.fmtData(p.data)} · ${diaSem(p.data)}`), p.formato ? h('span', {class: 'tag cinza'}, p.formato) : null),
+        h('div', {class: 't'}, p.tema || 'Peça'),
+        p.comentario_cliente ? h('div', {class: 'm', style: {color: 'var(--warn)'}}, ic('message-square', 13), p.comentario_cliente) : null,
+        p.decidido_por ? h('div', {class: 'm'}, ic('check', 13), p.decidido_por) : null));
+  } else if (vista === 'lista') {
+    vistaCal = h('div', {class: 'tabela-lista'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Data'), h('th', {}, 'Peça'), h('th', {}, 'Formato'), h('th', {}, 'Status'), h('th', {}, 'Comentário do cliente'))),
+      h('tbody', {}, ps.map((p) => h('tr', {}, h('td', {class: 'num'}, `${L.fmtData(p.data)} ${diaSem(p.data)}`), h('td', {class: 'quebra'}, p.tema), h('td', {}, p.formato || '—'),
+        h('td', {}, h('span', {class: 'tag ' + badge[p.status][0]}, badge[p.status][1])), h('td', {class: 'quebra'}, p.comentario_cliente || '—'))))));
+  } else {
+    vistaCal = Object.entries(semanas).map(([s, lista]) => h('section', {class: 'semana'}, h('h4', {}, s), h('div', {class: 'posts'}, lista.map(cartao))));
+  }
   return casca(`Calendário · ${nomeCliente(nome)}`, `${ps.length} peças · ${ps.filter((p) => p.status === 'aprovado').length} aprovadas`, [
       h('a', {class: 'btn sec', href: '#/cliente/' + encodeURIComponent(nome)}, 'Relatório'),
       h('button', {class: 'btn', onclick: async (e) => {
@@ -453,14 +501,9 @@ function telaCalendario(nome) {
           await carregarDados(); rotear();
         } catch (err) { toast(err.message); e.target.disabled = false; }
       }}, 'Enviar para aprovação')],
-    Object.entries(semanas).map(([s, lista]) => h('section', {class: 'semana'}, h('h4', {}, s),
-      h('div', {class: 'posts'}, lista.map((p) => h('div', {class: 'post'},
-        h('div', {class: 'topo-p'}, h('span', {class: 'data'}, `${L.fmtData(p.data)} · ${diaSem(p.data)}`), h('span', {class: 'tag ' + badge[p.status][0]}, badge[p.status][1])),
-        h('div', {class: 'tema'}, p.tema), h('div', {class: 'fmt'}, [p.formato, p.pilar, p.publico].filter(Boolean).join(' · ')),
-        p.comentario_cliente ? h('div', {class: 'coment'}, h('b', {}, `${p.decidido_por || 'Cliente'}: `), p.comentario_cliente) : null,
-        p.texto ? h('details', {}, h('summary', {}, 'Texto da arte'), h('pre', {}, p.texto)) : null,
-        p.legenda ? h('details', {}, h('summary', {}, 'Legenda'), h('pre', {}, p.legenda)) : null,
-        p.observacoes ? h('details', {}, h('summary', {}, 'Observações'), h('pre', {}, p.observacoes)) : null))))));
+    h('div', {class: 'vistas-linha'}, alternador('calendario', ['quadro', 'lista', 'cards'], vista),
+      h('span', {class: 'resumo num'}, ['rascunho', 'enviado', 'ajuste', 'aprovado'].map((st) => `${ps.filter((p) => p.status === st).length} ${badge[st][1].toLowerCase()}`).join(' · '))),
+    vistaCal);
 }
 function modalTexto(titulo, texto, valor, extra) {
   const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa'}, h('h2', {}, titulo), h('p', {class: 'muted'}, texto),
@@ -1171,7 +1214,8 @@ function telaLogin(msg) {
     e.preventDefault();
     const {error} = await sb.auth.signInWithOtp({email: email.value, options: {emailRedirectTo: location.origin + location.pathname}});
     info.textContent = error ? 'Não foi possível enviar: ' + error.message : 'Pronto! Abra o link que enviamos para ' + email.value + '.';
-  }}, h('img', {src: 'assets/logo.png', alt: 'Mzen'}), h('h2', {}, 'Entrar no painel'), info, email, h('button', {class: 'btn', style: {width: '100%', justifyContent: 'center'}}, 'Receber link de acesso'))));
+  }}, h('div', {class: 'marca-login'}, h('img', {src: 'assets/icone.png', alt: ''}), h('div', {}, h('div', {class: 'marca-nome'}, 'Mzen Lab'), h('div', {class: 'marca-sub'}, 'Laboratório de ideias'))),
+    h('h2', {}, 'Entrar no painel'), info, email, h('button', {class: 'btn', style: {width: '100%', justifyContent: 'center'}}, 'Receber link de acesso'))));
 }
 
 async function iniciar() {
