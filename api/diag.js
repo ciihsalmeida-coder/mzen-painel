@@ -3,7 +3,7 @@
 //   ?op=push-chave    → chave pública dos avisos no celular
 //   ?op=push-inscrever / push-sair / push-teste (POST)
 //   ?op=trello-card   (POST {area, nome, desc}) → cria o card da nova demanda no Trello
-import {usuarioDaEquipe, json, corpo, db, trelloKey, trelloToken, trelloTokenEscrita, enviarEmail, QUADROS_TRELLO, listaDoQuadro, trelloW} from './_util.js';
+import {usuarioDaEquipe, json, corpo, db, tokenDoCliente, baseUrl, trelloKey, trelloToken, trelloTokenEscrita, enviarEmail, QUADROS_TRELLO, listaDoQuadro, trelloW} from './_util.js';
 import {chavesVapid, avisar} from './_push.js';
 
 const forma = (v) => { v = v || ''; const t = v.trim(); return {definida: !!v, tamanho: t.length, espacos_nas_pontas: v !== t, inicio: t.slice(0, 4).replace(/[0-9a-f]/gi, '•')}; };
@@ -29,6 +29,12 @@ export default async function handler(req, res) {
     if (op === 'push-teste') {
       const n = await avisar({emails: [u.email]}, {titulo: 'Mzen Lab', texto: 'Avisos ligados neste aparelho. Você vai saber na hora quando um cliente responder.', url: '/#/', tag: 'teste'});
       return json(res, 200, {ok: n > 0, aparelhos: n});
+    }
+    if (op === 'link-cliente') {   // só abre/copia o link do portal; não envia nada nem muda status
+      const b = await corpo(req);
+      if (!b.cliente) return json(res, 400, {erro: 'Informe o cliente'});
+      const t = await tokenDoCliente(b.cliente, u.nome);
+      return json(res, 200, {url: `${baseUrl(req)}/aprovar.html?t=${t}`});
     }
     if (op === 'trello-autorizar') {
       const url = `https://trello.com/1/authorize?expiration=never&name=${encodeURIComponent('Mzen Lab')}&scope=read,write&response_type=token&key=${trelloKey()}`;
