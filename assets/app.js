@@ -132,12 +132,12 @@ const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada d
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
-const MENU_GESTAO = [['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard']];
+const MENU_GESTAO = [['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
 const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
-  '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão'};
+  '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 const avatar = (nome, cls = '') => h('span', {class: 'av ' + cls, title: nome}, iniciais(nome));
 const sideMini = () => localStorage.getItem('sideMini') === '1';
@@ -166,6 +166,7 @@ function casca(titulo, sub, acoes, ...conteudo) {
         h('div', {class: 'nav-sec'}, 'Sistema'), MENU.slice(10).map(link)),
       h('div', {class: 'side-pe'},
         h('div', {class: 'sinc num'}, ic('refresh', 13), h('span', {class: 'nav-t'}, estado.sinc ? `Trello lido ${new Date(estado.sinc.em).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'Trello ainda não lido')),
+        h('button', {class: 'nav-i', style: {width: '100%', border: 0, background: 'none'}, title: 'Avisos no celular', onclick: avisosNoCelular}, ic('bell'), h('span', {class: 'nav-t'}, 'Avisos no celular')),
         h('button', {class: 'nav-i', style: {width: '100%', border: 0, background: 'none'}, title: 'Personalizar fundo', onclick: escolherFundo}, ic('palette'), h('span', {class: 'nav-t'}, 'Personalizar fundo')),
         h('div', {class: 'eu'}, avatar(eu), h('span', {class: 'nav-t eu-n'}, eu),
           DEMO ? null : h('button', {class: 'ic-btn nav-t', title: 'Sair', onclick: async () => { await sb.auth.signOut(); location.reload(); }}, ic('log-out'))))),
@@ -245,12 +246,59 @@ function escolherFundo() {
 }
 aplicarFundo();
 
+// ---------- Avisos no celular (Web Push) ----------
+const b64uParaBytes = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+const ehIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+async function inscricaoAtual() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration('/'); return reg ? reg.pushManager.getSubscription() : null;
+}
+async function ligarAvisos() {
+  if (DEMO) throw new Error('No modo demonstração isso fica desligado.');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Os avisos foram bloqueados. Libere as notificações do Mzen Lab nas configurações do navegador.');
+  const reg = await navigator.serviceWorker.register('/sw.js', {scope: '/'}); await navigator.serviceWorker.ready;
+  const {publica} = await chamarApi('/api/diag?op=push-chave');
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64uParaBytes(publica)});
+  const j = sub.toJSON();
+  await chamarApi('/api/diag?op=push-inscrever', {endpoint: j.endpoint, keys: j.keys, aparelho: `${ehIOS() ? 'iPhone' : /android/i.test(navigator.userAgent) ? 'Android' : 'Computador'} · ${new Date().toLocaleDateString('pt-BR')}`});
+  await chamarApi('/api/diag?op=push-teste').catch(() => null);
+}
+async function avisosNoCelular() {
+  const sub = await inscricaoAtual().catch(() => null);
+  const suporta = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const corpo = h('div', {});
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '520px'}},
+    h('h2', {}, 'Avisos no celular'),
+    h('p', {class: 'muted', style: {margin: '4px 0 12px'}}, 'Chega na tela do aparelho, mesmo com o painel fechado:'),
+    h('ul', {class: 'lista-avisos'},
+      h('li', {}, ic('check-check', 15), 'Cliente aprovou ou pediu ajuste no link'),
+      h('li', {}, ic('clipboard-list', 15), 'A Luana fechou o dia (para a gestão)'),
+      h('li', {}, ic('clock', 15), 'Lembrete às 17h se o dia ainda não foi fechado (para a Luana)')),
+    corpo,
+    h('div', {class: 'linha', style: {display: 'flex', justifyContent: 'flex-end', marginTop: '14px'}}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Fechar'))));
+  if (!suporta && ehIOS() && !instalado()) {
+    corpo.append(h('div', {class: 'dec warn'}, ic('smartphone', 15), h('span', {}, 'No iPhone, os avisos só funcionam com o painel instalado: toque em Compartilhar → "Adicionar à Tela de Início", abra pelo ícone e ative aqui.')));
+  } else if (!suporta) {
+    corpo.append(h('div', {class: 'dec warn'}, ic('alert', 15), h('span', {}, 'Este navegador não recebe avisos. Use o Chrome no Android ou no computador, ou o painel instalado no iPhone.')));
+  } else if (sub) {
+    corpo.append(h('div', {class: 'dec ok'}, ic('circle-check', 15), h('span', {}, 'Avisos ligados neste aparelho.')),
+      h('div', {style: {display: 'flex', gap: '8px', marginTop: '10px'}},
+        h('button', {class: 'btn sec', onclick: async () => { try { const j = await chamarApi('/api/diag?op=push-teste'); toast(j.aparelhos ? 'Aviso de teste enviado.' : 'Não consegui entregar. Desligue e ligue de novo.'); } catch (e) { toast(e.message === 'Erro 200' ? 'Não consegui entregar. Desligue e ligue de novo.' : e.message); } }}, 'Mandar um teste'),
+        h('button', {class: 'btn sec', onclick: async () => { try { await chamarApi('/api/diag?op=push-sair', {endpoint: sub.endpoint}); await sub.unsubscribe(); toast('Avisos desligados neste aparelho.'); m.remove(); } catch (e) { toast(e.message); } }}, 'Desligar')));
+  } else {
+    corpo.append(h('button', {class: 'btn', onclick: async (e) => { const bt = e.currentTarget; bt.disabled = true; try { await ligarAvisos(); toast('Avisos ligados. Deve chegar um aviso de teste agora.'); m.remove(); } catch (err) { toast(err.message); bt.disabled = false; } }}, ic('bell', 14), 'Ligar avisos neste aparelho'));
+  }
+  document.body.append(m);
+}
+
 // Busca rápida (Ctrl+K): telas e clientes
 function paleta() {
   if ($('.paleta-fundo')) return;
   const itens = [...MENU, ...(souGestao() ? MENU_GESTAO : [])].map(([r, t, i]) => ({t, sub: GRUPO[r], i, r}))
     .concat(estado.clientes.filter((c) => c.ativo !== false).map((c) => ({t: c.nome_exibicao || c.nome, sub: 'Cliente', i: 'building', r: '#/cliente/' + encodeURIComponent(c.nome)})));
-  itens.push({t: 'Personalizar fundo', sub: 'Aparência', i: 'palette', r: null, acao: escolherFundo});
+  itens.push({t: 'Personalizar fundo', sub: 'Aparência', i: 'palette', r: null, acao: escolherFundo}, {t: 'Avisos no celular', sub: 'Aparelho', i: 'bell', r: null, acao: avisosNoCelular});
   let sel = 0, vis = itens;
   const ent = h('input', {placeholder: 'Ir para tela ou cliente…', autocomplete: 'off'});
   const lista = h('div', {class: 'pl-lista'});
@@ -1052,9 +1100,19 @@ function telaBriefing() {
           campo('legenda', 'Legenda (final)', {area: 4}),
           campo('referencia', 'Referência (link)', {ph: 'https://...'}), campo('obs', 'Observações para a Débora / editor', {area: 2})),
         h('div', {style: {display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px', alignItems: 'center'}},
-          h('button', {class: 'btn', onclick: () => { if (!pronto()) return toast(faltam.textContent); copiar(L.MODELO_BRIEFING({...b, cliente: nomeCliente(b.cliente)}), 'Descrição copiada. Cole na descrição do card.'); }}, '1. Copiar descrição'),
-          h('button', {class: 'btn sec', onclick: () => copiar(nomeCard.textContent, 'Nome do card copiado.')}, '2. Copiar nome do card'),
-          h('a', {class: 'btn sec', target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = QUADROS[area()]; }, href: QUADROS.Design}, '3. Abrir o quadro no Trello'),
+          h('button', {class: 'btn', onclick: async (e) => {
+            if (!pronto()) return toast(faltam.textContent);
+            const bt = e.currentTarget; bt.disabled = true;
+            try {
+              const j = await chamarApi('/api/diag?op=trello-card', {area: area(), nome: nomeCard.textContent, desc: L.MODELO_BRIEFING({...b, cliente: nomeCliente(b.cliente)})});
+              localStorage.removeItem('briefing-rascunho'); rotear();
+              modalTexto('Card criado no Trello', `Entrou na lista "${j.lista}" do quadro ${area() === 'Design' ? 'da Débora' : 'do editor'}, com o briefing completo.`, j.url);
+            } catch (err) { toast(/TOKEN_ESCRITA|chave de escrita/i.test(err.message) ? 'Para criar direto, falta ligar a chave de escrita do Trello. Por enquanto, use "Copiar descrição".' : err.message); bt.disabled = false; }
+          }}, ic('plus', 14), 'Criar card no Trello'),
+          h('span', {class: 'muted f'}, 'ou'),
+          h('button', {class: 'btn sec', onclick: () => { if (!pronto()) return toast(faltam.textContent); copiar(L.MODELO_BRIEFING({...b, cliente: nomeCliente(b.cliente)}), 'Descrição copiada. Cole na descrição do card.'); }}, ic('copy', 14), 'Copiar descrição'),
+          h('button', {class: 'btn sec', onclick: () => copiar(nomeCard.textContent, 'Nome do card copiado.')}, 'Copiar nome'),
+          h('a', {class: 'btn sec', target: '_blank', rel: 'noopener', onclick: (e) => { e.currentTarget.href = QUADROS[area()]; }, href: QUADROS.Design}, ic('external-link', 14), 'Abrir quadro'),
           h('button', {class: 'link', onclick: () => { if (confirm('Limpar o formulário?')) { localStorage.removeItem('briefing-rascunho'); rotear(); } }}, 'limpar'),
           faltam)),
       h('div', {}, h('div', {class: 'card'}, h('h2', {}, 'Como vai ficar no Trello'), h('div', {class: 'sub'}, 'Nome do card: ', nomeCard), previa,
@@ -1223,6 +1281,39 @@ function telaFinanceiro() {
         })))),
       (g.jobs || []).some((j) => String(j.data).slice(0, 7) === mesFin) ? null : h('p', {class: 'muted', style: {marginTop: '8px'}}, 'Nenhum job avulso neste mês. Clique em "Novo job".'),
       h('p', {class: 'muted f', style: {marginTop: '8px'}}, 'Lucro do job = valor − custo direto − imposto. A equipe fixa já está nas saídas do mês, por isso não entra de novo aqui.')));
+}
+
+// ---------- Histórico: quem mudou o quê no financeiro e na gestão ----------
+const NOME_TABELA = {contratos: 'Contrato', fornecedores: 'Fornecedor', alocacao: 'Alocação de horas', despesas_fixas: 'Despesa fixa', parametros: 'Parâmetro', eventos: 'Evento',
+  jobs: 'Job avulso', bonus: 'Bônus', clientes: 'Cliente', equipe: 'Equipe'};
+const IGNORAR_CAMPOS = new Set(['id', 'criado_em', 'atualizado_em']);
+let filtroHist = '';
+function telaHistorico() {
+  const lista = h('div', {class: 'card'}, h('p', {class: 'muted'}, 'Carregando…'));
+  const fmtV = (k, v) => v == null || v === '' ? '—' : /valor|custo|receita/.test(k) && !isNaN(+v) ? brl(+v) : typeof v === 'object' ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 80);
+  const rotulo = (r) => { const d = r.depois || r.antes || {}; return d.descricao || d.nome || d.pessoa || d.cliente || d.chave || r.registro || ''; };
+  const mudancas = (r) => {
+    if (r.acao === 'criou') return Object.entries(r.depois || {}).filter(([k, v]) => !IGNORAR_CAMPOS.has(k) && v != null && v !== '' && v !== 0).slice(0, 5).map(([k, v]) => [k, null, v]);
+    if (r.acao === 'apagou') return [];
+    return Object.keys(r.depois || {}).filter((k) => !IGNORAR_CAMPOS.has(k) && JSON.stringify(r.antes?.[k]) !== JSON.stringify(r.depois[k])).map((k) => [k, r.antes?.[k], r.depois[k]]);
+  };
+  const carregar = async () => {
+    let rows = [];
+    if (DEMO) rows = [{id: 1, tabela: 'jobs', acao: 'criou', quem: 'cilene@mzen.com.br', quando: new Date().toISOString(), depois: {descricao: 'Vídeo institucional', valor: 2400, custo: 500, fechado_por: 'Luana'}},
+      {id: 2, tabela: 'contratos', acao: 'alterou', quem: 'cilene@mzen.com.br', quando: new Date(Date.now() - 864e5).toISOString(), antes: {cliente: 'HCX', valor_mes: 1600}, depois: {cliente: 'HCX', valor_mes: 6750}}];
+    else { let q = sb.from('historico').select('*').order('quando', {ascending: false}).limit(300); if (filtroHist) q = q.eq('tabela', filtroHist); const r = await q; if (r.error) throw r.error; rows = r.data; }
+    lista.replaceChildren(rows.length ? h('div', {class: 'hist'}, rows.map((r) => h('div', {class: 'hist-i'},
+      h('div', {class: 'hist-q'}, avatar(String(r.quem || 'sistema').split('@')[0]), h('div', {},
+        h('div', {}, h('b', {}, String(r.quem || 'sistema').split('@')[0]), ` ${r.acao} `, h('span', {class: 'tag cinza'}, NOME_TABELA[r.tabela] || r.tabela), ' ', h('b', {}, rotulo(r))),
+        h('div', {class: 'muted f num'}, new Date(r.quando).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})))),
+      mudancas(r).length ? h('div', {class: 'hist-m'}, mudancas(r).map(([k, a, d]) => h('div', {}, h('span', {class: 'muted'}, k.replace(/_/g, ' ') + ': '),
+        a !== null && r.acao === 'alterou' ? [h('s', {class: 'muted'}, fmtV(k, a)), ' → '] : null, h('span', {}, fmtV(k, d))))) : null))) : h('p', {class: 'muted'}, 'Nenhuma alteração registrada ainda. A partir de agora, toda mudança no financeiro aparece aqui.'));
+    marcarValores(lista);
+  };
+  carregar().catch((e) => lista.replaceChildren(h('p', {class: 'bad'}, 'Não consegui carregar: ' + e.message)));
+  return casca('Histórico', 'Quem mudou o quê no financeiro e na gestão, e quando', [botaoOlho(),
+      h('select', {onchange: (e) => { filtroHist = e.target.value; rotear(); }}, h('option', {value: ''}, 'Tudo'), Object.entries(NOME_TABELA).map(([k, t]) => h('option', {value: k, selected: k === filtroHist}, t)))],
+    lista);
 }
 
 function telaCarteira() {
@@ -1455,7 +1546,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/financeiro': telaFinanceiro, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/financeiro': telaFinanceiro, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);

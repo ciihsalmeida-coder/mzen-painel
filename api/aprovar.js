@@ -1,7 +1,8 @@
 // Página pública de aprovação: o cliente abre /aprovar.html?t=TOKEN, sem login.
 // GET  ?t=TOKEN            → peças do calendário enviadas para aprovação
 // POST {t, decisoes:[{id, decisao:'aprovado'|'ajuste', comentario}], nome}
-import {db, enviarEmail, esc, json, corpo, linkValido, anexosDoCard} from './_util.js';
+import {db, enviarEmail, esc, json, corpo, linkValido, anexosDoCard, trelloTokenEscrita, moverCard, comentarCard} from './_util.js';
+import {avisar} from './_push.js';
 
 // Arte de cada peça vinda do Trello: as imagens/vídeos anexados no card, servidos por /api/peca
 async function comMidias(posts, token) {
@@ -22,6 +23,8 @@ export default async function handler(req, res) {
       const link = await linkValido(t);
       if (!link) return json(res, 404, {erro: 'Link inválido ou desativado.'});
       const [cli] = await db(`clientes?nome=eq.${encodeURIComponent(link.cliente)}&select=nome,nome_exibicao`);
+      const parte = new URL(req.url, 'http://x').searchParams.get('parte');
+      if (parte === 'portal') return json(res, 200, await portal(link.cliente));
       // abertas + as respondidas nos últimos 14 dias (o histórico antigo não volta para o cliente)
       const corte = new Date(Date.now() - 14 * 864e5).toISOString();
       const posts = await db(`calendario?cliente=eq.${encodeURIComponent(link.cliente)}&status=in.(enviado,aprovado,ajuste)` +
@@ -56,8 +59,40 @@ export default async function handler(req, res) {
         await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
           assunto: `${ajustes.length ? '✏️' : '✅'} ${link.cliente} · ${feitas.length - ajustes.length} aprovadas, ${ajustes.length} com ajuste`, html}).catch(() => {});
       }
+      if (feitas.length) {
+        const nAj = feitas.filter((d) => d.decisao === 'ajuste').length, nOk = feitas.length - nAj;
+        // Trello: move o card sozinho (se a chave de escrita estiver configurada)
+        if (trelloTokenEscrita()) {
+          await Promise.all(feitas.filter((d) => d.id.startsWith('tr-')).map(async (d) => {
+            const card = d.id.slice(3);
+            try {
+              if (d.decisao === 'aprovado') await moverCard(card, ['Aprovado pelo cliente', 'Aprovados']);
+              else { await moverCard(card, ['Ajustes e Alteração', 'Ajustes']); await comentarCard(card, `Pedido de ajuste do cliente (${nome}, pelo link de aprovação):\n\n${String(d.comentario || '').slice(0, 2000)}`); }
+            } catch {}
+          }));
+        }
+        await avisar({gestao: true, nomes: ['luana']}, {titulo: `${link.cliente} respondeu`, tag: 'aprovacao-' + link.cliente,
+          texto: [nOk ? `${nOk} ${nOk === 1 ? 'peça aprovada' : 'peças aprovadas'}` : null, nAj ? `${nAj} com pedido de ajuste` : null].filter(Boolean).join(' · '),
+          url: `/#/calendario/${encodeURIComponent(link.cliente)}`});
+      }
       return json(res, 200, {ok: true, salvas: feitas.length});
     }
     json(res, 405, {erro: 'Método não permitido'});
   } catch (e) { json(res, 500, {erro: e.message}); }
+}
+
+// Portal do cliente: calendário do mês, resultados do Instagram e posts recentes (só leitura)
+async function portal(cliente) {
+  const c = encodeURIComponent(cliente);
+  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+  const ini = hoje.slice(0, 8) + '01';
+  const fimProx = new Date(Date.UTC(+hoje.slice(0, 4), +hoje.slice(5, 7) + 1, 0)).toISOString().slice(0, 10);
+  const seisMeses = new Date(Date.UTC(+hoje.slice(0, 4), +hoje.slice(5, 7) - 7, 1)).toISOString().slice(0, 10);
+  const trinta = new Date(Date.now() - 31 * 864e5).toISOString();
+  const [cal, met, posts, env] = await Promise.all([
+    db(`calendario?cliente=eq.${c}&data=gte.${ini}&data=lte.${fimProx}&select=id,data,formato,tema,status&order=data.asc`).catch(() => []),
+    db(`social_metricas?cliente=eq.${c}&mes=gte.${seisMeses}&select=rede,mes,seguidores,novos_seguidores,alcance,impressoes,engajamento,posts&order=mes.asc`).catch(() => []),
+    db(`posts_redes?cliente=eq.${c}&data=gte.${encodeURIComponent(trinta)}&select=data,tipo,link,legenda,curtidas,comentarios&order=data.desc&limit=30`).catch(() => []),
+    db(`envios?cliente=eq.${c}&tipo=eq.relatorio&select=enviado_em,periodo&order=enviado_em.desc&limit=6`).catch(() => [])]);
+  return {calendario: cal, metricas: met, posts: posts.map((p) => ({...p, legenda: String(p.legenda || '').slice(0, 160)})), relatorios: env, hoje};
 }

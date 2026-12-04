@@ -116,3 +116,31 @@ export async function anexosDoCard(cardId) {
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR', {numeric: true}));
 }
 export const trelloAuth = () => ({Authorization: `OAuth oauth_consumer_key="${trelloKey()}", oauth_token="${trelloToken()}"`});
+
+// ---------- Trello com permissão de escrita (chave separada: TRELLO_TOKEN_ESCRITA) ----------
+export const trelloTokenEscrita = () => ((process.env.TRELLO_TOKEN_ESCRITA || '').match(/ATTA[0-9a-f]{40,}/i) || [''])[0];
+export const QUADROS_TRELLO = {Design: process.env.TRELLO_QUADRO_DESIGN || 'UDMjk2MJ', 'Edição de vídeo': process.env.TRELLO_QUADRO_EDITOR || '0p3cFTU9'};
+export async function trelloW(caminho, {method = 'GET', params = {}} = {}) {
+  const tk = trelloTokenEscrita();
+  if (!tk) throw new Error('Falta a chave de escrita do Trello (TRELLO_TOKEN_ESCRITA na Vercel).');
+  const q = new URLSearchParams({...params, key: trelloKey(), token: tk});
+  const r = await fetch(`https://api.trello.com/1/${caminho}?${q}`, {method});
+  if (!r.ok) throw new Error(`Trello ${r.status}: ${(await r.text()).slice(0, 120)}`);
+  return r.json();
+}
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+export async function listaDoQuadro(quadro, nomes) {
+  const listas = await trelloW(`boards/${quadro}/lists`, {params: {fields: 'name', filter: 'open'}});
+  for (const n of nomes) { const l = listas.find((x) => semAcento(x.name) === semAcento(n)); if (l) return l; }
+  for (const n of nomes) { const l = listas.find((x) => semAcento(x.name).startsWith(semAcento(n))); if (l) return l; }
+  return null;
+}
+// Move o card para a primeira lista que existir com um desses nomes, no quadro do próprio card
+export async function moverCard(cardId, nomes) {
+  const card = await trelloW(`cards/${cardId}`, {params: {fields: 'idBoard,idList'}});
+  const lista = await listaDoQuadro(card.idBoard, nomes);
+  if (!lista || lista.id === card.idList) return lista ? 'já estava' : 'lista não encontrada';
+  await trelloW(`cards/${cardId}`, {method: 'PUT', params: {idList: lista.id, pos: 'top'}});
+  return lista.name;
+}
+export const comentarCard = (cardId, texto) => trelloW(`cards/${cardId}/actions/comments`, {method: 'POST', params: {text: texto.slice(0, 15000)}});

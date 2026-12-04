@@ -16,7 +16,10 @@ const icones = () => {};
 const fmt = (d) => d.slice(8, 10) + '/' + d.slice(5, 7);
 const diaSem = (d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(d + 'T12:00:00Z').getUTCDay()];
 const decisoes = {};
-let dados;
+let dados, aba = 'aprovar', portalDados = null;
+const ABAS = [['aprovar', 'Para aprovar', 'check-check'], ['calendario', 'Calendário', 'calendar'], ['resultados', 'Resultados', 'chart'], ['relatorio', 'Relatório', 'file-text']];
+const nav = (pend) => h('nav', {class: 'abas'}, h('div', {class: 'in'}, ABAS.map(([v, t, i]) => h('button', {class: v === aba ? 'on' : null, onclick: () => { aba = v; scrollTo(0, 0); desenhar(); }}, ic(i), h('span', {}, t), v === 'aprovar' && pend ? h('b', {class: 'num'}, pend) : null))));
+const num = (n) => (n == null ? '—' : Number(n).toLocaleString('pt-BR'));
 
 async function carregar() {
   if (DEMO) {
@@ -64,6 +67,7 @@ function blocoMidia(p) {
 function zoom(src) { const z = h('div', {class: 'zoom', onclick: () => z.remove()}, h('img', {src})); document.body.append(z); }
 
 function desenhar() {
+  if (aba !== 'aprovar') return desenharPortal();
   const posts = dados.posts;
   const st = (p) => decisoes[p.id]?.decisao || p.status;
   const feitos = posts.filter((p) => ['aprovado', 'ajuste'].includes(st(p))).length;
@@ -76,6 +80,7 @@ function desenhar() {
     h('header', {class: 'ap-top'}, h('div', {class: 'in'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'}),
       h('span', {class: 'cli'}, dados.cliente), posts.length ? h('span', {class: 'cont num'}, `${feitos}/${posts.length} respondidas`) : null),
       h('div', {class: 'trilho'}, h('b', {style: `width:${posts.length ? 100 * feitos / posts.length : 0}%`}))),
+    nav(posts.filter((p) => !['aprovado', 'ajuste'].includes(st(p))).length),
     h('main', {},
       h('section', {class: 'intro'},
         h('h1', {}, posts.length ? `${posts.length} ${posts.length === 1 ? 'peça' : 'peças'} para aprovar` : 'Nenhuma peça esperando a sua aprovação'),
@@ -124,6 +129,58 @@ async function enviar(e) {
   for (const d of lista) { const p = dados.posts.find((x) => x.id === d.id); if (p) { p.status = d.decisao; p.comentario_cliente = d.comentario; } delete decisoes[d.id]; }
   desenhar(); alerta('Obrigado! A equipe da Mzen recebeu as suas respostas.');
 }
+// ---------- Portal: calendário, resultados e relatório ----------
+const ST_PORTAL = {rascunho: ['', 'Em preparação'], enviado: ['', 'Aguardando você'], aprovado: ['ok', 'Aprovada'], ajuste: ['warn', 'Em ajuste']};
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+async function desenharPortal() {
+  const corpo = h('main', {});
+  const add = (...xs) => corpo.append(...xs.flat(Infinity).filter((x) => x != null && x !== false));
+  document.body.replaceChildren(
+    h('header', {class: 'ap-top'}, h('div', {class: 'in'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'}), h('span', {class: 'cli'}, dados.cliente))),
+    nav(dados.posts.filter((p) => p.status === 'enviado').length), corpo);
+  if (aba === 'relatorio') {
+    add(h('section', {class: 'intro'}, h('h1', {}, 'Relatório de trabalho'), h('p', {}, 'O que a Mzen entregou nos últimos 30 dias, atualizado sempre que você abrir.'),
+      h('div', {class: 'linha-acoes'}, h('a', {class: 'btn pri', href: DEMO ? '#' : '/api/relatorio?t=' + encodeURIComponent(TOKEN), target: '_blank', rel: 'noopener'}, ic('external-link'), 'Abrir o relatório completo'))),
+      DEMO ? null : h('iframe', {class: 'rel-frame', src: '/api/relatorio?t=' + encodeURIComponent(TOKEN), title: 'Relatório', loading: 'lazy'}));
+    return;
+  }
+  if (!portalDados) {
+    add(h('p', {class: 'carregando'}, 'Carregando…'));
+    try {
+      portalDados = DEMO ? {calendario: dados.posts.map((p, i) => ({...p, status: ['rascunho', 'enviado', 'aprovado', 'ajuste'][i % 4]})), metricas: [], posts: [], relatorios: []}
+        : await fetch('/api/aprovar?parte=portal&t=' + encodeURIComponent(TOKEN)).then((r) => r.json());
+    } catch { portalDados = {calendario: [], metricas: [], posts: [], relatorios: []}; }
+    return desenharPortal();
+  }
+  const P = portalDados;
+  if (aba === 'calendario') {
+    const porMes = {};
+    for (const p of P.calendario || []) (porMes[p.data.slice(0, 7)] ||= []).push(p);
+    add(h('section', {class: 'intro'}, h('h1', {}, 'Calendário de conteúdo'), h('p', {}, 'Tudo que está programado para este mês e o próximo, e em que pé cada peça está.')),
+      Object.keys(porMes).length ? Object.entries(porMes).map(([m, ps]) => [h('div', {class: 'sem'}, `${MESES[+m.slice(5, 7) - 1]} de ${m.slice(0, 4)} · ${ps.length} peças`),
+        h('div', {class: 'peca lista-cal'}, ps.map((p) => h('div', {class: 'lc'}, h('span', {class: 'num lc-d'}, `${fmt(p.data)} ${diaSem(p.data)}`),
+          h('span', {class: 'lc-t'}, p.tema || 'Peça', h('small', {}, p.formato || '')), h('span', {class: 'badge ' + (ST_PORTAL[p.status]?.[0] || '')}, ST_PORTAL[p.status]?.[1] || p.status))))])
+        : h('div', {class: 'peca vazio'}, ic('calendar'), h('h3', {}, 'Calendário ainda não publicado'), h('p', {style: 'color:var(--mut)'}, 'Assim que a Mzen montar a programação, ela aparece aqui.')));
+    return;
+  }
+  // resultados
+  const redes = {};
+  for (const m of P.metricas || []) (redes[m.rede] ||= []).push(m);
+  const card = (t, v, sub) => h('div', {class: 'kpi-p'}, h('span', {}, t), h('b', {class: 'num'}, v), sub ? h('small', {}, sub) : null);
+  add(h('section', {class: 'intro'}, h('h1', {}, 'Resultados nas redes'), h('p', {}, 'Números das suas contas, lidos automaticamente todos os dias.')),
+    Object.keys(redes).length ? Object.entries(redes).map(([rede, ms]) => {
+      const u = ms[ms.length - 1], a = ms[ms.length - 2];
+      const max = Math.max(1, ...ms.map((x) => x.seguidores || 0)), min = Math.min(...ms.map((x) => x.seguidores || max));
+      return h('div', {class: 'peca p-res'}, h('div', {class: 'p-cab'}, ic(rede === 'Instagram' ? 'instagram' : 'chart'), h('b', {}, rede), h('span', {class: 'badge'}, `${MESES[+u.mes.slice(5, 7) - 1]}/${u.mes.slice(2, 4)}`)),
+        h('div', {class: 'kpis-p'}, card('Seguidores', num(u.seguidores), a?.seguidores ? `${u.seguidores - a.seguidores >= 0 ? '+' : ''}${num(u.seguidores - a.seguidores)} no mês` : null),
+          card('Novos seguidores', num(u.novos_seguidores)), card('Alcance', num(u.alcance)), card(rede === 'LinkedIn' ? 'Impressões' : 'Engajamento', num(rede === 'LinkedIn' ? u.impressoes : u.engajamento)), card('Posts', num(u.posts))),
+        ms.length > 1 ? h('div', {class: 'mini-graf'}, ms.map((x) => h('div', {}, h('i', {style: `height:${8 + 52 * ((x.seguidores || min) - min) / Math.max(1, max - min)}px`}), h('span', {}, MESES[+x.mes.slice(5, 7) - 1])))) : null);
+    }) : h('div', {class: 'peca vazio'}, ic('chart'), h('h3', {}, 'Resultados em breve'), h('p', {style: 'color:var(--mut)'}, 'Os números aparecem assim que a conta estiver conectada.')),
+    (P.posts || []).length ? [h('div', {class: 'sem'}, 'Posts dos últimos 30 dias'), h('div', {class: 'peca lista-cal'}, P.posts.map((x) => h('a', {class: 'lc', href: x.link || '#', target: '_blank', rel: 'noopener'},
+      h('span', {class: 'num lc-d'}, fmt(String(x.data).slice(0, 10))), h('span', {class: 'lc-t'}, x.legenda || x.tipo || 'Post', h('small', {}, x.tipo || '')),
+      h('span', {class: 'num lc-n'}, ic('heart'), num(x.curtidas), ' ', ic('message-square'), num(x.comentarios)))))] : null);
+}
+
 function alerta(t) { const el = h('div', {class: 'toast'}, t); document.body.append(el); setTimeout(() => el.remove(), 4000); }
 
 document.body.append(h('p', {class: 'carregando'}, 'Carregando as peças…'));

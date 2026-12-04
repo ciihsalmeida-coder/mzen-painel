@@ -1,4 +1,5 @@
-import {trelloKey, trelloToken} from './_util.js';
+import {trelloKey, trelloToken, trelloTokenEscrita, moverCard} from './_util.js';
+import {avisar} from './_push.js';
 // Sincroniza Trello → Supabase e manda os avisos do dia por e-mail.
 // Roda sozinho pela Vercel (vercel.json → crons) e pelo botão "Atualizar agora" do app.
 import {montarDiario} from './_diario.js';
@@ -182,6 +183,7 @@ export default async function handler(req, res) {
       const r2 = await db(`calendario?status=eq.enviado&enviado_em=lt.${lim.toISOString()}&select=id`, {method: 'PATCH', headers: {Prefer: 'return=representation'},
         body: {status: 'aprovado', decidido_em: new Date().toISOString(), decidido_por: `Aprovação automática (${horas}h úteis sem resposta)`}}).catch(() => []);
       tacitas = Array.isArray(r2) ? r2.length : 0;
+      if (tacitas && trelloTokenEscrita()) await Promise.all(r2.filter((x) => x.id.startsWith('tr-')).map((x) => moverCard(x.id.slice(3), ['Aprovado pelo cliente', 'Aprovados']).catch(() => null)));
     }
     let email = 'não enviado';
     const noite = /tipo=noite/.test(req.url || '');
@@ -192,6 +194,11 @@ export default async function handler(req, res) {
       email = 'diário enviado';
     } else if (cron && /tipo=hora/.test(req.url || '')) {
       email = 'leitura de hora em hora (sem e-mail)';
+      // 17h (20h UTC): lembrete no celular da Luana se o dia ainda não foi fechado
+      if (new Date().getUTCHours() === 20) {
+        const fech = await db(`fechamentos?data=eq.${r.hoje}&select=data`).catch(() => []);
+        if (!fech.length) { const n = await avisar({nomes: ['luana']}, {titulo: 'Falta fechar o dia', texto: 'Até 17h30: marque o que foi ao ar, o que foi reagendado e o que não saiu.', url: '/#/luana', tag: 'fechamento'}); email += n ? ' · lembrete no celular' : ''; }
+      }
     } else if (cron && process.env.EMAIL_AVISOS) {
       const {html, urgentes} = emailAvisos(r, process.env.APP_URL);
       await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
