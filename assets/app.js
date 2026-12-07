@@ -1682,7 +1682,7 @@ function telaLogin(msg) {
       const {error} = await sb.auth.signInWithPassword({email: email.value.trim(), password: senha.value});
       if (error) info.textContent = /invalid/i.test(error.message) ? 'E-mail ou senha não conferem. Se ainda não criou uma senha, use "Esqueci a senha".' : 'Não foi possível entrar: ' + error.message;
     } else {
-      const {error} = await sb.auth.signInWithOtp({email: email.value.trim(), options: {emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false}});
+      const {error} = await sb.auth.signInWithOtp({email: email.value.trim(), options: {emailRedirectTo: location.origin + location.pathname}});
       info.textContent = error ? 'Não foi possível enviar: ' + error.message : 'Pronto! Abra o link que enviamos para ' + email.value + '.';
     }
     botao.disabled = false;
