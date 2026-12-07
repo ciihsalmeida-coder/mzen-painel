@@ -143,8 +143,8 @@ function desenhar() {
         pend ? h('div', {class: 'linha-acoes'}, nome,
           pend > 1 ? h('button', {class: 'btn', disabled: enviando.size || null, onclick: () => { posts.forEach((p) => { if (!respondida(p) && !enviando.has(p.id)) decidir({id: p.id, decisao: 'aprovado'}); }); }}, ic('check-check'), 'Aprovar todas') : null) : null),
       Object.entries(semanas).map(([s, lista]) => [h('div', {class: 'sem'}, s), lista.map(cartao)]),
-      !fila.length && posts.length ? h('div', {class: 'peca vazio'}, ic('circle-check'), h('h3', {}, 'Nenhuma peça esperando você')) : null,
-      !posts.length ? h('div', {class: 'peca vazio'}, ic('circle-check'), h('h3', {}, 'Tudo em dia por aqui')) : null,
+      !fila.length && posts.length ? h('div', {class: 'peca vazio'}, h('h3', {}, 'Nenhuma peça esperando você')) : null,
+      !posts.length ? h('div', {class: 'peca vazio'}, h('h3', {}, 'Tudo em dia por aqui')) : null,
       feitas.length ? h('details', {class: 'peca resp', open: abrirResp || !fila.length || null, ontoggle: (e) => { abrirResp = e.target.open; }},
         h('summary', {}, ic('check-check'), `Já respondidas (${feitas.length})`), feitas.map(linhaRespondida)) : null),
     ...(posts.length ? [h('div', {class: 'fim'}, h('div', {class: 'in'},
@@ -208,7 +208,7 @@ async function desenharPortal() {
     return;
   }
   if (!portalDados) {
-    add(h('p', {class: 'carregando'}, 'Carregando…'));
+    add(h('p', {class: 'carregando'}, h('i', {class: 'gira'}), ' Carregando…'));
     try {
       portalDados = DEMO ? {calendario: dados.posts.map((p, i) => ({...p, status: ['rascunho', 'enviado', 'aprovado', 'ajuste'][i % 4]})), metricas: [], posts: [], relatorios: []}
         : await fetch('/api/aprovar?parte=portal&t=' + encodeURIComponent(TOKEN)).then((r) => r.json());
@@ -223,7 +223,7 @@ async function desenharPortal() {
       Object.keys(porMes).length ? Object.entries(porMes).map(([m, ps]) => [h('div', {class: 'sem'}, `${MESES[+m.slice(5, 7) - 1]} de ${m.slice(0, 4)} · ${ps.length} peças`),
         h('div', {class: 'peca lista-cal'}, ps.map((p) => h('div', {class: 'lc'}, h('span', {class: 'num lc-d'}, `${fmt(p.data)} ${diaSem(p.data)}`),
           h('span', {class: 'lc-t'}, p.tema || 'Peça', h('small', {}, p.formato || '')), h('span', {class: 'badge ' + (ST_PORTAL[p.status]?.[0] || '')}, ST_PORTAL[p.status]?.[1] || p.status))))])
-        : h('div', {class: 'peca vazio'}, ic('calendar'), h('h3', {}, 'Calendário ainda não publicado'), h('p', {style: 'color:var(--mut)'}, 'Assim que a Mzen montar a programação, ela aparece aqui.')));
+        : h('div', {class: 'peca vazio'}, h('h3', {}, 'Calendário ainda não publicado'), h('p', {style: 'color:var(--mut)'}, 'Assim que a Mzen montar a programação, ela aparece aqui.')));
     return;
   }
   // resultados
@@ -238,7 +238,7 @@ async function desenharPortal() {
         h('div', {class: 'kpis-p'}, card('Seguidores', num(u.seguidores), a?.seguidores ? `${u.seguidores - a.seguidores >= 0 ? '+' : ''}${num(u.seguidores - a.seguidores)} no mês` : null),
           card('Novos seguidores', num(u.novos_seguidores)), card('Alcance', num(u.alcance)), card(rede === 'LinkedIn' ? 'Impressões' : 'Engajamento', num(rede === 'LinkedIn' ? u.impressoes : u.engajamento)), card('Posts', num(u.posts))),
         ms.length > 1 ? h('div', {class: 'mini-graf'}, ms.map((x) => h('div', {}, h('i', {style: `height:${8 + 52 * ((x.seguidores || min) - min) / Math.max(1, max - min)}px`}), h('span', {}, MESES[+x.mes.slice(5, 7) - 1])))) : null);
-    }) : h('div', {class: 'peca vazio'}, ic('chart'), h('h3', {}, 'Resultados em breve'), h('p', {style: 'color:var(--mut)'}, 'Os números aparecem assim que a conta estiver conectada.')),
+    }) : h('div', {class: 'peca vazio'}, h('h3', {}, 'Resultados em breve'), h('p', {style: 'color:var(--mut)'}, 'Os números aparecem assim que a conta estiver conectada.')),
     (P.posts || []).length ? [h('div', {class: 'sem'}, 'Posts dos últimos 30 dias'), h('div', {class: 'peca lista-cal'}, P.posts.map((x) => h('a', {class: 'lc', href: x.link || '#', target: '_blank', rel: 'noopener'},
       h('span', {class: 'num lc-d'}, fmt(String(x.data).slice(0, 10))), h('span', {class: 'lc-t'}, x.legenda || x.tipo || 'Post', h('small', {}, x.tipo || '')),
       h('span', {class: 'num lc-n'}, ic('heart'), num(x.curtidas), ' ', ic('message-square'), num(x.comentarios)))))] : null);
@@ -250,7 +250,7 @@ function alerta(t, tipo) {
   document.body.append(el); setTimeout(() => el.remove(), 4500);
 }
 
-document.body.append(h('p', {class: 'carregando'}, 'Carregando as peças…'));
+document.body.append(h('p', {class: 'carregando'}, h('i', {class: 'gira'}), ' Carregando as peças…'));
 carregar().then((d) => { dados = d; desenhar(); }).catch((e) => {
   document.body.replaceChildren(h('main', {}, h('div', {class: 'peca vazio'}, h('img', {src: 'assets/logo.png', alt: 'Mzen', style: 'height:24px'}), h('h3', {}, 'Link indisponível'), h('p', {style: 'color:var(--mut)'}, e.message))));
 });

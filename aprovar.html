@@ -81,7 +81,8 @@
     .toast.ok{background:var(--ok)}.toast.erro{background:#C0392B}
     @keyframes sobe{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
     .badge.env{background:#E8EEFB;color:#3157B5}
-    .gira{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:99px;display:inline-block;animation:gira .7s linear infinite}
+    .gira{width:15px;height:15px;display:inline-block;vertical-align:-3px;background:currentColor;-webkit-mask:url(assets/icone.png) center/contain no-repeat;mask:url(assets/icone.png) center/contain no-repeat;animation:gira 2.4s linear infinite}
+    .vazio::before{content:'';display:block;width:22px;height:22px;margin:0 auto 8px;background:#CBD5E1;-webkit-mask:url(assets/icone.png) center/contain no-repeat;mask:url(assets/icone.png) center/contain no-repeat}
     @keyframes gira{to{transform:rotate(360deg)}}
     .peca.enviando{border-color:#B9C9EE}
     .peca.confirmada{transition:opacity .35s,transform .35s}.peca.confirmada.aprovado{border-color:#A9D9BF;background:var(--ok-bg)}.peca.confirmada.ajuste{border-color:#F2C88A;background:var(--warn-bg)}

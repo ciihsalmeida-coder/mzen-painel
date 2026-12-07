@@ -128,14 +128,14 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/producao', 'Produção', 'kanban'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
+const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/producao', 'Produção', 'kanban'], ['#/linha', 'Linha do tempo', 'gantt'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
 const MENU_GESTAO = [['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
-const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
+const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
   '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
@@ -809,7 +809,7 @@ function blocoInsights() {
 }
 let cacheNoticias = null;
 function radarComex(limite = 8) {
-  const box = h('div', {class: 'radar'}, h('p', {class: 'muted'}, 'Buscando notícias…'));
+  const box = h('div', {class: 'radar'}, h('p', {class: 'muted'}, h('i', {class: 'cata'}), ' Buscando notícias…'));
   const pinta = (itens) => box.replaceChildren(...(itens.length ? itens.slice(0, limite).map((n) => h('a', {class: 'noticia', href: n.link, target: '_blank', rel: 'noopener'},
     h('span', {class: 'tag'}, n.tema), h('div', {class: 't'}, n.titulo), h('div', {class: 'muted f'}, [n.fonte, n.data ? new Date(n.data).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'}) : ''].filter(Boolean).join(' · ')))) :
     [h('p', {class: 'muted'}, 'Nenhuma notícia agora.')]));
@@ -1256,7 +1256,7 @@ async function anexosCard(card) {
 const imgArte = (card, anexo, w, cls) => { const img = h('img', {class: cls, alt: '', loading: 'lazy'}); urlArte(card, anexo, w).then((u) => (img.src = u)).catch(() => img.replaceWith(h('div', {class: 'arte-falha'}, ic('image-off', 18)))); return img; };
 // Abre a arte de um card para revisar, com as ações da etapa
 async function revisarCard(c) {
-  const corpo = h('div', {class: 'rv-arte'}, h('p', {class: 'muted'}, 'Carregando a arte…'));
+  const corpo = h('div', {class: 'rv-arte'}, h('p', {class: 'muted'}, h('i', {class: 'cata'}), ' Carregando a arte…'));
   const coment = h('textarea', {rows: 3, placeholder: 'O que a Débora precisa ajustar?'});
   const acoes = h('div', {class: 'rv-acoes'});
   const fechar = () => m.remove();
@@ -1389,6 +1389,73 @@ function telaProducao() {
           h('button', {class: 'btn sec', onclick: () => gerarLinkCliente(cl)}, ic('link', 14), 'Link de aprovação'),
           q ? h('button', {class: 'btn sec', onclick: (e) => espelharCliente(cl, q, e.currentTarget)}, ic('copy', 14), 'Espelhar no Trello do cliente') : null); }))) : null,
     h('div', {class: 'sec'}, quadro(COLS.map(([t, cor]) => ({titulo: t, cor, itens: cards.filter((c) => c.etapa === t).sort((a, b) => (a.data_post || '9').localeCompare(b.data_post || '9'))})), cartao)));
+}
+
+// ---------------- Linha do tempo: cada peça como barra, uma linha por pessoa ----------------
+let linhaIni = null, linhaDias = 14, linhaCli = '';
+const ETAPA_COR = {'Na fila': 'fila', 'Em produção': 'prod', 'Ajustes': 'ajuste', 'Aprovação interna': 'interna', 'Aguardando cliente': 'cliente',
+  'Aprovado, falta postar': 'ok', 'Agendado': 'ok', 'Postado': 'ok'};
+const LEGENDA_LINHA = [['fila', 'Na fila'], ['prod', 'Em produção'], ['ajuste', 'Em ajuste'], ['interna', 'Sua revisão'], ['cliente', 'Com o cliente'], ['ok', 'Aprovado / agendado']];
+const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const segundaDe = (iso) => { const d = new Date(iso + 'T12:00:00'); return somaDias(iso, -((d.getDay() + 6) % 7)); };
+const entreDias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
+
+function telaLinha() {
+  const hoje = estado.hoje || new Date().toISOString().slice(0, 10);
+  linhaIni ||= segundaDe(hoje);
+  const ini = linhaIni, n = linhaDias, fim = somaDias(ini, n - 1);
+  const dias = Array.from({length: n}, (_, i) => somaDias(ini, i));
+  const doCli = (c) => L.ehCliente(c.cliente) && (!linhaCli || c.cliente === linhaCli);
+  const pecas = estado.cp.filter((c) => doCli(c) && ETAPA_COR[c.etapa] && c.etapa !== 'Postado');
+  // a barra vai de quando a peça entrou na etapa até a data de postagem (sem data: até hoje)
+  const faixa = (c) => { let a = c.desde || c.data_post || hoje, b = c.data_post || hoje; if (b < a) [a, b] = [b, a]; return [a, b]; };
+  const noPeriodo = (c) => { const [a, b] = faixa(c); return b >= ini && a <= fim; };
+  const pistas = (lista) => { const fins = []; return lista.sort((x, y) => faixa(x)[0].localeCompare(faixa(y)[0])).map((c) => {
+    const [a, b] = faixa(c); const ca = Math.max(0, entreDias(ini, a)), cb = Math.min(n - 1, entreDias(ini, b));
+    let p = fins.findIndex((f) => f < ca); if (p < 0) { p = fins.length; fins.push(cb); } else fins[p] = cb;
+    return {c, ca, cb, p}; }); };
+  const agendados = (d) => estado.cp.filter((c) => doCli(c) && ['Aprovado, falta postar', 'Agendado', 'Postado'].includes(c.etapa) && c.data_post === d);
+  const pessoas = [
+    {nome: 'Débora', papel: 'Design', area: 'Design'},
+    {nome: 'Editor', papel: 'Edição de vídeo', area: 'Edição de vídeo'}].map((x) => {
+      const minhas = pecas.filter((c) => c.area === x.area && !['Aprovado, falta postar', 'Agendado'].includes(c.etapa));
+      const barras = pistas(minhas.filter(noPeriodo));
+      const ajuste = minhas.filter((c) => c.etapa === 'Ajustes').length;
+      return {...x, barras, pistasN: Math.max(1, ...barras.map((b) => b.p + 1)), carga: `${minhas.length} ${minhas.length === 1 ? 'peça' : 'peças'}${ajuste ? ` · ${ajuste} em ajuste` : ''}`, alerta: ajuste > 0}; });
+  const grade = `var(--lnq) repeat(${n}, minmax(${n > 14 ? 30 : 52}px, 1fr))`;
+  const fds = (d) => [0, 6].includes(new Date(d + 'T12:00:00').getDay());
+  const celulas = (span) => dias.map((d, i) => h('div', {class: 'ln-cel' + (fds(d) ? ' fds' : '') + (d === hoje ? ' hoje' : ''), style: {gridColumn: i + 2, gridRow: `1 / span ${span}`}}));
+  const barra = ({c, ca, cb, p}) => h('button', {class: 'ln-bar ln-' + ETAPA_COR[c.etapa], style: {gridColumn: `${ca + 2} / ${cb + 3}`, gridRow: p + 1},
+      title: `${nomeCliente(c.cliente)} · ${L.tituloPeca ? L.tituloPeca(c) : c.card} · ${c.etapa}${c.data_post ? ' · posta ' + L.fmtData(c.data_post) : ''}`, onclick: () => revisarCard(c)},
+    h('b', {}, nomeCliente(c.cliente)), h('span', {}, L.tituloPeca ? L.tituloPeca(c) : c.card));
+  const linhaPessoa = (x) => h('div', {class: 'ln-row', style: {gridTemplateColumns: grade}},
+    h('div', {class: 'ln-quem', style: {gridRow: `1 / span ${x.pistasN}`}}, avatar(x.nome), h('div', {}, h('b', {}, x.nome), h('small', {}, x.papel), h('small', {class: x.alerta ? 'warn' : 'ok'}, x.carga))),
+    ...celulas(x.pistasN), ...x.barras.map(barra));
+  const luana = (() => { const bs = dias.map((d, i) => ({d, i, q: agendados(d).length})).filter((x) => x.q);
+    return h('div', {class: 'ln-row', style: {gridTemplateColumns: grade}},
+      h('div', {class: 'ln-quem'}, avatar('Luana'), h('div', {}, h('b', {}, 'Luana'), h('small', {}, 'Social media'), h('small', {class: 'ok'}, `${bs.reduce((s, x) => s + x.q, 0)} posts no período`))),
+      ...celulas(1), ...bs.map((x) => h('div', {class: 'ln-bar ln-ok', style: {gridColumn: `${x.i + 2} / ${x.i + 3}`, gridRow: 1}, title: agendados(x.d).map((c) => nomeCliente(c.cliente)).join(', ')},
+        h('b', {class: 'num'}, x.q), h('span', {}, x.q === 1 ? 'post' : 'posts')))); })();
+  const vazio = pessoas.every((x) => !x.barras.length) && !luana.querySelector('.ln-bar');
+  const mover = (k) => { linhaIni = somaDias(linhaIni, k * (linhaDias === 28 ? 28 : 7)); rotear(); };
+  const clientes = [...new Set(estado.cp.filter((c) => L.ehCliente(c.cliente)).map((c) => c.cliente))].sort();
+  const posHoje = entreDias(ini, hoje);
+  return casca('Linha do tempo', 'Cada barra é uma peça, do dia em que entrou na etapa até a data de postagem', [
+      h('select', {class: 'ln-sel', 'aria-label': 'Cliente', onchange: (e) => { linhaCli = e.target.value; rotear(); }},
+        h('option', {value: ''}, 'Todos os clientes'), clientes.map((c) => h('option', {value: c, selected: c === linhaCli || null}, nomeCliente(c)))),
+      h('button', {class: 'btn sec', onclick: sincronizarAgora}, ic('refresh', 14), 'Atualizar do Trello')],
+    h('div', {class: 'ln-barra'},
+      h('div', {class: 'ln-vistas', role: 'group', 'aria-label': 'Período'}, [[7, 'Semana'], [14, '2 semanas'], [28, 'Mês']].map(([q, t]) => h('button', {class: q === linhaDias ? 'on' : null, 'aria-pressed': String(q === linhaDias), onclick: () => { linhaDias = q; rotear(); }}, t))),
+      h('div', {class: 'ln-nav'}, h('button', {'aria-label': 'Período anterior', onclick: () => mover(-1)}, ic('chevron-left', 16)),
+        h('b', {class: 'num'}, `${L.fmtData(ini)} a ${L.fmtData(fim)}`), h('button', {'aria-label': 'Próximo período', onclick: () => mover(1)}, ic('chevron-right', 16)),
+        ini !== segundaDe(hoje) ? h('button', {class: 'ln-hojebtn', onclick: () => { linhaIni = segundaDe(hoje); rotear(); }}, 'Hoje') : null)),
+    h('div', {class: 'card ln'}, h('div', {class: 'ln-in', style: {minWidth: `calc(var(--lnq) + ${n * (n > 14 ? 30 : 52)}px)`}},
+      h('div', {class: 'ln-cab', style: {gridTemplateColumns: grade}}, h('div', {class: 'ln-quem-cab'}, 'Pessoa'),
+        dias.map((d) => h('div', {class: 'ln-dia' + (fds(d) ? ' fds' : '') + (d === hoje ? ' hoje' : '')}, h('b', {class: 'num'}, d.slice(8)), h('small', {}, 'DSTQQSS'[new Date(d + 'T12:00:00').getDay()])))),
+      ...pessoas.map(linhaPessoa), luana,
+      posHoje >= 0 && posHoje < n ? h('div', {class: 'ln-hoje', style: {left: `calc(var(--lnq) + (100% - var(--lnq)) * ${(posHoje + 0.5) / n})`}}) : null),
+      vazio ? h('div', {class: 'vazio', style: {margin: '16px'}}, 'Nenhuma peça neste período.') : null),
+    h('div', {class: 'ln-leg'}, LEGENDA_LINHA.map(([k, t]) => h('span', {}, h('i', {class: 'ln-' + k}), t)), h('span', {class: 'ln-leg-hoje'}, h('i', {}), 'Hoje')));
 }
 
 function telaSemana() {
@@ -1833,7 +1900,7 @@ const NOME_TABELA = {contratos: 'Contrato', fornecedores: 'Fornecedor', alocacao
 const IGNORAR_CAMPOS = new Set(['id', 'criado_em', 'atualizado_em']);
 let filtroHist = '';
 function telaHistorico() {
-  const lista = h('div', {class: 'card'}, h('p', {class: 'muted'}, 'Carregando…'));
+  const lista = h('div', {class: 'card'}, h('p', {class: 'muted'}, h('i', {class: 'cata'}), ' Carregando…'));
   const fmtV = (k, v) => v == null || v === '' ? '—' : /valor|custo|receita/.test(k) && !isNaN(+v) ? brl(+v) : typeof v === 'object' ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 80);
   const rotulo = (r) => { const d = r.depois || r.antes || {}; return d.descricao || d.nome || d.pessoa || d.cliente || d.chave || r.registro || ''; };
   const mudancas = (r) => {
@@ -2077,7 +2144,7 @@ function botaoOlho() {
 
 async function sincronizarAgora(e) {
   e = {target: e.currentTarget || e.target};
-  e.target.disabled = true; e.target.textContent = 'Lendo o Trello…';
+  e.target.disabled = true; e.target.replaceChildren(h('i', {class: 'cata'}), ' Lendo o Trello…');
   try { const j = await chamarApi('/api/sync'); toast(`Atualizado: ${j.cards} cards.`); await carregarDados(); rotear(); }
   catch (err) { toast(err.message); e.target.disabled = false; e.target.textContent = 'Atualizar do Trello'; }
 }
@@ -2090,7 +2157,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);
@@ -2146,7 +2213,7 @@ function minhaSenha() {
 }
 
 async function iniciar() {
-  document.body.replaceChildren(h('div', {class: 'carregando'}, 'Carregando…'));
+  document.body.replaceChildren(h('div', {class: 'carregando'}, h('i', {class: 'cata'}), 'Carregando…'));
   try {
     if (!DEMO) {
       await carregarSupabase();
