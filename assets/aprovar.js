@@ -330,7 +330,7 @@ function telaConteudo(P) {
 function verNews(html, titulo) {
   const m = h('div', {class: 'zoom news-m', onclick: (e) => e.target === m && m.remove()},
     h('div', {class: 'news-c'}, h('div', {class: 'news-t'}, h('b', {}, titulo), h('button', {class: 'btn', onclick: () => m.remove()}, 'Fechar')),
-      h('iframe', {title: titulo, sandbox: '', srcdoc: html})));
+      h('iframe', {title: titulo, sandbox: '', srcdoc: html.replace(/\{\{\s*contact\.FIRSTNAME[^}]*\}\}/g, 'Ana').replace(/\{\{\s*unsubscribe\s*\}\}/g, '#')})));
   document.body.append(m);
 }
 function telaEmail(P) {
