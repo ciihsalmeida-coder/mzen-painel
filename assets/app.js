@@ -1304,6 +1304,29 @@ async function revisarCard(c) {
       !imgs.length && !drive && !outros.length && !j.link_peca ? h('div', {class: 'dec warn'}, ic('image-off', 15), h('span', {}, 'Nenhuma arte anexada neste card ainda.')) : null].flat().filter(Boolean));
   } catch { corpo.replaceChildren(h('p', {class: 'bad'}, 'Não consegui carregar a arte.')); }
 }
+// Link sem login para um presidente aprovar o artigo (com fotos, referências e ajuste)
+function linkArtigo() {
+  modalForm('Link de artigo para o presidente', [
+    {k: 'card', t: 'Link do card do artigo no Trello', v: '', ph: 'https://trello.com/c/...'},
+    {k: 'pessoa', t: 'Nome do presidente', v: '', ph: 'ex.: Flávio Demetrio da Silva'},
+    {k: 'cliente', t: 'Cliente', v: 'FEADUANEIROS', opcoes: estado.clientes.map((c) => [c.nome, c.nome_exibicao || c.nome])}],
+    async (v) => {
+      const j = await chamarApi('/api/diag?op=link-card', {tipo: 'artigo', card: v.card, pessoa: v.pessoa, cliente: v.cliente});
+      const msg = `Olá, ${v.pessoa.split(' ')[0]}! Preparamos o artigo "${j.titulo.replace(/^\s*\d{1,2}\/\d{1,2}\s*/, '')}" para você. Por este link você lê, envia fotos e referências e aprova ou pede ajuste: ${j.url}`;
+      modalTexto('Link pronto', 'Mande para o presidente. Cada presidente tem o próprio link e vê só o artigo dele. Quando ele responder, você e a Luana são avisadas.', msg,
+        h('a', {class: 'btn', href: 'https://wa.me/?text=' + encodeURIComponent(msg), target: '_blank', rel: 'noopener'}, ic('send', 14), 'Abrir no WhatsApp'));
+    });
+}
+// Link sem login da fila da Débora (ou do editor): ela diz "terminei" e o card anda sozinho
+async function linkFila(area) {
+  try {
+    const j = await chamarApi('/api/diag?op=link-card', {tipo: 'fila', area});
+    const quem = area === 'Design' ? 'Débora' : 'editor';
+    const msg = `Oi! Este é o seu link da fila na Mzen. Quando terminar uma peça, toque em "Terminei" e o card anda sozinho no Trello: ${j.url}`;
+    modalTexto(`Link da fila ${area === 'Design' ? 'da Débora' : 'do editor'}`, `Mande para ${quem === 'Débora' ? 'a Débora' : 'o editor'} e peça para salvar nos favoritos do celular. É sempre o mesmo link.`, msg,
+      h('a', {class: 'btn', href: 'https://wa.me/?text=' + encodeURIComponent(msg), target: '_blank', rel: 'noopener'}, ic('send', 14), 'Abrir no WhatsApp'));
+  } catch (e) { toast(e.message); }
+}
 // O cliente aprovou várias peças de uma vez (ex.: um kit de vídeos): marca todas e avisa a Luana
 function aprovarVarias(lista) {
   const marcadas = new Set();
@@ -1376,6 +1399,8 @@ function telaProducao() {
     h('div', {class: 'm'}, h('span', {class: 'tag cinza'}, c.formato || c.tipo || c.area), c.dias_na_etapa ? h('span', {class: 'd'}, `${c.dias_na_etapa}d nesta etapa`) : null));
   return casca('Produção', 'O que está nos quadros da Débora e do editor, sem abrir o Trello', [
       h('div', {class: 'vistas'}, ['Design', 'Edição de vídeo', 'Todos'].map((q) => h('button', {class: q === quadroProd ? 'on' : null, onclick: () => { quadroProd = q; rotear(); }}, h('span', {}, q === 'Design' ? 'Débora (design)' : q === 'Edição de vídeo' ? 'Editor (vídeo)' : 'Todos')))),
+      h('button', {class: 'btn sec', onclick: linkArtigo}, ic('file-text', 14), 'Link de artigo'),
+      h('button', {class: 'btn sec', onclick: () => linkFila(quadroProd === 'Edição de vídeo' ? 'Edição de vídeo' : 'Design')}, ic('link', 14), quadroProd === 'Edição de vídeo' ? 'Link da fila do editor' : 'Link da fila da Débora'),
       h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
     revisar.length ? h('div', {class: 'card rv-fila'}, h('h2', {}, ic('eye', 16), `Para você revisar (${revisar.length})`),
       h('div', {class: 'sub'}, 'Prontas na "Aprovação interna". Abra, veja a arte e mande para o cliente ou devolva com o ajuste.'),
