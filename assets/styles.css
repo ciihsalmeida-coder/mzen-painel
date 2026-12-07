@@ -648,3 +648,13 @@ tbody tr{transition:background var(--t)} tbody tr:hover td{background:var(--sub)
 .esp-lista{display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto}
 .esp-i{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line2);border-radius:6px;cursor:pointer;font-size:13px}
 .esp-i:hover{background:var(--sub)} .esp-i.feito{opacity:.6;cursor:default} .esp-i input{margin-top:3px}
+/* Vídeos e nota HCX */
+.vid-item{display:grid;grid-template-columns:1fr 70px 100px 32px;gap:6px;align-items:center;margin-top:6px}
+.vid-cab{margin-top:4px}
+.vid-fechar{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
+.vid-chk{display:grid;grid-template-columns:20px 1fr auto;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer}
+.vid-chk:last-child{border-bottom:0}
+.vid-cli-cab{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}.vid-cli-cab h2{margin:0}
+.vid-etapas{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+details.card>summary{cursor:pointer;list-style:none;display:flex;gap:4px;align-items:center}details.card>summary::-webkit-details-marker{display:none}
+details.card[open]>summary{margin-bottom:10px}
