@@ -47,16 +47,35 @@ export default async function handler(req, res) {
       if (r.grande) return json(res, 413, {erro: 'Arquivo grande demais para abrir aqui'});
       res.statusCode = 200; res.setHeader('Content-Type', r.tipo); res.setHeader('Cache-Control', 'private, max-age=3600'); return res.end(r.buf);
     }
-    if (op === 'mover-card') {   // revisão interna: manda para o cliente ou devolve para ajuste
+    if (op === 'mover-card') {   // revisão: manda para o cliente, devolve para ajuste ou registra que o cliente aprovou
       const b = await corpo(req);
       if (!/^[0-9a-f]{24}$/i.test(b.card || '')) return json(res, 400, {erro: 'Card inválido'});
-      const destino = b.para === 'cliente' ? ['Aprovação do Cliente'] : b.para === 'ajuste' ? ['Ajustes e Alteração', 'Ajustes'] : null;
+      const destino = {cliente: ['Aprovação do Cliente'], ajuste: ['Ajustes e Alteração', 'Ajustes'], aprovado: ['Aprovado pelo cliente', 'Aprovados']}[b.para];
       if (!destino) return json(res, 400, {erro: 'Destino inválido'});
+      const quem = String(u.nome || 'Cilene').split(' ')[0];
+      const [k] = await db(`cards?id=eq.${b.card}&select=cliente,area,card`).catch(() => []);
       const lista = await moverCard(b.card, destino);
-      if (b.para === 'ajuste' && b.comentario) await comentarCard(b.card, `Ajuste pedido por ${String(u.nome || 'Cilene').split(' ')[0]} (revisão interna no painel):\n\n${String(b.comentario).slice(0, 3000)}`);
-      const etapa = b.para === 'cliente' ? 'Aguardando cliente' : 'Ajustes';
+      const nota = String(b.comentario || '').slice(0, 3000);
+      // Quem faz a peça é marcado no Trello (o Trello avisa); a Luana é marcada quando a peça é aprovada
+      const faz = k?.area === 'Edição de vídeo' ? process.env.TRELLO_USUARIO_EDITOR : (process.env.TRELLO_USUARIO_DESIGN || 'deborasamiarodriguessantana');
+      const luana = process.env.TRELLO_USUARIO_LUANA || 'luana88138451';
+      if (b.para === 'ajuste' && nota) await comentarCard(b.card, `${faz ? '@' + faz + ' ' : ''}Ajuste pedido por ${quem}${b.doCliente ? ' (pedido do cliente)' : ' (revisão interna no painel)'}:\n\n${nota}`);
+      if (b.para === 'aprovado') await comentarCard(b.card, `@${luana} ${k?.cliente || 'O cliente'} aprovou (registrado por ${quem} no painel).${nota ? '\n\n' + nota : ' Pode seguir para a postagem.'}`).catch(() => null);
+      const etapa = {cliente: 'Aguardando cliente', ajuste: 'Ajustes', aprovado: 'Aprovado, falta postar'}[b.para];
       let espelho = null;
-      if (b.para === 'cliente') { const [k] = await db(`cards?id=eq.${b.card}&select=cliente`); if (k) espelho = await espelharCards(k.cliente, [b.card]).catch(() => null); }
+      if (b.para === 'cliente' && k) espelho = await espelharCards(k.cliente, [b.card]).catch(() => null);
+      if (b.para !== 'cliente') {
+        // cópia no quadro do cliente e calendário do painel andam junto
+        const [e] = await db(`espelhos?card_origem=eq.${b.card}&select=card_cliente`).catch(() => []);
+        if (e) {
+          await moverCard(e.card_cliente, b.para === 'aprovado' ? ['Aprovados', 'Aprovado'] : ['Em alteração', 'Alterar', 'Ajustes']).catch(() => null);
+          await db(`espelhos?card_origem=eq.${b.card}`, {method: 'PATCH', body: {situacao: b.para === 'aprovado' ? 'aprovado' : 'ajuste', atualizado_em: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
+        }
+        if (b.para === 'aprovado' || b.doCliente) await db(`calendario?id=eq.tr-${b.card}`, {method: 'PATCH', headers: {Prefer: 'return=minimal'},
+          body: {status: b.para === 'aprovado' ? 'aprovado' : 'ajuste', comentario_cliente: b.para === 'aprovado' ? null : nota || null, decidido_em: new Date().toISOString(), decidido_por: quem}}).catch(() => null);
+      }
+      if (b.para === 'aprovado') await avisar({nomes: ['luana']}, {titulo: `${k?.cliente || 'Cliente'} aprovou`, tag: 'aprovado-' + b.card,
+        texto: `${String(k?.card || 'Peça').slice(0, 90)}${nota ? ' · ' + nota.slice(0, 80) : ' · pode postar'}`, url: '/#/producao'}).catch(() => 0);
       await db(`cards?id=eq.${b.card}`, {method: 'PATCH', body: {etapa, desde: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
       return json(res, 200, {ok: true, lista, espelho: espelho?.ok ? espelho.copiados : 0});
     }

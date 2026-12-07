@@ -761,11 +761,12 @@ function telaConfig() {
   const redes = ['Instagram', 'LinkedIn', 'Facebook', 'TikTok'];
   const campos = ['seguidores', 'novos_seguidores', 'alcance', 'engajamento', 'posts'];
   const campo = (c, k, ph, w) => h('input', {value: c[k] || '', placeholder: ph, style: {width: w || '100%'}, oninput: (e) => (c[k] = e.target.value)});
-  const tab = h('table', {}, h('thead', {}, h('tr', {}, ['Código (Trello)', 'Nome no relatório', 'Contato', 'E-mails', 'WhatsApp', 'Instagram', 'Conta a partir de', 'Ativo'].map((t) => h('th', {}, t)))),
+  const tab = h('table', {}, h('thead', {}, h('tr', {}, ['Código (Trello)', 'Nome no relatório', 'Contato', 'E-mails', 'WhatsApp', 'Instagram', 'Pasta no Drive', 'Conta a partir de', 'Ativo'].map((t) => h('th', {}, t)))),
     h('tbody', {}, linhas.map((c) => h('tr', {}, h('td', {}, h('b', {}, c.nome)),
       h('td', {}, campo(c, 'nome_exibicao', '', '160px')), h('td', {}, campo(c, 'contato', 'Nome', '110px')),
       h('td', {}, campo(c, 'emails', 'a@cliente.com, b@cliente.com', '220px')), h('td', {}, campo(c, 'whatsapp', '5511999998888', '140px')),
       h('td', {}, campo(c, 'instagram', '@conta', '130px')),
+      h('td', {}, campo(c, 'drive_pasta', 'link da pasta do cliente', '200px')),
       h('td', {}, h('input', {type: 'date', value: c.inicio || '', style: {width: '140px'}, oninput: (e) => (c.inicio = e.target.value || null)})),
       h('td', {}, h('input', {type: 'checkbox', checked: c.ativo !== false, onchange: (e) => (c.ativo = e.target.checked)}))))));
   const selCli = h('select', {}, linhas.map((c) => h('option', {value: c.nome}, nomeCliente(c.nome))));
@@ -1259,18 +1260,31 @@ async function revisarCard(c) {
   const coment = h('textarea', {rows: 3, placeholder: 'O que a Débora precisa ajustar?'});
   const acoes = h('div', {class: 'rv-acoes'});
   const fechar = () => m.remove();
-  const mover = async (para, bt) => {
+  const faz = c.area === 'Edição de vídeo' ? 'o editor' : 'a Débora';
+  const notaLuana = h('textarea', {rows: 2, placeholder: 'Recado para a Luana (opcional). Ex.: não postar, a First vai divulgar internamente'});
+  const mover = async (para, bt, extra = {}) => {
     if (para === 'ajuste' && !coment.value.trim()) { coment.focus(); return toast('Escreva o ajuste que você quer.'); }
     bt.disabled = true;
-    try { const j = await chamarApi('/api/diag?op=mover-card', {card: c.id, para, comentario: coment.value.trim()});
-      fechar(); await recarregar(para === 'cliente' ? `Enviado para "Aprovação do Cliente"${j.espelho ? ' e copiado para o Trello do cliente' : ''}. Agora dá para gerar o link para ${nomeCliente(c.cliente)}.` : 'Voltou para ajustes, com o seu comentário no card.');
+    try { const j = await chamarApi('/api/diag?op=mover-card', {card: c.id, para, comentario: para === 'aprovado' ? notaLuana.value.trim() : coment.value.trim(), ...extra});
+      fechar(); await recarregar(para === 'cliente' ? `Enviado para "Aprovação do Cliente"${j.espelho ? ' e copiado para o Trello do cliente' : ''}. Agora dá para gerar o link para ${nomeCliente(c.cliente)}.`
+        : para === 'aprovado' ? 'Aprovada. A Luana foi avisada no celular e no Trello.' : `Voltou para ${faz}, com o ajuste no card.`);
     } catch (e) { toast(/TOKEN_ESCRITA|escrita/i.test(e.message) ? 'Falta a chave de escrita do Trello.' : e.message); bt.disabled = false; }
   };
   if (c.etapa === 'Aprovação interna' || c.etapa === 'Ajustes' || c.etapa === 'Na fila' || c.etapa === 'Em produção') acoes.append(
     h('button', {class: 'btn ok', onclick: (e) => mover('cliente', e.currentTarget)}, ic('send', 14), 'Aprovar e mandar para o cliente'),
     h('details', {class: 'rv-ajuste'}, h('summary', {class: 'btn sec'}, ic('pencil', 14), 'Pedir ajuste'), coment,
       h('button', {class: 'btn warn', onclick: (e) => mover('ajuste', e.currentTarget)}, ic('refresh', 14), 'Devolver para a Débora com este ajuste')));
-  if (c.etapa === 'Aguardando cliente') acoes.append(h('button', {class: 'btn', onclick: () => { fechar(); gerarLinkCliente(c.cliente); }}, ic('link', 14), `Gerar link de aprovação · ${nomeCliente(c.cliente)}`));
+  if (c.etapa === 'Aguardando cliente') {
+    coment.placeholder = `O que ${nomeCliente(c.cliente)} pediu para mudar?`;
+    acoes.append(
+      h('details', {class: 'rv-ajuste', open: true}, h('summary', {class: 'btn ok'}, ic('check', 14), 'Cliente aprovou'), notaLuana,
+        h('button', {class: 'btn ok', onclick: (e) => mover('aprovado', e.currentTarget)}, ic('send', 14), 'Marcar aprovada e avisar a Luana')),
+      h('details', {class: 'rv-ajuste'}, h('summary', {class: 'btn sec'}, ic('pencil', 14), 'Cliente pediu ajuste'), coment,
+        h('button', {class: 'btn warn', onclick: (e) => mover('ajuste', e.currentTarget, {doCliente: true})}, ic('refresh', 14), `Devolver para ${faz} com o pedido do cliente`)),
+      h('button', {class: 'btn sec', onclick: () => { fechar(); gerarLinkCliente(c.cliente); }}, ic('link', 14), `Link de aprovação · ${nomeCliente(c.cliente)}`));
+  }
+  const drive = estado.clientes.find((x) => x.nome === c.cliente)?.drive_pasta;
+  if (drive) acoes.append(h('a', {class: 'btn sec', href: drive, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Drive do cliente'));
   acoes.append(c.link ? h('a', {class: 'btn sec', href: c.link, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Abrir no Trello') : null);
   const m = h('div', {class: 'modal', onclick: (e) => e.target === m && fechar()}, h('div', {class: 'caixa rv'},
     h('div', {class: 'rv-cab'}, h('div', {}, h('div', {class: 'muted f'}, `${nomeCliente(c.cliente)} · ${c.formato || c.tipo || c.area} · ${c.etapa}`), h('h2', {}, L.tituloPeca ? L.tituloPeca(c) : c.card)),
@@ -1289,6 +1303,28 @@ async function revisarCard(c) {
       j.link_peca && !drive ? h('a', {class: 'btn sec', href: j.link_peca, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Abrir a arte') : null,
       !imgs.length && !drive && !outros.length && !j.link_peca ? h('div', {class: 'dec warn'}, ic('image-off', 15), h('span', {}, 'Nenhuma arte anexada neste card ainda.')) : null].flat().filter(Boolean));
   } catch { corpo.replaceChildren(h('p', {class: 'bad'}, 'Não consegui carregar a arte.')); }
+}
+// O cliente aprovou várias peças de uma vez (ex.: um kit de vídeos): marca todas e avisa a Luana
+function aprovarVarias(lista) {
+  const marcadas = new Set();
+  let nota = '';
+  const porCli = {};
+  for (const c of lista) (porCli[c.cliente] ||= []).push(c);
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '640px'}},
+    h('h2', {}, 'O cliente aprovou'), h('p', {class: 'muted'}, 'Marque as peças aprovadas. Elas vão para "Aprovado pelo cliente" no Trello, a cópia do cliente anda junto e a Luana é avisada.'),
+    h('div', {class: 'vid-fechar'}, Object.entries(porCli).map(([cl, cs]) => [h('div', {class: 'exec-sec', style: {padding: '8px 10px 0'}}, nomeCliente(cl)),
+      cs.map((c) => h('label', {class: 'vid-chk'}, h('input', {type: 'checkbox', onchange: (e) => { e.target.checked ? marcadas.add(c.id) : marcadas.delete(c.id); }}),
+        h('span', {}, L.tituloPeca ? L.tituloPeca(c) : c.card, h('small', {class: 'muted'}, ` · ${c.area === 'Design' ? 'design' : 'vídeo'}`)), h('span', {})))])),
+    h('div', {class: 'form'}, h('label', {}, h('span', {}, 'Recado para a Luana (opcional)'), h('input', {placeholder: 'ex.: postar a partir de amanhã', oninput: (e) => (nota = e.target.value)}))),
+    h('div', {class: 'linha', style: {display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px'}},
+      h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'),
+      h('button', {class: 'btn ok', onclick: async (e) => {
+        if (!marcadas.size) return toast('Marque ao menos uma peça.');
+        const bt = e.currentTarget; bt.disabled = true; let ok = 0;
+        for (const id of marcadas) { bt.textContent = `Aprovando ${ok + 1} de ${marcadas.size}…`;
+          try { await chamarApi('/api/diag?op=mover-card', {card: id, para: 'aprovado', comentario: nota}); ok++; } catch (err) { toast(err.message); } }
+        m.remove(); await recarregar(`${ok} ${ok === 1 ? 'peça aprovada' : 'peças aprovadas'}. A Luana foi avisada.`); }}, ic('check-check', 14), 'Marcar aprovadas'))));
+  document.body.append(m);
 }
 // Gera o link do cliente e oferece copiar ou abrir no WhatsApp
 async function gerarLinkCliente(cliente) {
@@ -1346,7 +1382,8 @@ function telaProducao() {
       h('div', {class: 'rv-grid'}, revisar.map((c) => h('button', {class: 'rv-item', onclick: () => revisarCard(c)}, capa(c),
         h('div', {class: 'rv-info'}, h('b', {}, nomeCliente(c.cliente)), h('span', {}, L.tituloPeca ? L.tituloPeca(c) : c.card), h('small', {class: 'muted num'}, `${c.formato || c.area}${c.data_post ? ' · posta ' + L.fmtData(c.data_post) : ''}`)))))) :
       h('div', {class: 'card rv-fila'}, h('h2', {}, ic('circle-check', 16), 'Nada esperando a sua revisão'), h('div', {class: 'sub'}, 'Quando a Débora ou o editor colocarem uma peça em "Aprovação interna", ela aparece aqui.')),
-    esperando.length ? h('div', {class: 'card sec'}, h('h2', {}, ic('link', 16), 'Prontas para o cliente aprovar'), h('div', {class: 'sub'}, 'Clientes com peças em "Aprovação do Cliente". Gere o link e mande pelo WhatsApp.'),
+    esperando.length ? h('div', {class: 'card sec'}, h('h2', {}, ic('link', 16), 'Prontas para o cliente aprovar'),
+      h('button', {class: 'btn ok', style: {float: 'right', marginTop: '-34px'}, onclick: () => aprovarVarias(estado.cp.filter((c) => L.ehCliente(c.cliente) && c.etapa === 'Aguardando cliente'))}, ic('check-check', 14), 'Cliente aprovou várias'), h('div', {class: 'sub'}, 'Clientes com peças em "Aprovação do Cliente". Gere o link e mande pelo WhatsApp.'),
       h('div', {class: 'rv-links'}, esperando.map((cl) => { const q = estado.clientes.find((x) => x.nome === cl)?.trello_quadro;
         return h('div', {class: 'rv-cli'}, h('b', {}, `${nomeCliente(cl)} · ${cards.filter((c) => c.cliente === cl && c.etapa === 'Aguardando cliente').length}`),
           h('button', {class: 'btn sec', onclick: () => gerarLinkCliente(cl)}, ic('link', 14), 'Link de aprovação'),
