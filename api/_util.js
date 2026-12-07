@@ -144,3 +144,20 @@ export async function moverCard(cardId, nomes) {
   return lista.name;
 }
 export const comentarCard = (cardId, texto) => trelloW(`cards/${cardId}/actions/comments`, {method: 'POST', params: {text: texto.slice(0, 15000)}});
+
+// Baixa a arte anexada no card (usa a prévia do Trello quando a imagem é pesada). largura = tamanho máximo da prévia
+export async function baixarAnexo(cardId, anexoId, largura = 1600) {
+  const LIM = 4.3e6;
+  const anexo = (await anexosDoCard(cardId)).find((x) => x.id === anexoId);
+  if (!anexo) return null;
+  let url = `https://api.trello.com/1/cards/${cardId}/attachments/${anexoId}/download/${encodeURIComponent(anexo.name)}`, tipo = anexo.mimeType;
+  if (tipo.startsWith('image/')) {
+    const pv = (anexo.previews || []).filter((p) => p.width <= largura && p.bytes && p.bytes < LIM).sort((x, y) => y.width - x.width)[0];
+    if (pv && (anexo.bytes > 1.5e6 || largura < 1600 || !anexo.bytes)) { url = pv.url; tipo = /\.png/i.test(pv.url) ? 'image/png' : 'image/jpeg'; }
+  }
+  const r = await fetch(url, {headers: trelloAuth(), redirect: 'follow'});
+  if (!r.ok) return null;
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > LIM) return {grande: true};
+  return {buf, tipo: r.headers.get('content-type') || tipo};
+}

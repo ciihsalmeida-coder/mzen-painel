@@ -3,7 +3,7 @@
 //   ?op=push-chave    → chave pública dos avisos no celular
 //   ?op=push-inscrever / push-sair / push-teste (POST)
 //   ?op=trello-card   (POST {area, nome, desc}) → cria o card da nova demanda no Trello
-import {usuarioDaEquipe, json, corpo, db, tokenDoCliente, baseUrl, trelloKey, trelloToken, trelloTokenEscrita, enviarEmail, QUADROS_TRELLO, listaDoQuadro, trelloW} from './_util.js';
+import {usuarioDaEquipe, json, corpo, db, tokenDoCliente, baseUrl, anexosDoCard, baixarAnexo, moverCard, comentarCard, trelloKey, trelloToken, trelloTokenEscrita, enviarEmail, QUADROS_TRELLO, listaDoQuadro, trelloW} from './_util.js';
 import {chavesVapid, avisar} from './_push.js';
 
 const forma = (v) => { v = v || ''; const t = v.trim(); return {definida: !!v, tamanho: t.length, espacos_nas_pontas: v !== t, inicio: t.slice(0, 4).replace(/[0-9a-f]/gi, '•')}; };
@@ -29,6 +29,34 @@ export default async function handler(req, res) {
     if (op === 'push-teste') {
       const n = await avisar({emails: [u.email]}, {titulo: 'Mzen Lab', texto: 'Avisos ligados neste aparelho. Você vai saber na hora quando um cliente responder.', url: '/#/', tag: 'teste'});
       return json(res, 200, {ok: n > 0, aparelhos: n});
+    }
+    if (op === 'anexos') {   // artes do card (para revisar dentro do painel)
+      const q = new URL(req.url, 'http://x').searchParams; const c = q.get('c') || (await corpo(req)).card;
+      if (!/^[0-9a-f]{24}$/i.test(c || '')) return json(res, 400, {erro: 'Card inválido'});
+      const [card] = await db(`cards?id=eq.${c}&select=link_peca,link`);
+      const lista = await anexosDoCard(c);
+      return json(res, 200, {link_peca: card?.link_peca || null, trello: card?.link || null,
+        anexos: lista.map((a) => ({id: a.id, nome: a.name, tipo: a.mimeType.startsWith('image/') ? 'imagem' : a.mimeType.startsWith('video/') ? 'video' : 'pdf', grande: a.bytes > 4.3e6 && !a.mimeType.startsWith('image/')}))});
+    }
+    if (op === 'anexo') {   // o arquivo em si (binário)
+      const q = new URL(req.url, 'http://x').searchParams;
+      const c = q.get('c') || '', a = q.get('a') || '';
+      if (!/^[0-9a-f]{24}$/i.test(c) || !/^[0-9a-f]{24}$/i.test(a)) return json(res, 400, {erro: 'Pedido inválido'});
+      const r = await baixarAnexo(c, a, +q.get('w') || 1600);
+      if (!r) return json(res, 404, {erro: 'Arquivo não encontrado'});
+      if (r.grande) return json(res, 413, {erro: 'Arquivo grande demais para abrir aqui'});
+      res.statusCode = 200; res.setHeader('Content-Type', r.tipo); res.setHeader('Cache-Control', 'private, max-age=3600'); return res.end(r.buf);
+    }
+    if (op === 'mover-card') {   // revisão interna: manda para o cliente ou devolve para ajuste
+      const b = await corpo(req);
+      if (!/^[0-9a-f]{24}$/i.test(b.card || '')) return json(res, 400, {erro: 'Card inválido'});
+      const destino = b.para === 'cliente' ? ['Aprovação do Cliente'] : b.para === 'ajuste' ? ['Ajustes e Alteração', 'Ajustes'] : null;
+      if (!destino) return json(res, 400, {erro: 'Destino inválido'});
+      const lista = await moverCard(b.card, destino);
+      if (b.para === 'ajuste' && b.comentario) await comentarCard(b.card, `Ajuste pedido por ${String(u.nome || 'Cilene').split(' ')[0]} (revisão interna no painel):\n\n${String(b.comentario).slice(0, 3000)}`);
+      const etapa = b.para === 'cliente' ? 'Aguardando cliente' : 'Ajustes';
+      await db(`cards?id=eq.${b.card}`, {method: 'PATCH', body: {etapa, desde: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
+      return json(res, 200, {ok: true, lista});
     }
     if (op === 'recado-gestao') {   // a Luana manda um recado: avisa a gestão no celular
       const b = await corpo(req);

@@ -128,14 +128,14 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
+const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/producao', 'Produção', 'kanban'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
 const MENU_GESTAO = [['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
-const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
+const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
   '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
@@ -160,10 +160,10 @@ function casca(titulo, sub, acoes, ...conteudo) {
         h('button', {class: 'ic-btn ws-col', title: 'Recolher menu', onclick: () => { localStorage.setItem('sideMini', sideMini() ? '0' : '1'); app.classList.toggle('recolhida', sideMini()); }}, ic('panel-left'))),
       h('button', {class: 'busca-side', onclick: () => paleta()}, ic('search'), h('span', {class: 'nav-t'}, 'Buscar'), h('kbd', {class: 'nav-t'}, 'Ctrl K')),
       h('div', {class: 'nav'},
-        h('div', {class: 'nav-sec'}, 'Operação'), MENU.slice(0, 6).map(link),
-        h('div', {class: 'nav-sec'}, 'Clientes'), MENU.slice(6, 10).map(link),
+        h('div', {class: 'nav-sec'}, 'Operação'), MENU.slice(0, 7).map(link),
+        h('div', {class: 'nav-sec'}, 'Clientes'), MENU.slice(7, 11).map(link),
         souGestao() ? [h('div', {class: 'nav-sec'}, 'Só você vê'), MENU_GESTAO.map(link)] : null,
-        h('div', {class: 'nav-sec'}, 'Sistema'), MENU.slice(10).map(link)),
+        h('div', {class: 'nav-sec'}, 'Sistema'), MENU.slice(11).map(link)),
       h('div', {class: 'side-pe'},
         h('div', {class: 'sinc num'}, ic('refresh', 13), h('span', {class: 'nav-t'}, estado.sinc ? `Trello lido ${new Date(estado.sinc.em).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'Trello ainda não lido')),
         DEMO ? null : h('button', {class: 'nav-i', style: {width: '100%', border: 0, background: 'none'}, title: 'Minha senha', onclick: minhaSenha}, ic('settings'), h('span', {class: 'nav-t'}, 'Minha senha')),
@@ -1230,6 +1230,94 @@ function telaBriefing() {
 }
 
 // ---------------- Programação da semana ----------------
+// ---------------- Produção: espelho dos quadros da Débora e do editor ----------------
+const cacheArte = new Map();
+async function urlArte(card, anexo, w = 1600) {
+  const k = `${card}|${anexo}|${w}`; if (cacheArte.has(k)) return cacheArte.get(k);
+  const p = fetch(`/api/diag?op=anexo&c=${card}&a=${anexo}&w=${w}`, {headers: {Authorization: `Bearer ${sessao.access_token}`}})
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error('arte indisponível')))).then((b) => URL.createObjectURL(b));
+  cacheArte.set(k, p); p.catch(() => cacheArte.delete(k)); return p;
+}
+async function anexosCard(card) {
+  if (DEMO) return {anexos: [], link_peca: null};
+  const r = await fetch(`/api/diag?op=anexos&c=${card}`, {headers: {Authorization: `Bearer ${sessao.access_token}`}}); return r.json();
+}
+const imgArte = (card, anexo, w, cls) => { const img = h('img', {class: cls, alt: '', loading: 'lazy'}); urlArte(card, anexo, w).then((u) => (img.src = u)).catch(() => img.replaceWith(h('div', {class: 'arte-falha'}, ic('image-off', 18)))); return img; };
+// Abre a arte de um card para revisar, com as ações da etapa
+async function revisarCard(c) {
+  const corpo = h('div', {class: 'rv-arte'}, h('p', {class: 'muted'}, 'Carregando a arte…'));
+  const coment = h('textarea', {rows: 3, placeholder: 'O que a Débora precisa ajustar?'});
+  const acoes = h('div', {class: 'rv-acoes'});
+  const fechar = () => m.remove();
+  const mover = async (para, bt) => {
+    if (para === 'ajuste' && !coment.value.trim()) { coment.focus(); return toast('Escreva o ajuste que você quer.'); }
+    bt.disabled = true;
+    try { await chamarApi('/api/diag?op=mover-card', {card: c.id, para, comentario: coment.value.trim()});
+      fechar(); await recarregar(para === 'cliente' ? `Enviado para "Aprovação do Cliente". Agora dá para gerar o link para ${nomeCliente(c.cliente)}.` : 'Voltou para ajustes, com o seu comentário no card.');
+    } catch (e) { toast(/TOKEN_ESCRITA|escrita/i.test(e.message) ? 'Falta a chave de escrita do Trello.' : e.message); bt.disabled = false; }
+  };
+  if (c.etapa === 'Aprovação interna' || c.etapa === 'Ajustes' || c.etapa === 'Na fila' || c.etapa === 'Em produção') acoes.append(
+    h('button', {class: 'btn ok', onclick: (e) => mover('cliente', e.currentTarget)}, ic('send', 14), 'Aprovar e mandar para o cliente'),
+    h('details', {class: 'rv-ajuste'}, h('summary', {class: 'btn sec'}, ic('pencil', 14), 'Pedir ajuste'), coment,
+      h('button', {class: 'btn warn', onclick: (e) => mover('ajuste', e.currentTarget)}, ic('refresh', 14), 'Devolver para a Débora com este ajuste')));
+  if (c.etapa === 'Aguardando cliente') acoes.append(h('button', {class: 'btn', onclick: () => { fechar(); gerarLinkCliente(c.cliente); }}, ic('link', 14), `Gerar link de aprovação · ${nomeCliente(c.cliente)}`));
+  acoes.append(c.link ? h('a', {class: 'btn sec', href: c.link, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Abrir no Trello') : null);
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && fechar()}, h('div', {class: 'caixa rv'},
+    h('div', {class: 'rv-cab'}, h('div', {}, h('div', {class: 'muted f'}, `${nomeCliente(c.cliente)} · ${c.formato || c.tipo || c.area} · ${c.etapa}`), h('h2', {}, L.tituloPeca ? L.tituloPeca(c) : c.card)),
+      h('button', {class: 'ic-btn', onclick: fechar}, ic('x'))),
+    corpo, acoes));
+  document.body.append(m);
+  try {
+    const j = await anexosCard(c.id);
+    const imgs = (j.anexos || []).filter((a) => a.tipo === 'imagem');
+    const outros = (j.anexos || []).filter((a) => a.tipo !== 'imagem');
+    const drive = (j.link_peca || '').match(/drive\.google\.com\/file\/d\/([\w-]+)/);
+    corpo.replaceChildren(...[
+      imgs.length ? h('div', {class: 'rv-galeria'}, imgs.map((a) => h('figure', {}, imgArte(c.id, a.id, 1600), h('figcaption', {}, a.nome)))) : null,
+      drive ? h('iframe', {class: 'rv-drive', src: `https://drive.google.com/file/d/${drive[1]}/preview`, allow: 'autoplay'}) : null,
+      outros.map((a) => h('button', {class: 'btn sec', onclick: async () => { try { window.open(await urlArte(c.id, a.id), '_blank'); } catch { toast(a.grande ? 'Arquivo grande demais: abra no Trello.' : 'Não consegui abrir.'); } }}, ic(a.tipo === 'video' ? 'video' : 'file-text', 14), a.nome)),
+      j.link_peca && !drive ? h('a', {class: 'btn sec', href: j.link_peca, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Abrir a arte') : null,
+      !imgs.length && !drive && !outros.length && !j.link_peca ? h('div', {class: 'dec warn'}, ic('image-off', 15), h('span', {}, 'Nenhuma arte anexada neste card ainda.')) : null].flat().filter(Boolean));
+  } catch { corpo.replaceChildren(h('p', {class: 'bad'}, 'Não consegui carregar a arte.')); }
+}
+// Gera o link do cliente e oferece copiar ou abrir no WhatsApp
+async function gerarLinkCliente(cliente) {
+  try {
+    const j = await chamarApi('/api/link-aprovacao', {cliente});
+    if (!j.pecas) return toast(`Nenhuma peça da ${nomeCliente(cliente)} esperando aprovação.`);
+    const cli = estado.clientes.find((x) => x.nome === cliente);
+    const texto = `Olá! Tem ${j.pecas} ${j.pecas === 1 ? 'peça' : 'peças'} da ${nomeCliente(cliente)} esperando a sua aprovação. É só abrir este link, ver as artes e aprovar ou pedir ajuste:\n${j.url}\n(Sem resposta em 48h úteis, seguem aprovadas.)`;
+    const zap = String(cli?.whatsapp || '').replace(/\D/g, '');
+    modalTexto(`Link de aprovação · ${nomeCliente(cliente)}`, `${j.pecas} ${j.pecas === 1 ? 'peça' : 'peças'} no link.${j.semLink ? ` Atenção: ${j.semLink} sem arte para o cliente ver.` : ''} Revise a mensagem e envie.`, texto,
+      zap ? h('a', {class: 'btn sec', href: `https://wa.me/${zap.length <= 11 ? '55' + zap : zap}?text=${encodeURIComponent(texto)}`, target: '_blank', rel: 'noopener'}, ic('message', 14), 'Abrir no WhatsApp') : null);
+  } catch (e) { toast(e.message); }
+}
+let quadroProd = 'Design';
+function telaProducao() {
+  const COLS = [['Na fila', 'var(--muted2)'], ['Em produção', 'var(--azul)'], ['Ajustes', 'var(--warn)'], ['Aprovação interna', 'var(--roxo)'], ['Aguardando cliente', 'var(--ciano)'], ['Aprovado, falta postar', 'var(--ok)'], ['Agendado', 'var(--ok)']];
+  const cards = estado.cp.filter((c) => L.ehCliente(c.cliente) && (quadroProd === 'Todos' || c.area === quadroProd) && COLS.some(([e]) => e === c.etapa));
+  const revisar = cards.filter((c) => c.etapa === 'Aprovação interna').sort((a, b) => (a.desde || '').localeCompare(b.desde || ''));
+  const esperando = [...new Set(cards.filter((c) => c.etapa === 'Aguardando cliente').map((c) => c.cliente))];
+  const capa = (c) => { const box = h('div', {class: 'rv-capa'}, ic('image', 20));
+    if (!DEMO) anexosCard(c.id).then((j) => { const a = (j.anexos || []).find((x) => x.tipo === 'imagem'); if (a) box.replaceChildren(imgArte(c.id, a.id, 600)); else if ((j.anexos || []).length || j.link_peca) box.replaceChildren(ic('video', 20)); }).catch(() => null);
+    return box; };
+  const cartao = (c) => h('div', {class: 'kb-card', onclick: () => revisarCard(c)},
+    h('div', {class: 'm'}, h('b', {}, nomeCliente(c.cliente)), c.data_post ? h('span', {class: 'd'}, L.fmtData(c.data_post)) : null, c.atrasado ? h('span', {class: 'tag bad'}, 'atrasado') : null),
+    h('div', {class: 't'}, L.tituloPeca ? L.tituloPeca(c) : c.card),
+    h('div', {class: 'm'}, h('span', {class: 'tag cinza'}, c.formato || c.tipo || c.area), c.dias_na_etapa ? h('span', {class: 'd'}, `${c.dias_na_etapa}d nesta etapa`) : null));
+  return casca('Produção', 'O que está nos quadros da Débora e do editor, sem abrir o Trello', [
+      h('div', {class: 'vistas'}, ['Design', 'Edição de vídeo', 'Todos'].map((q) => h('button', {class: q === quadroProd ? 'on' : null, onclick: () => { quadroProd = q; rotear(); }}, h('span', {}, q === 'Design' ? 'Débora (design)' : q === 'Edição de vídeo' ? 'Editor (vídeo)' : 'Todos')))),
+      h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
+    revisar.length ? h('div', {class: 'card rv-fila'}, h('h2', {}, ic('eye', 16), `Para você revisar (${revisar.length})`),
+      h('div', {class: 'sub'}, 'Prontas na "Aprovação interna". Abra, veja a arte e mande para o cliente ou devolva com o ajuste.'),
+      h('div', {class: 'rv-grid'}, revisar.map((c) => h('button', {class: 'rv-item', onclick: () => revisarCard(c)}, capa(c),
+        h('div', {class: 'rv-info'}, h('b', {}, nomeCliente(c.cliente)), h('span', {}, L.tituloPeca ? L.tituloPeca(c) : c.card), h('small', {class: 'muted num'}, `${c.formato || c.area}${c.data_post ? ' · posta ' + L.fmtData(c.data_post) : ''}`)))))) :
+      h('div', {class: 'card rv-fila'}, h('h2', {}, ic('circle-check', 16), 'Nada esperando a sua revisão'), h('div', {class: 'sub'}, 'Quando a Débora ou o editor colocarem uma peça em "Aprovação interna", ela aparece aqui.')),
+    esperando.length ? h('div', {class: 'card sec'}, h('h2', {}, ic('link', 16), 'Prontas para o cliente aprovar'), h('div', {class: 'sub'}, 'Clientes com peças em "Aprovação do Cliente". Gere o link e mande pelo WhatsApp.'),
+      h('div', {class: 'rv-links'}, esperando.map((cl) => h('button', {class: 'btn sec', onclick: () => gerarLinkCliente(cl)}, ic('send', 14), `${nomeCliente(cl)} · ${cards.filter((c) => c.cliente === cl && c.etapa === 'Aguardando cliente').length}`)))) : null,
+    h('div', {class: 'sec'}, quadro(COLS.map(([t, cor]) => ({titulo: t, cor, itens: cards.filter((c) => c.etapa === t).sort((a, b) => (a.data_post || '9').localeCompare(b.data_post || '9'))})), cartao)));
+}
+
 function telaSemana() {
   const {cp, hoje} = estado;
   const ativos = estado.clientes.filter((c) => c.ativo !== false);
@@ -1654,7 +1742,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/financeiro': telaFinanceiro, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/financeiro': telaFinanceiro, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);
