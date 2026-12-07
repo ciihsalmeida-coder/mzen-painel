@@ -45,6 +45,7 @@ function blocoMidia(p) {
     : h('div', {style: 'background:#fff;padding:24px'}, h('a', {class: 'btn', href: m.src, target: '_blank', rel: 'noopener'}, ic('file-text'), 'Abrir PDF · ' + m.nome)));
   if (drive) itens.push(h('div', {}, h('iframe', {src: `https://drive.google.com/file/d/${drive[1]}/preview`, allow: 'autoplay', loading: 'lazy', title: 'Arte da peça'})));
   if (!itens.length) {
+    if (/artigo/i.test(p.formato || '') && !p.link_peca) return null; // artigo é só texto
     return p.link_peca
       ? h('div', {class: 'sem-arte'}, ic('external-link'), h('span', {style: 'flex:1'}, 'A arte está em outro site.'), h('a', {class: 'btn', href: p.link_peca, target: '_blank', rel: 'noopener'}, 'Ver a arte'))
       : (p.midias || []).some((m) => m.grande)
