@@ -82,7 +82,9 @@ async function avisarEquipe(link, nome, feitas) {
         else {
           await moverCard(card, ['Ajustes e Alteração', 'Ajustes']);
           const membros = await trelloW(`cards/${card}/members`, {params: {fields: 'username'}}).catch(() => []);
-          const marca = membros.map((m) => '@' + m.username).join(' ');
+          // Sempre marca quem faz a peça (Débora no design), mesmo se ela não estiver no card
+          const fixo = area(d) === 'Design' ? (process.env.TRELLO_USUARIO_DESIGN || 'deborasamiarodriguessantana') : process.env.TRELLO_USUARIO_EDITOR;
+          const marca = [...new Set([fixo, ...membros.map((m) => m.username)].filter(Boolean))].map((u) => '@' + u).join(' ');
           await comentarCard(card, `${marca ? marca + ' ' : ''}Pedido de ajuste do cliente (${nome}, pelo link de aprovação):\n\n${String(d.comentario || '').slice(0, 2000)}`);
           noTrello[d.id] = true;
         }
