@@ -1,7 +1,7 @@
 // Página pública de aprovação: o cliente abre /aprovar.html?t=TOKEN, sem login.
 // GET  ?t=TOKEN            → peças do calendário enviadas para aprovação
 // POST {t, decisoes:[{id, decisao:'aprovado'|'ajuste', comentario}], nome}
-import {db, enviarEmail, esc, json, corpo, linkValido, anexosDoCard, trelloTokenEscrita, moverCard, comentarCard} from './_util.js';
+import {db, enviarEmail, esc, json, corpo, linkValido, anexosDoCard, trelloTokenEscrita, trelloW, moverCard, comentarCard} from './_util.js';
 import {avisar} from './_push.js';
 
 // Arte de cada peça vinda do Trello: as imagens/vídeos anexados no card, servidos por /api/peca
@@ -60,7 +60,7 @@ async function avisarEquipe(link, nome, feitas) {
   const ajustes = feitas.filter((d) => d.decisao === 'ajuste'), oks = feitas.filter((d) => d.decisao === 'aprovado');
   const ids = feitas.map((d) => d.id).join(',');
   const [posts, cards, equipe] = await Promise.all([
-    db(`calendario?id=in.(${ids})&select=id,data,tema,formato`).catch(() => []),
+    db(`calendario?id=in.(${ids})&select=id,data,tema,formato,link_peca`).catch(() => []),
     db(`cards?id=in.(${feitas.filter((d) => d.id.startsWith('tr-')).map((d) => d.id.slice(3)).join(',') || 'x'})&select=id,area`).catch(() => []),
     db('equipe?select=email,nome,papel').catch(() => [])]);
   const peca = Object.fromEntries(posts.map((p) => [p.id, p]));
@@ -68,6 +68,32 @@ async function avisarEquipe(link, nome, feitas) {
   const rotulo = (d) => `${(peca[d.id]?.data || '').slice(8, 10)}/${(peca[d.id]?.data || '').slice(5, 7)} · ${peca[d.id]?.tema || 'Peça'}`;
   const barra = '<div style="height:5px;background:linear-gradient(90deg,#7B2BE9,#4A78E2,#2DB7E0)"></div>';
   const verApp = process.env.APP_URL ? `<p><a href="${process.env.APP_URL}#/calendario/${encodeURIComponent(link.cliente)}">Ver no app</a></p>` : '';
+
+  // Trello: o ajuste vai escrito no próprio card da peça (o que veio do quadro, ou o card colado no link da peça),
+  // marcando quem está no card para o Trello avisar. Aprovado → "Aprovado pelo cliente".
+  const cardDe = (d) => d.id.startsWith('tr-') ? d.id.slice(3) : ((peca[d.id]?.link_peca || '').match(/trello\.com\/c\/([\w-]+)/) || [])[1];
+  const noTrello = {};
+  if (trelloTokenEscrita()) {
+    await Promise.all(feitas.map(async (d) => {
+      const card = cardDe(d);
+      if (!card) return;
+      try {
+        if (d.decisao === 'aprovado') await moverCard(card, ['Aprovado pelo cliente', 'Aprovados']);
+        else {
+          await moverCard(card, ['Ajustes e Alteração', 'Ajustes']);
+          const membros = await trelloW(`cards/${card}/members`, {params: {fields: 'username'}}).catch(() => []);
+          const marca = membros.map((m) => '@' + m.username).join(' ');
+          await comentarCard(card, `${marca ? marca + ' ' : ''}Pedido de ajuste do cliente (${nome}, pelo link de aprovação):\n\n${String(d.comentario || '').slice(0, 2000)}`);
+          noTrello[d.id] = true;
+        }
+        const [e] = await db(`espelhos?card_origem=eq.${card}&select=card_cliente`).catch(() => []);
+        if (e) {
+          await moverCard(e.card_cliente, d.decisao === 'aprovado' ? ['Aprovados', 'Aprovado'] : ['Em alteração', 'Alterar', 'Ajustes']).catch(() => null);
+          await db(`espelhos?card_origem=eq.${card}`, {method: 'PATCH', body: {situacao: d.decisao === 'aprovado' ? 'aprovado' : 'ajuste', atualizado_em: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
+        }
+      } catch (e) { console.error('Trello', card, e.message); }
+    }));
+  }
 
   // Ajustes: um aviso para cada pessoa que faz as peças (Débora no design, editor no vídeo)
   const porArea = {};
@@ -80,8 +106,9 @@ async function avisarEquipe(link, nome, feitas) {
     if (para.length) {
       const html = `<div style="font-family:Arial,sans-serif;max-width:600px">${barra}
         <h2>${esc(link.cliente)} pediu ajuste em ${lista.length} ${lista.length === 1 ? 'peça' : 'peças'}</h2>
-        <p>Pedido feito por ${esc(nome)} pelo link de aprovação. O card já está em "Ajustes" no Trello, com o comentário.</p>
-        ${lista.map((d) => `<p style="border-left:3px solid #F5A524;padding-left:10px"><b>${esc(rotulo(d))}</b><br>${esc(d.comentario)}</p>`).join('')}${verApp}</div>`;
+        <p>Pedido feito por ${esc(nome)} pelo link de aprovação.</p>
+        ${lista.map((d) => `<p style="border-left:3px solid #F5A524;padding-left:10px"><b>${esc(rotulo(d))}</b><br>${esc(d.comentario)}<br>
+          <small style="color:#666">${noTrello[d.id] ? `No Trello: card movido para "Ajustes", com este comentário. <a href="https://trello.com/c/${esc(cardDe(d))}">Abrir o card</a>` : 'Esta peça não tem card do Trello ligado: abra o card e cole o ajuste.'}</small></p>`).join('')}${verApp}</div>`;
       await enviarEmail({para, assunto: `Ajuste · ${link.cliente} · ${lista.length} ${lista.length === 1 ? 'peça' : 'peças'}`, html}).catch(() => {});
     }
     await avisar({nomes: [re.source]}, {titulo: `Ajuste: ${link.cliente}`, tag: 'ajuste-' + link.cliente,
