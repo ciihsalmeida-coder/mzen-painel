@@ -79,6 +79,23 @@ export default async function handler(req, res) {
       await db(`cards?id=eq.${b.card}`, {method: 'PATCH', body: {etapa, desde: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
       return json(res, 200, {ok: true, lista, espelho: espelho?.ok ? espelho.copiados : 0});
     }
+    if (op === 'movimentos') {   // o que mexeu hoje nos quadros (ao vivo, direto do Trello)
+      const k = trelloKey(), t = trelloToken();
+      if (!k || !t) return json(res, 400, {erro: 'Falta a chave do Trello.'});
+      const desde = new Date(new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10) + 'T03:00:00Z').toISOString();
+      const clientes = await db('clientes?trello_quadro=not.is.null&select=nome,trello_quadro').catch(() => []);
+      const quadros = [...Object.entries(QUADROS_TRELLO).map(([area, id]) => ({id, area})), ...clientes.map((c) => ({id: c.trello_quadro, area: 'Quadro do cliente', cliente: c.nome}))];
+      const lotes = await Promise.all(quadros.map(async (q) => {
+        const r = await fetch(`https://api.trello.com/1/boards/${q.id}/actions?filter=updateCard:idList,commentCard,createCard,addAttachmentToCard&since=${desde}&limit=200&memberCreator_fields=fullName&key=${k}&token=${t}`);
+        if (!r.ok) return [];
+        return (await r.json()).map((a) => ({id: a.id, data: a.date, quem: a.memberCreator?.fullName || '—', quadro: q.area, clienteQuadro: q.cliente || null,
+          tipo: a.type === 'commentCard' ? 'comentou' : a.type === 'createCard' ? 'criou' : a.type === 'addAttachmentToCard' ? 'anexou' : 'moveu',
+          card: a.data?.card?.name || '', cardId: a.data?.card?.id || null, link: a.data?.card?.shortLink ? 'https://trello.com/c/' + a.data.card.shortLink : null,
+          de: a.data?.listBefore?.name || null, para: a.data?.listAfter?.name || a.data?.list?.name || null,
+          texto: a.type === 'commentCard' ? String(a.data?.text || '').slice(0, 280) : a.type === 'addAttachmentToCard' ? a.data?.attachment?.name || '' : null}));
+      }));
+      return json(res, 200, {ok: true, desde, itens: lotes.flat().sort((a, b) => (a.data < b.data ? 1 : -1)).slice(0, 150)});
+    }
     if (op === 'espelho-previa') { const b = await corpo(req); const r = await previaEspelho(b.cliente); return json(res, r.erro ? 400 : 200, r); }
     if (op === 'espelhar') {   // copia para o quadro do cliente as peças que estão esperando a aprovação dele
       const b = await corpo(req);

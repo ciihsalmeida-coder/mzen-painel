@@ -1059,6 +1059,60 @@ function recadosDaEquipe() {
 
 // Resumo do dia: tudo que aconteceu num dia, em linguagem simples
 let diaResumo = null;
+// ---------- Agora: o que mexeu hoje nos quadros, ao vivo, numa frase por movimento ----------
+let movCache = null, movTimer = null;
+const DESTINO = (lista) => /^aprovad/i.test(lista || '') ? ['ok', 'circle-check'] : /ajuste|altera/i.test(lista || '') ? ['warn', 'refresh']
+  : /aprova[çc][ãa]o do cliente|para aprova/i.test(lista || '') ? ['azul', 'send'] : /aprova[çc][ãa]o interna/i.test(lista || '') ? ['roxo', 'eye']
+  : /postad|conclu/i.test(lista || '') ? ['ok', 'check-check'] : /agendad|programa/i.test(lista || '') ? ['ok', 'calendar'] : ['', 'arrow-right'];
+function movimentosAgora() {
+  const box = h('div', {class: 'card agora'}, h('p', {class: 'muted'}, 'Lendo o Trello…'));
+  const carregar = async () => {
+    try {
+      if (DEMO) movCache = {itens: [{data: new Date().toISOString(), quem: 'Débora Sâmia', tipo: 'moveu', card: '07/12 FIRST - Aeroporto de Guarulhos', de: 'Ajustes e Alteração', para: 'Aprovados', quadro: 'Design'},
+        {data: new Date().toISOString(), quem: 'Débora Sâmia', tipo: 'comentou', card: '07/12 FIRST - Aeroporto de Guarulhos', texto: '@luana88138451 ajuste para story feito', quadro: 'Design'}]};
+      else { const r = await fetch('/api/diag?op=movimentos', {headers: {Authorization: `Bearer ${sessao.access_token}`}}); movCache = await r.json(); if (!r.ok) throw new Error(movCache.erro); }
+      desenhar();
+    } catch (e) { box.replaceChildren(h('div', {class: 'ag-cab'}, h('h2', {}, ic('zap', 16), 'Agora'), h('span', {class: 'muted f'}, 'Não consegui ler o Trello: ' + e.message))); }
+  };
+  const quemCurto = (n) => String(n || '').split(' ')[0];
+  const nomeCard = (c) => { const cl = L.cliente(c); const t = L.tiraData(c).replace(new RegExp('^\\s*' + cl + '\\s*[-·|]?\\s*', 'i'), '').trim(); return [cl && L.ehCliente(cl) ? nomeCliente(cl) : null, t || null].filter(Boolean).join(' · '); };
+  let todos = false;
+  const desenhar = () => {
+    const itens = (movCache?.itens || []).filter((a) => a.card);
+    // movimentos do mesmo card no mesmo minuto viram uma linha só
+    const linhas = [];
+    for (const a of itens) { const u = linhas[linhas.length - 1];
+      if (u && u.card === a.card && u.quem === a.quem && Math.abs(new Date(u.data) - new Date(a.data)) < 5 * 60e3) u.extra.push(a); else linhas.push({...a, extra: []}); }
+    const mostrar = todos ? linhas : linhas.slice(0, 8);
+    const frase = (a) => {
+      const partes = [a, ...a.extra];
+      const mv = partes.find((x) => x.tipo === 'moveu'), cm = partes.find((x) => x.tipo === 'comentou'), an = partes.find((x) => x.tipo === 'anexou'), cr = partes.find((x) => x.tipo === 'criou');
+      const [cor, icone] = DESTINO(mv?.para);
+      return h('li', {class: 'ag-l ag-' + (cor || 'n')},
+        h('span', {class: 'ag-h num'}, new Date(a.data).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})),
+        h('span', {class: 'ag-ic'}, ic(mv ? icone : cm ? 'message-square' : an ? 'image' : 'plus', 15)),
+        h('div', {class: 'ag-t'},
+          h('div', {}, h('b', {}, quemCurto(a.quem)), ' ',
+            mv ? ['levou ', h('b', {}, nomeCard(a.card)), ' para ', h('span', {class: 'tag ' + cor}, mv.para)] : cr ? ['criou ', h('b', {}, nomeCard(a.card)), cr.para ? ` em ${cr.para}` : '']
+              : an ? ['anexou arte em ', h('b', {}, nomeCard(a.card))] : ['comentou em ', h('b', {}, nomeCard(a.card))],
+            mv && an ? ' com arte anexada' : '', a.quadro === 'Quadro do cliente' ? h('span', {class: 'muted'}, ' · no quadro do cliente') : ''),
+          cm ? h('div', {class: 'ag-c'}, '“' + cm.texto.replace(/@\w+/g, (m) => m.includes('luana') ? '@Luana' : m.includes('debora') ? '@Débora' : m.includes('cilene') ? '@você' : m) + '”') : null),
+        a.link ? h('a', {class: 'ic-btn', href: a.link, target: '_blank', rel: 'noopener', title: 'Abrir no Trello'}, ic('external-link', 14)) : null);
+    };
+    const n = (re) => linhas.filter((a) => [a, ...a.extra].some((x) => x.tipo === 'moveu' && re.test(x.para || ''))).length;
+    box.replaceChildren(
+      h('div', {class: 'ag-cab'}, h('h2', {}, ic('zap', 16), 'Agora'), h('span', {class: 'muted f'}, `o que mexeu hoje nos quadros · atualiza sozinho a cada minuto`),
+        h('div', {class: 'ag-nums'}, h('span', {class: 'tag ok'}, `aprovadas: ${n(/^aprovad/i)}`), h('span', {class: 'tag warn'}, `em ajuste: ${n(/ajuste|altera/i)}`), h('span', {class: 'tag azul'}, `foram ao cliente: ${n(/aprova[çc][ãa]o do cliente|para aprova/i)}`))),
+      linhas.length ? h('ul', {class: 'ag-lista'}, mostrar.map(frase)) : h('p', {class: 'muted'}, 'Nada mexeu nos quadros hoje ainda.'),
+      ...(linhas.length > 8 ? [h('button', {class: 'link', onclick: () => { todos = !todos; desenhar(); }}, todos ? 'Mostrar menos' : `Ver tudo (${linhas.length})`)] : []));
+  };
+  if (movCache) desenhar();
+  carregar();
+  clearInterval(movTimer);
+  movTimer = setInterval(() => { if (document.body.contains(box)) carregar(); else clearInterval(movTimer); }, 60e3);
+  return box;
+}
+
 function resumoDoDia() {
   const hoje = estado.hoje; const d = diaResumo || hoje;
   const [linha] = L.diario(estado.fechamentos, estado.checkins, estado.posts, estado.cp, estado.calendario, d, 1);
@@ -1117,7 +1171,7 @@ function telaDiario() {
   const fechados = dias.filter((d) => d.fechamento).length;
   const prev = L.previstosDoDia(estado.cp, estado.calendario, estado.posts, estado.hoje);
   return casca('Resumo do dia', 'O que aconteceu em cada dia: o que a Luana fez, o que andou no Trello e o que foi ao ar', [h('a', {class: 'btn sec', href: '#/luana'}, 'Ver a tela da Luana')],
-    recadosDaEquipe(), resumoDoDia(),
+    diaResumo ? null : movimentosAgora(), recadosDaEquipe(), resumoDoDia(),
     h('div', {class: 'grid g4 sec'},
       kpi('Dias fechados', `${fechados}/${dias.length}`, 'dias úteis desde que o fechamento começou', 'var(--grad)', fechados < dias.length ? 'warn' : 'ok'),
       kpi('Hoje', prev.length, prev.filter((i) => i.atrasado).length + ' atrasados de outros dias', 'var(--warn)'),

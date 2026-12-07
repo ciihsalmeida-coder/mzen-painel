@@ -658,3 +658,16 @@ tbody tr{transition:background var(--t)} tbody tr:hover td{background:var(--sub)
 .vid-etapas{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
 details.card>summary{cursor:pointer;list-style:none;display:flex;gap:4px;align-items:center}details.card>summary::-webkit-details-marker{display:none}
 details.card[open]>summary{margin-bottom:10px}
+/* Agora: movimentos de hoje nos quadros */
+.agora{border-left:3px solid var(--roxo)}
+.ag-cab{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}.ag-cab h2{margin:0;display:flex;gap:6px;align-items:center}
+.ag-nums{display:flex;gap:6px;margin-left:auto}
+.ag-lista{list-style:none;margin:0;padding:0}
+.ag-l{display:grid;grid-template-columns:44px 26px 1fr auto;gap:8px;align-items:start;padding:8px 0;border-top:1px solid var(--line)}
+.ag-l:first-child{border-top:0}
+.ag-h{font-size:12px;color:var(--muted);padding-top:2px}
+.ag-ic{width:24px;height:24px;border-radius:99px;display:flex;align-items:center;justify-content:center;background:#F1F0F5;color:var(--muted)}
+.ag-ok .ag-ic{background:var(--ok-bg);color:var(--ok)}.ag-warn .ag-ic{background:var(--warn-bg);color:var(--warn)}.ag-azul .ag-ic{background:#E8EEFB;color:#3157B5}.ag-roxo .ag-ic{background:#F1EAFD;color:var(--roxo)}
+.ag-t{font-size:13.5px;line-height:1.45}.ag-t .tag{margin-left:2px}
+.ag-c{margin-top:3px;font-size:13px;color:var(--muted);background:#FAFAFB;border-left:2px solid var(--line);padding:4px 8px;border-radius:4px}
+.tag.azul{background:#E8EEFB;color:#3157B5}
