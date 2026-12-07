@@ -919,6 +919,12 @@ function telaLuana() {
     recados.length ? h('div', {class: 'recados'}, recados.map((r) => h('div', {class: 'recado'}, h('span', {class: 'pin'}, '📌'),
       h('div', {}, h('b', {}, `Recado de ${r.de || 'Cilene'}`), h('div', {}, r.texto), h('div', {class: 'muted f'}, new Date(r.criado_em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}))),
       souLuana() || DEMO ? h('button', {class: 'btn sec', onclick: async () => { if (DEMO) return toast('Modo demonstração.'); await sb.from('recados').update({lido_em: new Date().toISOString()}).eq('id', r.id); await carregarDados(); rotear(); }}, 'Li ✓') : null))) : null,
+    h('div', {class: 'grid g2 luana-topo', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('h2', {}, ic('flame', 16), `Urgências e missões de hoje (${pend.length})`), h('div', {class: 'sub'}, 'O que está atrasado vem primeiro. Faça no Trello e clique em Feito. O XP de verdade entra na próxima leitura do Trello.'),
+        pend.length ? h('div', {class: 'missoes'}, pend.map(missao)) : h('div', {class: 'vitoria'}, h('div', {class: 'trofeu'}, '🏆'), h('b', {}, 'Todas as missões de hoje concluídas!'), h('div', {class: 'muted'}, 'O feed agradece.')),
+        feitas.size ? h('p', {class: 'muted f', style: {marginTop: '10px'}}, `${feitas.size} ${feitas.size === 1 ? 'missão concluída' : 'missões concluídas'} hoje. `, h('a', {href: '#', onclick: (e) => { e.preventDefault(); localStorage.removeItem(chaveFeitas()); rotear(); }}, 'desfazer')) : null),
+      h('div', {class: 'card'}, h('h2', {}, ic('history', 16), 'Movimentação no Trello'), j.eventos.length ? h('ul', {class: 'eventos'}, j.eventos.map((e) => h('li', {}, h('span', {class: 'xp'}, '+' + e.xp), e.texto,
+          h('span', {class: 'muted f'}, ' · ' + new Date(e.data).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'}))))) : h('p', {class: 'muted'}, 'Nada ainda nos últimos 30 dias.'))),
     blocoFechamento(),
     paraCilene,
     h('div', {class: 'hero-game'},
@@ -932,16 +938,10 @@ function telaLuana() {
     blocoCarteira(),
     blocoConferencia(),
     h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
-      h('div', {class: 'card'}, h('h2', {}, `Missões de hoje (${pend.length})`), h('div', {class: 'sub'}, 'O que está atrasado vem primeiro. Faça no Trello e clique em Feito. O XP de verdade entra na próxima leitura do Trello.'),
-        pend.length ? h('div', {class: 'missoes'}, pend.map(missao)) : h('div', {class: 'vitoria'}, h('div', {class: 'trofeu'}, '🏆'), h('b', {}, 'Todas as missões de hoje concluídas!'), h('div', {class: 'muted'}, 'O feed agradece.')),
-        feitas.size ? h('p', {class: 'muted f', style: {marginTop: '10px'}}, `${feitas.size} ${feitas.size === 1 ? 'missão concluída' : 'missões concluídas'} hoje. `, h('a', {href: '#', onclick: (e) => { e.preventDefault(); localStorage.removeItem(chaveFeitas()); rotear(); }}, 'desfazer')) : null),
-      h('div', {},
-        h('div', {class: 'card'}, h('h2', {}, 'XP da semana'), h('div', {class: 'semana-xp'}, j.semana.map((d, i) => h('div', {class: 'col'},
+      h('div', {class: 'card'}, h('h2', {}, 'XP da semana'), h('div', {class: 'semana-xp'}, j.semana.map((d, i) => h('div', {class: 'col'},
           h('span', {class: 'n'}, d.xp || ''), h('b', {style: {'--h': Math.max(4, 90 * d.xp / maxDia) + 'px', animationDelay: i * 70 + 'ms'}}), h('span', {}, DS[L.dia(d.dia).getUTCDay()]))))),
-        h('div', {class: 'card sec'}, h('h2', {}, 'Conquistas'), h('div', {class: 'conquistas'}, j.conquistas.map((c) => h('div', {class: 'conq ' + (c.ok ? 'on' : ''), title: c.desc},
-          h('div', {class: 'ci'}, c.icone), h('b', {}, c.nome), h('div', {class: 'muted f'}, c.desc))))),
-        h('div', {class: 'card sec'}, h('h2', {}, 'Últimas jogadas'), j.eventos.length ? h('ul', {class: 'eventos'}, j.eventos.map((e) => h('li', {}, h('span', {class: 'xp'}, '+' + e.xp), e.texto,
-          h('span', {class: 'muted f'}, ' · ' + new Date(e.data).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'}))))) : h('p', {class: 'muted'}, 'Nada ainda nos últimos 30 dias.')))),
+      h('div', {class: 'card'}, h('h2', {}, 'Conquistas'), h('div', {class: 'conquistas'}, j.conquistas.map((c) => h('div', {class: 'conq ' + (c.ok ? 'on' : ''), title: c.desc},
+          h('div', {class: 'ci'}, c.icone), h('b', {}, c.nome), h('div', {class: 'muted f'}, c.desc)))))),
     h('div', {class: 'card sec'}, h('h2', {}, 'Radar Comex 📡'), h('div', {class: 'sub'}, 'O que está acontecendo no comércio exterior. Bom para pauta e para puxar assunto com o cliente.'), radarComex(10)),
     caixaRecado,
     h('details', {class: 'card sec regras'}, h('summary', {}, 'Como ganho XP?'),
@@ -1392,7 +1392,9 @@ function telaProducao() {
 }
 
 // ---------------- Linha do tempo: cada peça como barra, uma linha por pessoa ----------------
-let linhaIni = null, linhaDias = 14, linhaCli = '';
+let linhaIni = null, linhaDias = 14, linhaCli = '', linhaMes = null;
+const linhaAbertos = new Set();
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const ETAPA_COR = {'Na fila': 'fila', 'Em produção': 'prod', 'Ajustes': 'ajuste', 'Aprovação interna': 'interna', 'Aguardando cliente': 'cliente',
   'Aprovado, falta postar': 'ok', 'Agendado': 'ok', 'Postado': 'ok'};
 const LEGENDA_LINHA = [['fila', 'Na fila'], ['prod', 'Em produção'], ['ajuste', 'Em ajuste'], ['interna', 'Sua revisão'], ['cliente', 'Com o cliente'], ['ok', 'Aprovado / agendado']];
@@ -1436,6 +1438,42 @@ function telaLinha() {
       h('div', {class: 'ln-quem'}, avatar('Luana'), h('div', {}, h('b', {}, 'Luana'), h('small', {}, 'Social media'), h('small', {class: 'ok'}, `${bs.reduce((s, x) => s + x.q, 0)} posts no período`))),
       ...celulas(1), ...bs.map((x) => h('div', {class: 'ln-bar ln-ok', style: {gridColumn: `${x.i + 2} / ${x.i + 3}`, gridRow: 1}, title: agendados(x.d).map((c) => nomeCliente(c.cliente)).join(', ')},
         h('b', {class: 'num'}, x.q), h('span', {}, x.q === 1 ? 'post' : 'posts')))); })();
+  // Mês: calendário mensal (semanas em linhas), cada peça no dia da postagem
+  if (n === 28) {
+    linhaMes ||= hoje.slice(0, 8) + '01';
+    const m0 = linhaMes, ano = +m0.slice(0, 4), mes = +m0.slice(5, 7);
+    const ultimo = new Date(ano, mes, 0).getDate();
+    const gIni = segundaDe(m0), gFim = somaDias(segundaDe(somaDias(m0, ultimo - 1)), 6);
+    const dl = Array.from({length: entreDias(gIni, gFim) + 1}, (_, i) => somaDias(gIni, i));
+    const diaDe = (c) => c.data_post || (c.etapa !== 'Postado' ? hoje : null);
+    const todas = estado.cp.filter((c) => doCli(c) && ETAPA_COR[c.etapa]);
+    const porDia = {}; for (const c of todas) { const d = diaDe(c); if (d && d >= gIni && d <= gFim) (porDia[d] ||= []).push(c); }
+    const ordem = Object.keys(ETAPA_COR);
+    const chip = (c) => h('button', {class: 'mc-chip ln-' + ETAPA_COR[c.etapa], title: `${nomeCliente(c.cliente)} · ${L.tituloPeca ? L.tituloPeca(c) : c.card} · ${c.etapa}${c.data_post ? '' : ' · sem data de postagem'}`, onclick: () => revisarCard(c)},
+      h('i', {class: 'mc-quem'}, c.area === 'Edição de vídeo' ? 'E' : 'D'), h('b', {}, nomeCliente(c.cliente)), h('span', {}, L.tituloPeca ? L.tituloPeca(c) : c.card));
+    const celula = (d) => { const l = (porDia[d] || []).sort((x, y) => ordem.indexOf(x.etapa) - ordem.indexOf(y.etapa)); const aberto = linhaAbertos.has(d);
+      const fora = d.slice(0, 7) !== m0.slice(0, 7), sem = new Date(d + 'T12:00:00').getDay();
+      return h('div', {class: 'mc-dia' + (fora ? ' fora' : '') + ([0, 6].includes(sem) ? ' fds' : '') + (d === hoje ? ' hoje' : '') + (l.length ? '' : ' vaz')},
+        h('div', {class: 'mc-num'}, h('b', {class: 'num'}, d.slice(8)), h('small', {}, ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][sem]), l.length ? h('small', {class: 'mc-q'}, l.length) : null),
+        ...(aberto ? l : l.slice(0, 4)).map(chip),
+        l.length > 4 ? h('button', {class: 'mc-mais', onclick: () => { aberto ? linhaAbertos.delete(d) : linhaAbertos.add(d); rotear(); }}, aberto ? 'mostrar menos' : `+${l.length - 4} mais`) : null); };
+    const moverMes = (k) => { const d = new Date(ano, mes - 1 + k, 1); linhaMes = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; rotear(); };
+    const clientesM = [...new Set(estado.cp.filter((c) => L.ehCliente(c.cliente)).map((c) => c.cliente))].sort();
+    const noMes = todas.filter((c) => (diaDe(c) || '').slice(0, 7) === m0.slice(0, 7)).length;
+    return casca('Linha do tempo', 'Mês: cada peça aparece no dia da postagem. Sem data de postagem, fica no dia de hoje.', [
+        h('select', {class: 'ln-sel', 'aria-label': 'Cliente', onchange: (e) => { linhaCli = e.target.value; rotear(); }},
+          h('option', {value: ''}, 'Todos os clientes'), clientesM.map((c) => h('option', {value: c, selected: c === linhaCli || null}, nomeCliente(c)))),
+        h('button', {class: 'btn sec', onclick: sincronizarAgora}, ic('refresh', 14), 'Atualizar do Trello')],
+      h('div', {class: 'ln-barra'},
+        h('div', {class: 'ln-vistas', role: 'group', 'aria-label': 'Período'}, [[7, 'Semana'], [14, '2 semanas'], [28, 'Mês']].map(([q, t]) => h('button', {class: q === linhaDias ? 'on' : null, 'aria-pressed': String(q === linhaDias), onclick: () => { linhaDias = q; rotear(); }}, t))),
+        h('div', {class: 'ln-nav'}, h('button', {'aria-label': 'Mês anterior', onclick: () => moverMes(-1)}, ic('chevron-left', 16)),
+          h('b', {}, `${MESES[mes - 1][0].toUpperCase() + MESES[mes - 1].slice(1)} ${ano}`), h('button', {'aria-label': 'Próximo mês', onclick: () => moverMes(1)}, ic('chevron-right', 16)),
+          m0.slice(0, 7) !== hoje.slice(0, 7) ? h('button', {class: 'ln-hojebtn', onclick: () => { linhaMes = null; rotear(); }}, 'Hoje') : null),
+        h('span', {class: 'muted', style: {fontSize: '13px'}}, `${noMes} ${noMes === 1 ? 'peça' : 'peças'} no mês`)),
+      h('div', {class: 'card mc'}, h('div', {class: 'mc-cab'}, ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((t) => h('div', {}, t))),
+        h('div', {class: 'mc-grade'}, dl.map(celula))),
+      h('div', {class: 'ln-leg'}, LEGENDA_LINHA.map(([k, t]) => h('span', {}, h('i', {class: 'ln-' + k}), t)), h('span', {}, h('i', {class: 'mc-quem'}, 'D'), 'Débora'), h('span', {}, h('i', {class: 'mc-quem'}, 'E'), 'Editor')));
+  }
   const vazio = pessoas.every((x) => !x.barras.length) && !luana.querySelector('.ln-bar');
   const mover = (k) => { linhaIni = somaDias(linhaIni, k * (linhaDias === 28 ? 28 : 7)); rotear(); };
   const clientes = [...new Set(estado.cp.filter((c) => L.ehCliente(c.cliente)).map((c) => c.cliente))].sort();
