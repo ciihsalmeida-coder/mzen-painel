@@ -132,7 +132,7 @@ const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada d
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
-const MENU_GESTAO = [['#/videos', 'Vídeos e nota HCX', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
+const MENU_GESTAO = [['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
 const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
@@ -1412,7 +1412,7 @@ const somaMes = (m, n) => { const d = new Date(m + '-01T12:00:00Z'); d.setUTCMon
 function telaFinanceiro() {
   const g = estado.g; mesFin ||= estado.hoje.slice(0, 7);
   const F = L.financeiroMes({mes: mesFin, ...g, contratos: contratosDoMes(mesFin), despesas: g.despesas, jobs: g.jobs || [], bonus: g.bonus || []});
-  const vidFin = POR_VIDEO.map((c) => [c, receitaVideo(c, mesFin)]).filter(([, r]) => r);
+  const vidFin = porVideo().map((c) => [c, receitaVideo(c, mesFin)]).filter(([, r]) => r && r.valor);
   const E = F.entradas, S = F.saidas, Rg = F.regra;
   const pessoas = [...new Set([...g.fornecedores.filter((f) => f.ativo !== false).map((f) => f.nome), ...estado.equipe.map((e) => (e.nome || '').split(' ')[0]).filter(Boolean)])];
   const clientes = [['', '—'], ...estado.clientes.map((c) => [c.nome, c.nome_exibicao || c.nome])];
@@ -1517,15 +1517,20 @@ function telaFinanceiro() {
 }
 
 // ---------- Vídeos: previsão da nota da HCX (cobrada por vídeo) e andamento dos vídeos de todos os clientes ----------
-const POR_VIDEO = ['HCX'];   // clientes que pagam por vídeo entregue
+// Clientes avulsos/freela que pagam por vídeo entregue: marcados em clientes.por_video (HCX vem marcado)
+const porVideo = () => { const xs = estado.clientes.filter((c) => c.por_video).map((c) => c.nome); return xs.length || estado.clientes.some((c) => 'por_video' in c) ? xs : ['HCX']; };
+const cfgVideo = (cliente) => estado.clientes.find((c) => c.nome === cliente) || {};
+// Desde quando o cliente é controlado aqui: vídeos com data antes disso já foram cobrados por fora
+const desdeVideo = (cliente) => cfgVideo(cliente).por_video_desde || (cliente === 'HCX' ? '2026-11-18' : null);
 const TIPOS_VIDEO = [['video', 'Vídeo / Reels / orgânico'], ['anuncio', 'Formato de anúncio'], ['corte', 'Corte de podcast'], ['captacao', 'Captação in loco'], ['outro', 'Outro']];
 const nomeTipoV = (t) => (TIPOS_VIDEO.find(([v]) => v === t) || [, t])[1];
 const ETAPAS_VID = ['Na fila', 'Em produção', 'Ajustes', 'Aprovação interna', 'Aguardando cliente', 'Aprovado, falta postar', 'Agendado', 'Postado'];
 const PRONTO = new Set(['Aprovado, falta postar', 'Agendado', 'Postado']);
-let cliVideos = 'HCX', vistaVid = 'nota';
-function precosVideo() {
-  const p = estado.g.parametros || {};
-  return {video: p.preco_video ?? 200, anuncio: p.preco_anuncio ?? 135, corte: p.preco_corte ?? 50, captacao: p.preco_captacao ?? 1700, outro: 0};
+let cliVideos = null, vistaVid = 'nota';
+// Preços: os do cliente (clientes.precos_video) ou, se não tiver, os padrões
+function precosVideo(cliente = cliVideos) {
+  const p = estado.g.parametros || {}, c = cfgVideo(cliente).precos_video || {};
+  return {video: c.video ?? p.preco_video ?? 200, anuncio: c.anuncio ?? p.preco_anuncio ?? 135, corte: c.corte ?? p.preco_corte ?? 50, captacao: c.captacao ?? p.preco_captacao ?? 1700, outro: 0};
 }
 // O que o nome do card sugere: anúncio conta um por formato (9:16, 1:1, 16:9, 4:5); captação, corte de podcast ou vídeo
 function sugerirItens(nome, P) {
@@ -1540,12 +1545,12 @@ const resumoItens = (itens) => (itens || []).map((i) => `${i.qtd}× ${nomeTipoV(
 
 // Linhas da nota de um cliente: cada card de vídeo + itens avulsos
 function linhasNota(cliente) {
-  const P = precosVideo(), reg = Object.fromEntries((estado.g.videos || []).map((v) => [v.id, v]));
-  const corte = String(estado.g.parametros?.videos_corte || 20261117).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+  const P = precosVideo(cliente), reg = Object.fromEntries((estado.g.videos || []).map((v) => [v.id, v]));
+  const desde = desdeVideo(cliente);
   const cards = estado.cp.filter((c) => c.area === 'Edição de vídeo' && c.cliente === cliente);
   const linhas = cards.map((c) => {
     const r = reg[c.id];
-    const antigo = !r && corte && c.data_post && c.data_post <= corte;
+    const antigo = !r && desde && c.data_post && c.data_post < desde;
     return {id: c.id, card: c, nome: L.tituloPeca ? L.tituloPeca(c) : c.card, data: c.data_post, etapa: c.etapa, link: c.link,
       itens: r?.itens?.length ? r.itens : sugerirItens(c.card, P), sugerido: !r?.itens?.length, nota: r?.nota || (antigo ? 'anterior' : null), obs: r?.obs || null};
   });
@@ -1556,10 +1561,15 @@ function linhasNota(cliente) {
 
 // Quanto o cliente que paga por vídeo deposita no mês: a nota do trabalho do mês anterior.
 // Dezembro recebe o trabalho de novembro; janeiro recebe a nota de dezembro (fechada ou, se ainda aberta, a previsão).
-const INICIO_VIDEOS = '2026-12';   // primeiro mês de trabalho controlado por esta tela; antes disso vale o contrato
+// Com contrato cadastrado, o mês em que começou pela metade ainda vale o contrato; sem contrato, conta desde o primeiro mês.
+function inicioVideo(cliente) {
+  const d = desdeVideo(cliente); if (!d) return '0000-00';
+  const temContrato = (estado.g.contratos || []).some((c) => c.cliente === cliente && +c.valor_mes);
+  return temContrato && d.slice(8, 10) !== '01' ? somaMes(d.slice(0, 7), 1) : d.slice(0, 7);
+}
 function receitaVideo(cliente, mesRecebe) {
   const trab = somaMes(mesRecebe, -1), atual = estado.hoje.slice(0, 7);
-  if (trab < INICIO_VIDEOS || trab > atual) return null;
+  if (trab < inicioVideo(cliente) || trab > atual) return null;
   const ls = linhasNota(cliente);
   const fechada = ls.filter((l) => l.nota === trab).reduce((s, l) => s + l.total, 0);
   const aberta = trab === atual ? ls.filter((l) => !l.nota).reduce((s, l) => s + l.total, 0) : 0;
@@ -1567,11 +1577,18 @@ function receitaVideo(cliente, mesRecebe) {
 }
 // Contratos do mês com o valor de quem paga por vídeo trocado pela nota correspondente
 function contratosDoMes(mes) {
-  return (estado.g.contratos || []).map((c) => {
-    if (!POR_VIDEO.includes(c.cliente)) return c;
+  const pv = porVideo();
+  const lista = (estado.g.contratos || []).map((c) => {
+    if (!pv.includes(c.cliente)) return c;
     const r = receitaVideo(c.cliente, mes);
     return r ? {...c, valor_mes: r.valor, porVideo: r} : c;
   });
+  // Freela sem contrato cadastrado: entra só pelo que a nota de vídeos dá
+  for (const cl of pv) if (!lista.some((c) => c.cliente === cl)) {
+    const r = receitaVideo(cl, mes);
+    if (r?.valor) lista.push({cliente: cl, valor_mes: r.valor, status: 'ativo', porVideo: r});
+  }
+  return lista;
 }
 
 async function salvarVideo(linha, mudancas) {
@@ -1634,7 +1651,7 @@ function fecharNota(abertas) {
   const atualizar = () => { soma.textContent = brl(abertas.filter((l) => marcados.has(l.id)).reduce((s, l) => s + l.total, 0)); };
   atualizar();
   const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '620px'}},
-    h('h2', {}, `Fechar a nota da ${nomeCliente(cliVideos)}`),
+    h('h2', {}, `Fechar a nota de ${nomeCliente(cliVideos)}`),
     h('p', {class: 'muted'}, 'Marque o que entra nesta nota. O que ficar de fora continua na previsão da próxima.'),
     h('div', {class: 'form'}, h('label', {}, h('span', {}, 'Mês do trabalho (o pagamento entra no Financeiro do mês seguinte)'), h('input', {type: 'month', value: mes, oninput: (e) => (mes = e.target.value)}))),
     h('div', {class: 'vid-fechar'}, abertas.map((l) => h('label', {class: 'vid-chk'},
@@ -1654,23 +1671,47 @@ function fecharNota(abertas) {
 
 function precosModal() {
   const P = precosVideo();
-  modalForm('Preços por vídeo', [
+  modalForm(`Preços por vídeo · ${nomeCliente(cliVideos)}`, [
     {k: 'preco_video', t: 'Vídeo editado / orgânico / Reels (R$)', v: P.video, tipo: 'number'},
     {k: 'preco_anuncio', t: 'Formato de anúncio (R$ por formato)', v: P.anuncio, tipo: 'number'},
     {k: 'preco_corte', t: 'Corte de podcast (R$)', v: P.corte, tipo: 'number'},
     {k: 'preco_captacao', t: 'Captação in loco (R$)', v: P.captacao, tipo: 'number'}],
     async (v) => {
-      const linhas = ['preco_video', 'preco_anuncio', 'preco_corte', 'preco_captacao'].map((k) => ({chave: k, valor: num(v[k])}));
-      linhas.forEach((l) => (estado.g.parametros[l.chave] = l.valor));
-      if (!DEMO) await salvar('parametros', linhas, 'chave');
-      toast('Preços salvos. Valem para os vídeos que você ainda não ajustou.'); rotear();
+      const precos = {video: num(v.preco_video), anuncio: num(v.preco_anuncio), corte: num(v.preco_corte), captacao: num(v.preco_captacao)};
+      await salvarCliVideo(cliVideos, {precos_video: precos});
+      toast('Preços salvos. Valem para os vídeos deste cliente que você ainda não ajustou.'); rotear();
+    });
+}
+
+async function salvarCliVideo(nome, campos) {
+  const c = estado.clientes.find((x) => x.nome === nome);
+  if (!DEMO) {
+    const {error} = c ? await sb.from('clientes').update(campos).eq('nome', nome) : await sb.from('clientes').insert({nome, nome_exibicao: nome, ...campos});
+    if (error) throw new Error(/column/.test(error.message) ? 'Falta rodar o SQL 012 no Supabase.' : error.message);
+  }
+  if (c) Object.assign(c, campos); else estado.clientes.push({nome, nome_exibicao: nome, ...campos});
+}
+// Marcar um cliente como avulso/freela que paga por vídeo (ou tirar)
+function clienteVideoModal() {
+  const vistos = estado.cp.filter((c) => c.area === 'Edição de vídeo' && L.ehCliente(c.cliente)).map((c) => c.cliente);
+  const nomes = [...new Set([...estado.clientes.map((c) => c.nome), ...vistos])].filter((n) => !porVideo().includes(n)).sort();
+  modalForm('Cliente que paga por vídeo', [
+    {k: 'nome', t: 'Cliente (como aparece no card do Trello)', v: '', opcoes: [['', '—'], ...nomes.map((n) => [n, nomeCliente(n)])]},
+    {k: 'novo', t: 'Ou digite um cliente novo', v: '', ph: 'ex.: CLINICA X'},
+    {k: 'desde', t: 'Controlar a partir de (vídeos antes disso já foram cobrados)', v: estado.hoje.slice(0, 8) + '01', tipo: 'date'}],
+    async (v) => {
+      const nome = (v.novo || v.nome || '').trim().toUpperCase();
+      if (!nome) throw new Error('Escolha ou digite o cliente.');
+      await salvarCliVideo(nome, {por_video: true, por_video_desde: v.desde || estado.hoje});
+      cliVideos = nome; toast(`${nomeCliente(nome)} agora entra nas notas por vídeo.`); rotear();
     });
 }
 
 function telaVideos() {
   const vidCards = estado.cp.filter((c) => c.area === 'Edição de vídeo' && L.ehCliente(c.cliente));
-  const clientesVid = [...new Set([...POR_VIDEO, ...vidCards.map((c) => c.cliente)])].sort();
-  const abas = h('div', {class: 'vistas'}, [['nota', 'Nota da HCX'], ['andamento', 'Andamento por cliente']].map(([v, t]) =>
+  const PV = porVideo();
+  const clientesVid = [...new Set([...PV, ...vidCards.map((c) => c.cliente)])].sort();
+  const abas = h('div', {class: 'vistas'}, [['nota', 'Notas por vídeo'], ['andamento', 'Andamento por cliente']].map(([v, t]) =>
     h('button', {class: v === vistaVid ? 'on' : null, onclick: () => { vistaVid = v; rotear(); }}, h('span', {}, t))));
   const acoes = [botaoOlho(), h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')];
 
@@ -1689,7 +1730,7 @@ function telaVideos() {
       Object.keys(porCli).length ? Object.entries(porCli).sort((a, b) => b[1].filter((c) => c.aberto).length - a[1].filter((c) => c.aberto).length).map(([cl, cs]) => {
         const conta = ETAPAS_VID.map((e) => [e, cs.filter((c) => c.etapa === e).length]).filter(([, n]) => n);
         return h('div', {class: 'card sec'},
-          h('div', {class: 'vid-cli-cab'}, h('h2', {}, nomeCliente(cl)), POR_VIDEO.includes(cl) ? h('span', {class: 'tag'}, 'cobra por vídeo') : null,
+          h('div', {class: 'vid-cli-cab'}, h('h2', {}, nomeCliente(cl)), PV.includes(cl) ? h('span', {class: 'tag'}, 'cobra por vídeo') : null,
             h('div', {class: 'vid-etapas'}, conta.map(([e, n]) => h('span', {class: 'tag ' + cor[e]}, `${e === 'Postado' ? 'Postados no mês' : e}: ${n}`)))),
           h('div', {class: 'tabela-lista'}, h('table', {}, h('thead', {}, h('tr', {}, ['Data', 'Vídeo', 'Etapa', 'Há quanto tempo', ''].map((t) => h('th', {}, t)))),
             h('tbody', {}, cs.sort((a, b) => ETAPAS_VID.indexOf(a.etapa) - ETAPAS_VID.indexOf(b.etapa) || (a.data_post || '').localeCompare(b.data_post || '')).map((c) =>
@@ -1701,7 +1742,10 @@ function telaVideos() {
   }
 
   // Nota do cliente que paga por vídeo
-  if (!clientesVid.includes(cliVideos)) cliVideos = POR_VIDEO[0];
+  if (!PV.includes(cliVideos)) cliVideos = PV[0] || null;
+  if (!cliVideos) return casca('Vídeos', 'Notas de quem paga por vídeo e o andamento de cada um', [abas, ...acoes],
+    h('div', {class: 'card sec'}, h('h2', {}, 'Nenhum cliente cobrado por vídeo'), h('p', {class: 'muted'}, 'Marque os clientes avulsos ou freela que pagam por vídeo entregue.'),
+      h('button', {class: 'btn', onclick: clienteVideoModal}, ic('plus', 14), 'Cliente por vídeo')));
   const linhas = linhasNota(cliVideos);
   const abertas = linhas.filter((l) => !l.nota);
   const prontas = abertas.filter((l) => l.avulso || PRONTO.has(l.etapa)), andando = abertas.filter((l) => !l.avulso && !PRONTO.has(l.etapa));
@@ -1720,7 +1764,8 @@ function telaVideos() {
   const P = precosVideo();
   return casca('Vídeos', 'Quanto vem na próxima nota de quem paga por vídeo, e o andamento de cada um', [abas, ...acoes],
     h('div', {class: 'vistas-linha'},
-      clientesVid.filter((c) => POR_VIDEO.includes(c)).length > 1 ? h('select', {onchange: (e) => { cliVideos = e.target.value; rotear(); }}, POR_VIDEO.map((c) => h('option', {value: c, selected: c === cliVideos}, nomeCliente(c)))) : h('b', {}, nomeCliente(cliVideos)),
+      h('select', {onchange: (e) => { cliVideos = e.target.value; rotear(); }}, PV.map((c) => h('option', {value: c, selected: c === cliVideos}, nomeCliente(c)))),
+      h('button', {class: 'btn sec', title: 'Marcar outro cliente avulso/freela que paga por vídeo', onclick: clienteVideoModal}, ic('plus', 14), 'Cliente por vídeo'),
       h('span', {class: 'resumo'}, `Vídeo ${brl(P.video)} · anúncio ${brl(P.anuncio)} por formato · corte ${brl(P.corte)} · captação ${brl(P.captacao)}`),
       h('button', {class: 'btn sec', onclick: precosModal}, ic('settings', 14), 'Preços'),
       h('button', {class: 'btn sec', onclick: () => editarItensVideo({id: null, avulso: true, nome: '', itens: [{tipo: 'captacao', qtd: 1, valor: P.captacao}]})}, ic('plus', 14), 'Item avulso'),
@@ -1735,8 +1780,14 @@ function telaVideos() {
       abertas.length ? tabela(abertas) : h('p', {class: 'muted'}, 'Nada pendente de cobrança.')),
     Object.keys(notas).sort().reverse().map((m) => h('details', {class: 'card sec'},
       h('summary', {}, h('b', {}, `Nota de ${nomeMes(m)}`), h('span', {class: 'muted'}, ` (recebe em ${nomeMes(somaMes(m, 1)).toLowerCase()})`), ' · ', h('span', {class: 'num'}, brl(soma(notas[m]))), h('span', {class: 'muted'}, ` · ${notas[m].length} itens`)),
-      tabela(notas[m], false))),
-    h('p', {class: 'muted f', style: {marginTop: '8px'}}, `Vídeos com data até ${L.fmtData(String(estado.g.parametros?.videos_corte || 20261117).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'))} já foram cobrados antes deste controle e não aparecem na previsão.`));
+      tabela(notas[m], false),
+      h('button', {class: 'btn sec', style: {marginTop: '8px'}, onclick: async (e) => {
+        if (!confirm(`Reabrir a nota de ${nomeMes(m)}? Os ${notas[m].length} itens voltam para a previsão da próxima nota.`)) return;
+        e.currentTarget.disabled = true;
+        try { for (const l of notas[m]) await salvarVideo(l, {nota: null}); toast('Nota reaberta.'); rotear(); } catch (err) { toast(err.message); } }}, ic('refresh', 14), 'Reabrir esta nota'))),
+    h('p', {class: 'muted f', style: {marginTop: '8px'}}, desdeVideo(cliVideos) ? `Vídeos com data antes de ${L.fmtData(desdeVideo(cliVideos))} já foram cobrados antes deste controle e não aparecem na previsão. ` : '',
+      h('button', {class: 'link', onclick: async () => { if (!confirm(`Tirar ${nomeCliente(cliVideos)} das notas por vídeo? Nada do que foi registrado é apagado.`)) return;
+        try { await salvarCliVideo(cliVideos, {por_video: false}); cliVideos = null; rotear(); } catch (err) { toast(err.message); } }}, `Tirar ${nomeCliente(cliVideos)} das notas por vídeo`)));
 }
 
 // ---------- Histórico: quem mudou o quê no financeiro e na gestão ----------
