@@ -296,6 +296,16 @@ async function avisosNoCelular() {
 
 const dataBRT = (iso) => new Date(iso).toLocaleDateString('sv-SE', {timeZone: 'America/Sao_Paulo'});
 
+// Atalhos do cliente: link de aprovação e os cards dele no Trello (quadro filtrado pelo nome)
+function botoesCliente(cliente) {
+  const termo = encodeURIComponent((cliente.split(' ')[0] || cliente).toLowerCase());
+  const menu = h('details', {class: 'menu-trello'}, h('summary', {class: 'btn sec'}, ic('external-link', 14), 'Abrir no Trello', ic('chevron-down', 14)),
+    h('div', {class: 'mt-lista'},
+      h('a', {href: `https://trello.com/b/UDMjk2MJ?filter=${termo}`, target: '_blank', rel: 'noopener'}, ic('image', 14), 'Quadro da Débora (design)'),
+      h('a', {href: `https://trello.com/b/0p3cFTU9?filter=${termo}`, target: '_blank', rel: 'noopener'}, ic('video', 14), 'Quadro do editor (vídeo)')));
+  return [h('button', {class: 'btn', onclick: () => gerarLinkCliente(cliente)}, ic('link', 14), 'Link de aprovação'), menu];
+}
+
 // Abre a área do cliente (portal) sem enviar nada nem mudar status
 function botaoPortal(cliente) {
   return h('button', {class: 'btn sec', title: 'Abre o link do cliente como ele vê', onclick: async (e) => {
@@ -574,7 +584,7 @@ function telaCliente(nome) {
   };
   desenhar();
   const sel = h('select', {onchange: (e) => { dias = +e.target.value; desenhar(); }}, [7, 15, 30, 60].map((d) => h('option', {value: d, selected: d === 30}, `Últimos ${d} dias`)));
-  return casca(nomeCliente(nome), 'Relatório do cliente', [botaoPortal(nome), sel,
+  return casca(nomeCliente(nome), 'Relatório do cliente', [...botoesCliente(nome), botaoPortal(nome), sel,
     h('a', {class: 'btn sec', href: '#/calendario/' + encodeURIComponent(nome)}, 'Calendário'),
     h('button', {class: 'btn sec', onclick: () => window.print()}, 'Baixar PDF'),
     h('button', {class: 'btn', onclick: () => modalEnvio(nome, dias)}, 'Enviar por e-mail')], conteudo);
@@ -699,7 +709,7 @@ function telaCalendario(nome) {
     vistaCal = Object.entries(semanas).map(([s, lista]) => h('section', {class: 'semana'}, h('h4', {}, s), h('div', {class: 'posts'}, lista.map(cartao))));
   }
   return casca(`Calendário · ${nomeCliente(nome)}`, `${ps.length} peças · ${ps.filter((p) => p.status === 'aprovado').length} aprovadas`, [
-      botaoPortal(nome),
+      ...botoesCliente(nome), botaoPortal(nome),
       h('a', {class: 'btn sec', href: '#/cliente/' + encodeURIComponent(nome)}, 'Relatório'),
       h('button', {class: 'btn', onclick: async (e) => {
         e.target.disabled = true;

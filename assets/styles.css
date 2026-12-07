@@ -631,3 +631,15 @@ tbody tr{transition:background var(--t)} tbody tr:hover td{background:var(--sub)
 .rv-ajuste[open]{flex-basis:100%} .rv-ajuste[open] summary{display:none}
 .arte-falha{display:grid;place-items:center;height:100%;color:var(--muted2)}
 @media (max-width:860px){.rv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.rv-capa{height:120px}.rv-acoes .btn{flex:1 1 100%}}
+
+.menu-trello{position:relative} .menu-trello summary{list-style:none} .menu-trello summary::-webkit-details-marker{display:none}
+.mt-lista{position:absolute;right:0;top:calc(100% + 4px);z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.12);padding:4px;min-width:230px;display:flex;flex-direction:column}
+.mt-lista a{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:6px;color:var(--fg);font-size:13px} .mt-lista a:hover{background:var(--hover);text-decoration:none}
+@media (max-width:860px){.mt-lista{right:auto;left:0}}
+
+/* topo: quando há muitas ações, elas quebram linha em vez de sumir */
+@media (min-width:861px){
+  .topbar{height:auto;min-height:52px;flex-wrap:wrap;row-gap:6px;padding-top:8px;padding-bottom:8px}
+  .top-acoes{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+  .bc{min-width:120px}
+}
