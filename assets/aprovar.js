@@ -84,10 +84,10 @@ function desenhar() {
     h('main', {},
       h('section', {class: 'intro'},
         h('h1', {}, posts.length ? `${posts.length} ${posts.length === 1 ? 'peça' : 'peças'} para aprovar` : 'Nenhuma peça esperando a sua aprovação'),
-        h('p', {}, posts.length ? 'Veja cada arte, toque em Aprovar ou em Pedir ajuste e, no fim, envie as respostas.' : 'Quando a Mzen enviar novas peças, elas aparecem neste mesmo link.'),
+        h('p', {}, posts.length ? 'Veja cada arte e toque em Aprovar ou em Pedir ajuste. Cada resposta chega na hora para a equipe da Mzen.' : 'Quando a Mzen enviar novas peças, elas aparecem neste mesmo link.'),
         dados.horas && posts.length ? h('div', {class: 'regra'}, ic('clock'), `Peças sem resposta em ${dados.horas}h úteis seguem como aprovadas, conforme o contrato.`) : null,
         posts.length ? h('div', {class: 'linha-acoes'}, nome,
-          h('button', {class: 'btn', onclick: () => { posts.forEach((p) => { if (!decisoes[p.id] && p.status !== 'ajuste') decisoes[p.id] = {id: p.id, decisao: 'aprovado'}; }); desenhar(); }}, ic('check-check'), 'Aprovar todas')) : null),
+          h('button', {class: 'btn', onclick: () => { posts.forEach((p) => { if (!['aprovado', 'ajuste'].includes(st(p))) decidir({id: p.id, decisao: 'aprovado'}); }); }}, ic('check-check'), 'Aprovar todas')) : null),
       Object.entries(semanas).map(([s, lista]) => [h('div', {class: 'sem'}, s),
         lista.map((p) => {
           const d = decisoes[p.id];
@@ -104,30 +104,43 @@ function desenhar() {
               p.legenda ? [h('div', {class: 'lbl'}, 'Legenda'), h('pre', {}, p.legenda + (p.hashtags ? '\n\n' + p.hashtags : ''))] : null,
               abrirAjuste ? [h('div', {class: 'lbl'}, 'Pedido de ajuste'), coment] : null,
               h('div', {class: 'p-acoes'},
-                h('button', {class: 'btn ok' + (s2 === 'aprovado' ? ' on' : ''), onclick: () => { decisoes[p.id] = {id: p.id, decisao: 'aprovado'}; desenhar(); }}, ic('check'), s2 === 'aprovado' ? 'Aprovada' : 'Aprovar'),
+                h('button', {class: 'btn ok' + (s2 === 'aprovado' ? ' on' : ''), onclick: () => decidir({id: p.id, decisao: 'aprovado'})}, ic('check'), s2 === 'aprovado' ? 'Aprovada' : 'Aprovar'),
                 abrirAjuste
-                  ? h('button', {class: 'btn warn on', onclick: () => { decisoes[p.id] = {id: p.id, decisao: 'ajuste', comentario: coment.value}; desenhar(); }}, ic('save'), 'Salvar pedido de ajuste')
-                  : h('button', {class: 'btn warn', onclick: () => { decisoes[p.id] = {id: p.id, decisao: 'ajuste', abrir: true}; desenhar(); }}, ic('pencil'), 'Pedir ajuste'))));
+                  ? h('button', {class: 'btn warn on', onclick: () => { if (!coment.value.trim()) { coment.focus(); return alerta('Escreva o que você gostaria de mudar.'); } decidir({id: p.id, decisao: 'ajuste', comentario: coment.value.trim()}); }},
+                      ic('send'), s2 === 'ajuste' && p.comentario_cliente && !enviando.has(p.id) ? 'Atualizar pedido de ajuste' : 'Enviar pedido de ajuste')
+                  : h('button', {class: 'btn warn', onclick: () => { decisoes[p.id] = {id: p.id, decisao: 'ajuste', abrir: true}; desenhar(); }}, ic('pencil'), 'Pedir ajuste')),
+              enviando.has(p.id) ? h('div', {class: 'salvo'}, 'Enviando…') : salvas.has(p.id) ? h('div', {class: 'salvo ok'}, ic('circle-check'), s2 === 'ajuste' ? 'Pedido de ajuste enviado para a Mzen.' : 'Aprovação enviada para a Mzen.') : null));
         })]),
       posts.length ? null : h('div', {class: 'peca vazio'}, ic('circle-check'), h('h3', {}, 'Tudo em dia por aqui'))),
     ...(posts.length ? [h('div', {class: 'fim'}, h('div', {class: 'in'},
-      h('span', {class: 'txt num'}, nDec ? `${nDec} ${nDec === 1 ? 'resposta pronta' : 'respostas prontas'} para enviar` : 'Responda as peças e envie no fim.'),
-      h('button', {class: 'btn pri', disabled: !nDec, onclick: enviar}, ic('send'), `Enviar respostas (${nDec})`)))] : []));
+      h('span', {class: 'txt num'}, enviando.size ? 'Enviando suas respostas…' : `${feitos} de ${posts.length} respondidas · tudo que você responde já chega para a Mzen`),
+      feitos === posts.length ? h('span', {class: 'badge ok'}, 'Tudo respondido') : null))] : []));
   icones();
   scrollTo(0, y);
 }
 
-async function enviar(e) {
-  const lista = Object.values(decisoes).filter((d) => d.decisao === 'aprovado' || (d.decisao === 'ajuste' && d.comentario));
-  const semTexto = Object.values(decisoes).filter((d) => d.decisao === 'ajuste' && !d.comentario).length;
-  if (semTexto) return alerta(`Escreva o pedido de ajuste e toque em "Salvar pedido de ajuste" (${semTexto} pendente).`);
-  e.currentTarget.disabled = true;
-  if (DEMO) { alerta('Demonstração: respostas não enviadas.'); e.currentTarget.disabled = false; return; }
-  const r = await fetch('/api/aprovar', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({t: TOKEN, nome: document.querySelector('.linha-acoes input')?.value || 'Cliente', decisoes: lista})});
-  if (!r.ok) { alerta('Não foi possível enviar. Tente de novo.'); desenhar(); return; }
-  for (const d of lista) { const p = dados.posts.find((x) => x.id === d.id); if (p) { p.status = d.decisao; p.comentario_cliente = d.comentario; } delete decisoes[d.id]; }
-  desenhar(); alerta('Obrigado! A equipe da Mzen recebeu as suas respostas.');
+// Cada resposta é enviada na hora (as que acontecem em sequência vão juntas, para não chegar um e-mail por peça)
+const enviando = new Set(), salvas = new Set();
+let filaTimer = null;
+function decidir(d) {
+  decisoes[d.id] = d; enviando.add(d.id); desenhar();
+  clearTimeout(filaTimer); filaTimer = setTimeout(enviarFila, 1200);
+}
+async function enviarFila() {
+  const lista = [...enviando].map((id) => decisoes[id]).filter((d) => d && (d.decisao === 'aprovado' || d.comentario));
+  if (!lista.length) { enviando.clear(); return desenhar(); }
+  try {
+    if (!DEMO) {
+      const r = await fetch('/api/aprovar', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({t: TOKEN, nome: document.querySelector('.linha-acoes input')?.value || 'Cliente', decisoes: lista})});
+      if (!r.ok) throw new Error();
+    }
+    for (const d of lista) { const p = dados.posts.find((x) => x.id === d.id); if (p) { p.status = d.decisao; p.comentario_cliente = d.comentario || null; } delete decisoes[d.id]; enviando.delete(d.id); salvas.add(d.id); }
+    desenhar(); alerta(lista.length > 1 ? 'Respostas enviadas. Obrigado!' : lista[0].decisao === 'ajuste' ? 'Pedido de ajuste enviado. A equipe da Mzen já recebeu.' : 'Aprovado. Obrigado!');
+  } catch {
+    for (const d of lista) enviando.delete(d.id);
+    desenhar(); alerta('Não foi possível enviar. Verifique a internet e toque de novo.');
+  }
 }
 // ---------- Portal: calendário, resultados e relatório ----------
 const ST_PORTAL = {rascunho: ['', 'Em preparação'], enviado: ['', 'Aguardando você'], aprovado: ['ok', 'Aprovada'], ajuste: ['warn', 'Em ajuste']};
