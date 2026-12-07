@@ -66,80 +66,129 @@ function blocoMidia(p) {
 }
 function zoom(src) { const z = h('div', {class: 'zoom', onclick: () => z.remove()}, h('img', {src})); document.body.append(z); }
 
+// Respondida = o servidor já gravou aprovação ou ajuste. Ela sai da fila "Para aprovar" e vai para "Já respondidas".
+const respondida = (p) => ['aprovado', 'ajuste'].includes(p.status);
+const naFila = (p) => !respondida(p) || enviando.has(p.id) || recem.has(p.id) || reabertas.has(p.id);
+
+function cartao(p) {
+  const d = decisoes[p.id] || {};
+  const env = enviando.has(p.id), ok = recem.get(p.id);
+  // Confirmação no lugar da peça: fica visível alguns segundos e depois a peça sai da fila
+  if (ok) {
+    const aj = ok === 'ajuste';
+    return h('article', {class: 'peca confirmada ' + ok, 'data-id': p.id},
+      h('div', {class: 'conf'}, h('span', {class: 'conf-ic'}, ic(aj ? 'send' : 'circle-check')),
+        h('div', {}, h('b', {}, aj ? 'Pedido de ajuste enviado' : 'Peça aprovada'),
+          h('span', {}, `${fmt(p.data)} · ${p.tema || 'Peça'} — a equipe da Mzen já recebeu.`))));
+  }
+  const aberto = d.abrir || reabertas.has(p.id) && p.status === 'ajuste';
+  const coment = h('textarea', {placeholder: 'O que você gostaria de mudar?', disabled: env || null,
+    oninput: (e) => { decisoes[p.id] = {...(decisoes[p.id] || {id: p.id, abrir: true}), rascunho: e.target.value}; }},
+    d.rascunho ?? d.comentario ?? (p.status === 'ajuste' ? p.comentario_cliente || '' : ''));
+  const enviarAjuste = () => {
+    if (!coment.value.trim()) { coment.focus(); return alerta('Escreva o que você gostaria de mudar.'); }
+    decidir({id: p.id, decisao: 'ajuste', comentario: coment.value.trim()});
+  };
+  return h('article', {class: 'peca' + (env ? ' enviando' : ''), 'data-id': p.id},
+    h('div', {class: 'p-cab'}, h('span', {class: 'd num'}, ic('calendar'), `${fmt(p.data)} · ${diaSem(p.data)}`),
+      h('span', {class: 'badge' + (env ? ' env' : '')}, env ? 'Enviando…' : reabertas.has(p.id) ? 'Mudando a resposta' : 'Aguardando você')),
+    blocoMidia(p),
+    h('div', {class: 'p-corpo'},
+      h('h3', {}, p.tema || 'Peça'), h('div', {class: 'p-meta'}, [p.formato, p.pilar].filter(Boolean).join(' · ')),
+      p.texto ? [h('div', {class: 'lbl'}, /roteiro/i.test(p.texto) ? 'Roteiro' : 'Texto da arte'), h('pre', {}, p.texto)] : null,
+      p.legenda ? [h('div', {class: 'lbl'}, 'Legenda'), h('pre', {}, p.legenda + (p.hashtags ? '\n\n' + p.hashtags : ''))] : null,
+      aberto || (env && d.decisao === 'ajuste') ? [h('div', {class: 'lbl'}, 'Pedido de ajuste'), coment] : null,
+      h('div', {class: 'p-acoes'},
+        h('button', {class: 'btn ok', disabled: env || null, onclick: () => decidir({id: p.id, decisao: 'aprovado'})},
+          env && d.decisao === 'aprovado' ? [h('i', {class: 'gira'}), 'Enviando…'] : [ic('check'), 'Aprovar']),
+        aberto || (env && d.decisao === 'ajuste')
+          ? h('button', {class: 'btn warn on', disabled: env || null, onclick: enviarAjuste},
+              env ? [h('i', {class: 'gira'}), 'Enviando…'] : [ic('send'), 'Enviar pedido de ajuste'])
+          : h('button', {class: 'btn warn', disabled: env || null, onclick: () => { decisoes[p.id] = {id: p.id, abrir: true}; desenhar(); }}, ic('pencil'), 'Pedir ajuste')),
+      reabertas.has(p.id) && !env ? h('button', {class: 'link-btn', onclick: () => { reabertas.delete(p.id); delete decisoes[p.id]; desenhar(); }}, 'Cancelar e manter a resposta anterior') : null));
+}
+
+function linhaRespondida(p) {
+  const aj = p.status === 'ajuste';
+  return h('div', {class: 'resp-item'},
+    h('span', {class: 'num lc-d'}, `${fmt(p.data)} ${diaSem(p.data)}`),
+    h('span', {class: 'lc-t'}, p.tema || 'Peça', aj && p.comentario_cliente ? h('small', {}, 'Ajuste: ' + p.comentario_cliente) : h('small', {}, p.formato || '')),
+    h('span', {class: 'badge ' + (aj ? 'warn' : 'ok')}, aj ? 'Ajuste pedido' : 'Aprovada'),
+    h('button', {class: 'link-btn', onclick: () => { reabertas.add(p.id); decisoes[p.id] = aj ? {id: p.id, abrir: true, rascunho: p.comentario_cliente || ''} : {id: p.id}; abrirResp = false; desenhar(); scrollTo(0, 0); }}, 'Mudar'));
+}
+
+let abrirResp = false;
 function desenhar() {
   if (aba !== 'aprovar') return desenharPortal();
   const posts = dados.posts;
-  const st = (p) => decisoes[p.id]?.decisao || p.status;
-  const feitos = posts.filter((p) => ['aprovado', 'ajuste'].includes(st(p))).length;
-  const nDec = Object.keys(decisoes).length;
+  const fila = posts.filter(naFila), feitas = posts.filter((p) => respondida(p) && !naFila(p));
+  const pend = posts.filter((p) => !respondida(p)).length;
   const nome = h('input', {placeholder: 'Seu nome', value: localStorage.getItem('mzen-nome') || '', style: 'max-width:220px', oninput: (e) => { try { localStorage.setItem('mzen-nome', e.target.value); } catch {} }});
   const semanas = {};
-  for (const p of posts) (semanas[p.semana || 'Programação'] ||= []).push(p);
+  for (const p of fila) (semanas[p.semana || 'Programação'] ||= []).push(p);
   const y = scrollY;
+  const respondidasN = posts.length - pend;
   document.body.replaceChildren(
     h('header', {class: 'ap-top'}, h('div', {class: 'in'}, h('img', {src: 'assets/logo.png', alt: 'Mzen'}),
-      h('span', {class: 'cli'}, dados.cliente), posts.length ? h('span', {class: 'cont num'}, `${feitos}/${posts.length} respondidas`) : null),
-      h('div', {class: 'trilho'}, h('b', {style: `width:${posts.length ? 100 * feitos / posts.length : 0}%`}))),
-    nav(posts.filter((p) => !['aprovado', 'ajuste'].includes(st(p))).length),
+      h('span', {class: 'cli'}, dados.cliente), posts.length ? h('span', {class: 'cont num'}, `${respondidasN}/${posts.length} respondidas`) : null),
+      h('div', {class: 'trilho'}, h('b', {style: `width:${posts.length ? 100 * respondidasN / posts.length : 0}%`}))),
+    nav(pend),
     h('main', {},
       h('section', {class: 'intro'},
-        h('h1', {}, posts.length ? `${posts.length} ${posts.length === 1 ? 'peça' : 'peças'} para aprovar` : 'Nenhuma peça esperando a sua aprovação'),
-        h('p', {}, posts.length ? 'Veja cada arte e toque em Aprovar ou em Pedir ajuste. Cada resposta chega na hora para a equipe da Mzen.' : 'Quando a Mzen enviar novas peças, elas aparecem neste mesmo link.'),
-        dados.horas && posts.length ? h('div', {class: 'regra'}, ic('clock'), `Peças sem resposta em ${dados.horas}h úteis seguem como aprovadas, conforme o contrato.`) : null,
-        posts.length ? h('div', {class: 'linha-acoes'}, nome,
-          h('button', {class: 'btn', onclick: () => { posts.forEach((p) => { if (!['aprovado', 'ajuste'].includes(st(p))) decidir({id: p.id, decisao: 'aprovado'}); }); }}, ic('check-check'), 'Aprovar todas')) : null),
-      Object.entries(semanas).map(([s, lista]) => [h('div', {class: 'sem'}, s),
-        lista.map((p) => {
-          const d = decisoes[p.id];
-          const s2 = st(p);
-          const coment = h('textarea', {placeholder: 'O que você gostaria de mudar?'}, d?.comentario || (p.status === 'ajuste' ? p.comentario_cliente || '' : ''));
-          const abrirAjuste = s2 === 'ajuste' || d?.abrir;
-          return h('article', {class: 'peca ' + s2},
-            h('div', {class: 'p-cab'}, h('span', {class: 'd num'}, ic('calendar'), `${fmt(p.data)} · ${diaSem(p.data)}`),
-              h('span', {class: 'badge ' + (s2 === 'aprovado' ? 'ok' : s2 === 'ajuste' ? 'warn' : '')}, s2 === 'aprovado' ? 'Aprovada' : s2 === 'ajuste' ? 'Ajuste pedido' : 'Aguardando você')),
-            blocoMidia(p),
-            h('div', {class: 'p-corpo'},
-              h('h3', {}, p.tema || 'Peça'), h('div', {class: 'p-meta'}, [p.formato, p.pilar].filter(Boolean).join(' · ')),
-              p.texto ? [h('div', {class: 'lbl'}, /roteiro/i.test(p.texto) ? 'Roteiro' : 'Texto da arte'), h('pre', {}, p.texto)] : null,
-              p.legenda ? [h('div', {class: 'lbl'}, 'Legenda'), h('pre', {}, p.legenda + (p.hashtags ? '\n\n' + p.hashtags : ''))] : null,
-              abrirAjuste ? [h('div', {class: 'lbl'}, 'Pedido de ajuste'), coment] : null,
-              h('div', {class: 'p-acoes'},
-                h('button', {class: 'btn ok' + (s2 === 'aprovado' ? ' on' : ''), onclick: () => decidir({id: p.id, decisao: 'aprovado'})}, ic('check'), s2 === 'aprovado' ? 'Aprovada' : 'Aprovar'),
-                abrirAjuste
-                  ? h('button', {class: 'btn warn on', onclick: () => { if (!coment.value.trim()) { coment.focus(); return alerta('Escreva o que você gostaria de mudar.'); } decidir({id: p.id, decisao: 'ajuste', comentario: coment.value.trim()}); }},
-                      ic('send'), s2 === 'ajuste' && p.comentario_cliente && !enviando.has(p.id) ? 'Atualizar pedido de ajuste' : 'Enviar pedido de ajuste')
-                  : h('button', {class: 'btn warn', onclick: () => { decisoes[p.id] = {id: p.id, decisao: 'ajuste', abrir: true}; desenhar(); }}, ic('pencil'), 'Pedir ajuste')),
-              enviando.has(p.id) ? h('div', {class: 'salvo'}, 'Enviando…') : salvas.has(p.id) ? h('div', {class: 'salvo ok'}, ic('circle-check'), s2 === 'ajuste' ? 'Pedido de ajuste enviado para a Mzen.' : 'Aprovação enviada para a Mzen.') : null));
-        })]),
-      posts.length ? null : h('div', {class: 'peca vazio'}, ic('circle-check'), h('h3', {}, 'Tudo em dia por aqui'))),
+        h('h1', {}, pend ? `${pend} ${pend === 1 ? 'peça' : 'peças'} para aprovar` : posts.length ? 'Tudo respondido. Obrigado!' : 'Nenhuma peça esperando a sua aprovação'),
+        h('p', {}, pend ? 'Veja cada arte e toque em Aprovar ou em Pedir ajuste. Cada resposta chega na hora para a equipe da Mzen, e a peça sai desta lista.'
+          : posts.length ? 'Suas respostas já chegaram para a equipe da Mzen. Se mudar de ideia, use "Mudar" na lista abaixo.' : 'Quando a Mzen enviar novas peças, elas aparecem neste mesmo link.'),
+        dados.horas && pend ? h('div', {class: 'regra'}, ic('clock'), `Peças sem resposta em ${dados.horas}h úteis seguem como aprovadas, conforme o contrato.`) : null,
+        pend ? h('div', {class: 'linha-acoes'}, nome,
+          pend > 1 ? h('button', {class: 'btn', disabled: enviando.size || null, onclick: () => { posts.forEach((p) => { if (!respondida(p) && !enviando.has(p.id)) decidir({id: p.id, decisao: 'aprovado'}); }); }}, ic('check-check'), 'Aprovar todas') : null) : null),
+      Object.entries(semanas).map(([s, lista]) => [h('div', {class: 'sem'}, s), lista.map(cartao)]),
+      !fila.length && posts.length ? h('div', {class: 'peca vazio'}, ic('circle-check'), h('h3', {}, 'Nenhuma peça esperando você')) : null,
+      !posts.length ? h('div', {class: 'peca vazio'}, ic('circle-check'), h('h3', {}, 'Tudo em dia por aqui')) : null,
+      feitas.length ? h('details', {class: 'peca resp', open: abrirResp || !fila.length || null, ontoggle: (e) => { abrirResp = e.target.open; }},
+        h('summary', {}, ic('check-check'), `Já respondidas (${feitas.length})`), feitas.map(linhaRespondida)) : null),
     ...(posts.length ? [h('div', {class: 'fim'}, h('div', {class: 'in'},
-      h('span', {class: 'txt num'}, enviando.size ? 'Enviando suas respostas…' : `${feitos} de ${posts.length} respondidas · tudo que você responde já chega para a Mzen`),
-      feitos === posts.length ? h('span', {class: 'badge ok'}, 'Tudo respondido') : null))] : []));
+      h('span', {class: 'txt num'}, enviando.size ? 'Enviando sua resposta…' : pend ? `Faltam ${pend} · cada resposta já chega para a Mzen` : 'Tudo respondido'),
+      !pend && !enviando.size ? h('span', {class: 'badge ok'}, 'Tudo respondido') : enviando.size ? h('span', {class: 'badge env'}, 'Enviando…') : null))] : []));
   icones();
   scrollTo(0, y);
 }
 
-// Cada resposta é enviada na hora (as que acontecem em sequência vão juntas, para não chegar um e-mail por peça)
-const enviando = new Set(), salvas = new Set();
+// Cada resposta é enviada na hora (as que acontecem juntas, como "Aprovar todas", vão num envio só)
+const enviando = new Set(), recem = new Map(), reabertas = new Set();
 let filaTimer = null;
 function decidir(d) {
+  if (enviando.has(d.id)) return;
   decisoes[d.id] = d; enviando.add(d.id); desenhar();
-  clearTimeout(filaTimer); filaTimer = setTimeout(enviarFila, 1200);
+  clearTimeout(filaTimer); filaTimer = setTimeout(enviarFila, 300);
 }
 async function enviarFila() {
-  const lista = [...enviando].map((id) => decisoes[id]).filter((d) => d && (d.decisao === 'aprovado' || d.comentario));
+  const ids = [...enviando];
+  const lista = ids.map((id) => decisoes[id]).filter((d) => d && (d.decisao === 'aprovado' || (d.decisao === 'ajuste' && d.comentario)));
   if (!lista.length) { enviando.clear(); return desenhar(); }
   try {
     if (!DEMO) {
       const r = await fetch('/api/aprovar', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({t: TOKEN, nome: document.querySelector('.linha-acoes input')?.value || 'Cliente', decisoes: lista})});
-      if (!r.ok) throw new Error();
+        body: JSON.stringify({t: TOKEN, nome: document.querySelector('.linha-acoes input')?.value || localStorage.getItem('mzen-nome') || 'Cliente', decisoes: lista})});
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.salvas === 0) throw new Error();
+    } else await new Promise((ok) => setTimeout(ok, 700));
+    for (const d of lista) {
+      const p = dados.posts.find((x) => x.id === d.id);
+      if (p) { p.status = d.decisao; p.comentario_cliente = d.comentario || null; }
+      delete decisoes[d.id]; enviando.delete(d.id); reabertas.delete(d.id); recem.set(d.id, d.decisao);
     }
-    for (const d of lista) { const p = dados.posts.find((x) => x.id === d.id); if (p) { p.status = d.decisao; p.comentario_cliente = d.comentario || null; } delete decisoes[d.id]; enviando.delete(d.id); salvas.add(d.id); }
-    desenhar(); alerta(lista.length > 1 ? 'Respostas enviadas. Obrigado!' : lista[0].decisao === 'ajuste' ? 'Pedido de ajuste enviado. A equipe da Mzen já recebeu.' : 'Aprovado. Obrigado!');
+    portalDados = null;
+    desenhar();
+    alerta(lista.length > 1 ? `${lista.length} respostas enviadas para a Mzen. Obrigado!` : lista[0].decisao === 'ajuste' ? 'Pedido de ajuste enviado. A equipe da Mzen já recebeu.' : 'Peça aprovada. Obrigado!', 'ok');
+    // A confirmação fica na tela por um instante e a peça sai da fila
+    setTimeout(() => {
+      const els = lista.map((d) => document.querySelector(`.peca[data-id="${d.id}"]`)).filter(Boolean);
+      els.forEach((el) => el.classList.add('saindo'));
+      setTimeout(() => { lista.forEach((d) => recem.delete(d.id)); if (aba === 'aprovar') desenhar(); }, 350);
+    }, 2200);
   } catch {
     for (const d of lista) enviando.delete(d.id);
-    desenhar(); alerta('Não foi possível enviar. Verifique a internet e toque de novo.');
+    desenhar(); alerta('Não foi possível enviar. Verifique a internet e toque de novo.', 'erro');
   }
 }
 // ---------- Portal: calendário, resultados e relatório ----------
@@ -194,7 +243,11 @@ async function desenharPortal() {
       h('span', {class: 'num lc-n'}, ic('heart'), num(x.curtidas), ' ', ic('message-square'), num(x.comentarios)))))] : null);
 }
 
-function alerta(t) { const el = h('div', {class: 'toast'}, t); document.body.append(el); setTimeout(() => el.remove(), 4000); }
+function alerta(t, tipo) {
+  document.querySelectorAll('.toast').forEach((x) => x.remove());
+  const el = h('div', {class: 'toast' + (tipo ? ' ' + tipo : ''), role: 'status'}, tipo === 'ok' ? ic('circle-check') : null, h('span', {}, t));
+  document.body.append(el); setTimeout(() => el.remove(), 4500);
+}
 
 document.body.append(h('p', {class: 'carregando'}, 'Carregando as peças…'));
 carregar().then((d) => { dados = d; desenhar(); }).catch((e) => {
