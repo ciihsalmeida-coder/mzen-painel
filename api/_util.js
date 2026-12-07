@@ -163,6 +163,7 @@ export async function baixarAnexo(cardId, anexoId, largura = 1600) {
 }
 
 // ---------- Espelho no quadro do cliente ----------
+const chaveNome = (n) => semAcento(n).replace(/^\d{1,2}\/\d{1,2}\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const LISTA_CLIENTE_APROVAR = ['Para aprovação', 'Para aprovacao', 'Aprovar'];
 // Copia os cards (com as artes) para "Para aprovação" no quadro do cliente. Não duplica: guarda o vínculo em espelhos.
 export async function espelharCards(cliente, ids) {
@@ -173,11 +174,11 @@ export async function espelharCards(cliente, ids) {
   const ja = new Set((await db(`espelhos?card_origem=in.(${ids.map((i) => `"${i}"`).join(',') || '""'})&select=card_origem`)).map((e) => e.card_origem));
   // card com o mesmo nome já no quadro do cliente (colocado à mão): só liga os dois, não duplica
   const doQuadro = await trelloW(`boards/${cli.trello_quadro}/cards`, {params: {fields: 'name,shortUrl', filter: 'open'}});
-  const porNome = new Map(doQuadro.map((c) => [semAcento(c.name), c]));
+  const porNome = new Map(doQuadro.map((c) => [chaveNome(c.name), c]));
   const feitos = [];
   for (const id of ids.filter((i) => /^[0-9a-f]{24}$/i.test(i) && !ja.has(i))) {
     const orig = await trelloW(`cards/${id}`, {params: {fields: 'name,desc'}});
-    const existe = porNome.get(semAcento(orig.name));
+    const existe = porNome.get(chaveNome(orig.name));
     if (existe) { await db('espelhos', {method: 'POST', body: {card_origem: id, card_cliente: existe.id, cliente, quadro: cli.trello_quadro, url: existe.shortUrl}, headers: {Prefer: 'return=minimal'}}); ja.add(id); continue; }
     const copia = await trelloW('cards', {method: 'POST', params: {idList: lista.id, idCardSource: id, keepFromSource: 'attachments,checklists', name: orig.name, pos: 'top'}});
     await db('espelhos', {method: 'POST', body: {card_origem: id, card_cliente: copia.id, cliente, quadro: cli.trello_quadro, url: copia.shortUrl}, headers: {Prefer: 'return=minimal'}});
@@ -191,8 +192,8 @@ export async function previaEspelho(cliente) {
   if (!cli?.trello_quadro) return {erro: 'Este cliente não tem quadro no Trello cadastrado.'};
   const cards = await db(`cards?cliente=eq.${encodeURIComponent(cliente)}&etapa=eq.${encodeURIComponent('Aguardando cliente')}&select=id,card,titulo,desde&order=desde.desc`);
   const esp = new Set((await db(`espelhos?cliente=eq.${encodeURIComponent(cliente)}&select=card_origem`)).map((e) => e.card_origem));
-  const doQuadro = new Set((await trelloW(`boards/${cli.trello_quadro}/cards`, {params: {fields: 'name', filter: 'open'}})).map((c) => semAcento(c.name)));
-  return {quadro: cli.trello_quadro, cards: cards.map((c) => ({id: c.id, nome: c.card, titulo: c.titulo, desde: c.desde, noQuadro: esp.has(c.id) || doQuadro.has(semAcento(c.card))}))};
+  const doQuadro = new Set((await trelloW(`boards/${cli.trello_quadro}/cards`, {params: {fields: 'name', filter: 'open'}})).map((c) => chaveNome(c.name)));
+  return {quadro: cli.trello_quadro, cards: cards.map((c) => ({id: c.id, nome: c.card, titulo: c.titulo, desde: c.desde, noQuadro: esp.has(c.id) || doQuadro.has(chaveNome(c.card))}))};
 }
 // Volta: o que o cliente fez no quadro dele anda no card da Mzen
 export async function sincronizarEspelhos() {
