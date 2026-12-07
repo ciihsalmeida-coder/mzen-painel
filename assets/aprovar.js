@@ -252,7 +252,7 @@ function telaJornada(P) {
   const soma = (...ks) => ks.reduce((t, k) => t + (et[k] || 0), 0);
   const insta = (P.metricas || []).filter((m) => m.rede === 'Instagram' && m.seguidores).slice(-1)[0];
   const planejadas = (P.calendario || []).filter((p) => p.data >= (P.hoje || '').slice(0, 8) + '01' && p.data.slice(0, 7) === (P.hoje || '').slice(0, 7)).length;
-  const desde = J.desde ? `${MESES_L[+J.desde.slice(5, 7) - 1]} de ${J.desde.slice(0, 4)}` : null;
+  const mesD = J.desde ? MESES_L[+J.desde.slice(5, 7) - 1] : '', desde = J.desde ? `${mesD[0].toUpperCase() + mesD.slice(1)} de ${J.desde.slice(0, 4)}` : null;
   const num2 = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR'));
   const passos = [
     ['Planejamento', 'Montamos o calendário do mês a partir da estratégia: temas, formatos e datas.', planejadas, planejadas === 1 ? 'peça planejada este mês' : 'peças planejadas este mês', 'calendar'],
