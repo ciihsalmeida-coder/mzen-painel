@@ -658,3 +658,27 @@ tbody tr{transition:background var(--t)} tbody tr:hover td{background:var(--sub)
 .vid-etapas{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
 details.card>summary{cursor:pointer;list-style:none;display:flex;gap:4px;align-items:center}details.card>summary::-webkit-details-marker{display:none}
 details.card[open]>summary{margin-bottom:10px}
+
+/* ===== Menu lateral maior e mais confortável (estilo Operand) ===== */
+.app{grid-template-columns:272px minmax(0,1fr)}
+.app.recolhida{grid-template-columns:68px minmax(0,1fr)}
+.side{background:#FFFFFF}
+.ws{height:64px;padding:12px 12px 12px 16px;gap:12px}
+.ws-logo,.ws-logo img{width:34px;height:34px}
+.ws-txt b{font-size:16px} .ws-txt span{font-size:12px}
+.busca-side{height:38px;margin:12px 12px 6px;font-size:13.5px;border-radius:10px;padding:0 12px}
+.nav{padding:4px 12px 12px;gap:2px}
+.nav-sec{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted2);padding:16px 12px 6px}
+.nav-i{flex-shrink:0;min-height:40px;height:40px;padding:0 12px;gap:12px;border-radius:10px;font-size:14.5px;font-weight:500;color:#334155}
+.nav-i svg{width:19px;height:19px}
+.nav-i:hover{background:#F1F5F9;color:var(--fg)}
+.nav-i.on{background:var(--roxo);color:#fff;box-shadow:0 2px 6px rgba(123,43,233,.25)} .nav-i.on svg{color:#fff}
+.side-pe{padding:10px 12px;gap:4px}
+.side-pe .nav-i{height:38px;font-size:14px}
+.sinc{font-size:12px;padding:0 12px 4px}
+.eu{padding:8px 12px;border-radius:10px;background:var(--sub);border:1px solid var(--line2)} .eu-n{font-size:13.5px}
+.av{width:30px;height:30px;font-size:12px}
+.app.recolhida .nav-i,.app.recolhida .side-pe .nav-i{justify-content:center;padding:0}
+.app.recolhida .ws{padding:12px 8px}
+.topbar{min-height:60px} .bc{font-size:14px}
+@media (max-width:860px){.side{width:290px}}
