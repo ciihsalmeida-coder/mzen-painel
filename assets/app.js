@@ -584,10 +584,42 @@ function telaCliente(nome) {
   };
   desenhar();
   const sel = h('select', {onchange: (e) => { dias = +e.target.value; desenhar(); }}, [7, 15, 30, 60].map((d) => h('option', {value: d, selected: d === 30}, `Últimos ${d} dias`)));
-  return casca(nomeCliente(nome), 'Relatório do cliente', [...botoesCliente(nome), botaoPortal(nome), sel,
+  return casca(nomeCliente(nome), 'Relatório do cliente', [...botoesCliente(nome), botaoPortal(nome), souGestao() ? h('button', {class: 'btn sec', onclick: () => editarEstrategia(nome)}, ic('target', 14), 'Estratégia') : null, sel,
     h('a', {class: 'btn sec', href: '#/calendario/' + encodeURIComponent(nome)}, 'Calendário'),
     h('button', {class: 'btn sec', onclick: () => window.print()}, 'Baixar PDF'),
     h('button', {class: 'btn', onclick: () => modalEnvio(nome, dias)}, 'Enviar por e-mail')], conteudo);
+}
+
+// Estratégia do cliente: aparece na aba "Nossa jornada" do portal dele
+function editarEstrategia(nome) {
+  const cli = estado.clientes.find((c) => c.nome === nome) || {};
+  const E = cli.estrategia || {};
+  const linhas = (xs, f) => (xs || []).map(f).join('\n');
+  const area = (id, rot, ajuda, valor, rows = 4) => h('label', {class: 'est-campo'}, h('b', {}, rot), ajuda ? h('small', {class: 'muted'}, ajuda) : null, h('textarea', {id, rows}, valor || ''));
+  const separa = (t) => { const i = t.search(/\s[—–-]\s|:\s/); return i < 0 ? [t.trim(), ''] : [t.slice(0, i).trim(), t.slice(i).replace(/^\s*[—–:-]\s*/, '').trim()]; };
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '760px'}},
+    h('h2', {}, `Estratégia · ${nomeCliente(nome)}`),
+    h('p', {class: 'muted'}, 'Aparece para o cliente na aba "Nossa jornada" da área dele. Uma ideia por linha. Campos vazios não aparecem.'),
+    area('e-obj', 'Objetivo', 'Uma ou duas frases: o que queremos alcançar juntos.', E.objetivo, 3),
+    h('label', {class: 'est-campo'}, h('b', {}, 'Para quem falamos'), h('input', {id: 'e-pub', value: E.publico || ''})),
+    area('e-pil', 'Pilares de conteúdo', 'Uma por linha: Nome — por que existe. O portal conta as peças do calendário de cada pilar.', linhas(E.pilares, (x) => x.porque ? `${x.nome} — ${x.porque}` : x.nome), 6),
+    area('e-faz', 'O que estamos fazendo', null, linhas(E.fazendo, (x) => x), 5),
+    area('e-prox', 'Próximos passos', 'Uma por linha: Quando — o quê (ex.: Janeiro — Newsletter #2).', linhas(E.proximos, (x) => `${x.quando} — ${x.o_que}`), 4),
+    area('e-med', 'Como vamos medir', null, linhas(E.medidas, (x) => x), 3),
+    h('div', {class: 'linha'}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'),
+      h('button', {class: 'btn', onclick: async (e) => {
+        const v = (id) => m.querySelector('#' + id).value, ls = (id) => v(id).split('\n').map((x) => x.trim()).filter(Boolean);
+        const est = {objetivo: v('e-obj').trim(), publico: v('e-pub').trim(),
+          pilares: ls('e-pil').map((t) => { const [nome2, porque] = separa(t); return {nome: nome2, porque}; }),
+          fazendo: ls('e-faz'), proximos: ls('e-prox').map((t) => { const [quando, o_que] = separa(t); return {quando, o_que}; }), medidas: ls('e-med'),
+          atualizado_em: new Date().toISOString()};
+        if (DEMO) { toast('Modo demonstração: nada foi salvo.'); return; }
+        e.target.disabled = true;
+        const {error} = await sb.from('clientes').update({estrategia: est}).eq('nome', nome);
+        if (error) { toast('Não salvou: ' + error.message); e.target.disabled = false; return; }
+        cli.estrategia = est; toast('Estratégia salva. Já aparece na área do cliente.'); m.remove();
+      }}, 'Salvar'))));
+  document.body.append(m);
 }
 
 function modalEnvio(nome, dias) {

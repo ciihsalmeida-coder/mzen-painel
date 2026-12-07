@@ -109,6 +109,37 @@
     .kpi-p{border:1px solid var(--line2);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px} .kpi-p span{font-size:11.5px;color:var(--mut)} .kpi-p b{font-size:18px} .kpi-p small{font-size:11px;color:var(--ok)}
     .mini-graf{display:flex;gap:8px;align-items:flex-end;padding:4px 14px 14px;height:90px} .mini-graf div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;color:var(--mut2)} .mini-graf i{display:block;width:100%;max-width:28px;background:var(--acc);border-radius:3px 3px 0 0;opacity:.85}
     .rel-frame{width:100%;height:80vh;border:1px solid var(--line);border-radius:10px;background:#fff}
+    .jn-intro h1{font-size:24px}
+    .jn-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:4px 0 22px}
+    .jn-nums div{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+    .jn-nums b{font-size:22px;font-weight:600;color:var(--txt);line-height:1.15;text-transform:capitalize} .jn-nums span{font-size:12.5px;color:var(--mut)}
+    .jn-sec{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px 18px 16px;margin-bottom:14px}
+    .jn-sec h2{font-size:17px;font-weight:600;margin:0} .jn-sub{font-size:13px;color:var(--mut);margin:4px 0 0}
+    .jn-sec h3{font-size:12px;font-weight:600;color:var(--mut2);text-transform:uppercase;letter-spacing:.05em;margin:18px 0 8px}
+    .jn-passos{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column}
+    .jn-passos li{display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line2);position:relative}
+    .jn-passos li:first-child{border-top:0}
+    .jn-n{width:36px;height:36px;border-radius:10px;background:#F1F2F6;color:var(--mut);display:grid;place-items:center}
+    .jn-passos li.ativo .jn-n{background:#EEE6FD;color:var(--acc)}
+    .jn-passos li.voce{background:#F7F2FF;margin:0 -18px;padding:12px 18px;border-top-color:transparent}
+    .jn-passos li.voce .jn-n{background:var(--acc);color:#fff}
+    .jn-t b{font-size:14.5px;font-weight:600} .jn-t p{margin:2px 0 0;font-size:13px;color:var(--mut);line-height:1.45}
+    .jn-q{display:flex;flex-direction:column;align-items:flex-end;text-align:right;min-width:92px} .jn-q b{font-size:22px;font-weight:600;line-height:1} .jn-q small{font-size:11.5px;color:var(--mut);max-width:120px}
+    .jn-passos li:not(.ativo) .jn-q b{color:#B4B9C4}
+    .jn-cta{grid-column:2 / -1;justify-self:start;height:36px}
+    .jn-obj{margin-top:14px;background:#F7F2FF;border-radius:10px;padding:14px 16px} .jn-obj span{font-size:11.5px;font-weight:600;color:var(--acc);text-transform:uppercase;letter-spacing:.05em}
+    .jn-obj p{margin:4px 0 0;font-size:15.5px;line-height:1.5;font-weight:500;color:var(--txt)}
+    .jn-pil{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+    .jn-pil div{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+    .jn-pil b{font-size:14px;font-weight:600} .jn-pil p{margin:0;font-size:12.5px;color:var(--mut);line-height:1.45} .jn-pil small{margin-top:auto;padding-top:4px;font-size:11.5px;color:var(--acc);font-weight:600}
+    .jn-lista{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+    .jn-lista li{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.5} .jn-lista svg{color:var(--ok);flex:none;margin-top:3px}
+    .jn-tempo{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column}
+    .jn-tempo li{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:10px 0;border-top:1px solid var(--line2);font-size:14px;line-height:1.5}
+    .jn-tempo li:first-child{border-top:0} .jn-tempo b{font-weight:600;color:var(--acc)}
+    .jn-med{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px} .jn-med span{font-size:13px;background:#F1F2F6;border-radius:99px;padding:6px 12px}
+    .jn-rod{text-align:center;font-size:12.5px;color:var(--mut);margin:18px 0 8px}
+    @media (max-width:600px){.jn-nums{grid-template-columns:repeat(2,minmax(0,1fr))} .jn-passos li{grid-template-columns:36px 1fr auto;gap:10px} .jn-q{min-width:64px} .jn-passos li.voce{margin:0 -18px} .jn-tempo li{grid-template-columns:1fr;gap:2px}}
     @media (max-width:600px){
       .lc{grid-template-columns:62px 1fr auto;padding:10px}
       .abas button span{font-size:12.5px}

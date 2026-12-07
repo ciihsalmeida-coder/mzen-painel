@@ -139,10 +139,21 @@ async function portal(cliente) {
   const fimProx = new Date(Date.UTC(+hoje.slice(0, 4), +hoje.slice(5, 7) + 1, 0)).toISOString().slice(0, 10);
   const seisMeses = new Date(Date.UTC(+hoje.slice(0, 4), +hoje.slice(5, 7) - 7, 1)).toISOString().slice(0, 10);
   const trinta = new Date(Date.now() - 31 * 864e5).toISOString();
-  const [cal, met, posts, env] = await Promise.all([
-    db(`calendario?cliente=eq.${c}&data=gte.${ini}&data=lte.${fimProx}&select=id,data,formato,tema,status&order=data.asc`).catch(() => []),
+  const [cal, met, posts, env, cli, cards] = await Promise.all([
+    db(`calendario?cliente=eq.${c}&data=gte.${ini}&data=lte.${fimProx}&select=id,data,formato,pilar,tema,status&order=data.asc`).catch(() => []),
     db(`social_metricas?cliente=eq.${c}&mes=gte.${seisMeses}&select=rede,mes,seguidores,novos_seguidores,alcance,impressoes,engajamento,posts&order=mes.asc`).catch(() => []),
     db(`posts_redes?cliente=eq.${c}&data=gte.${encodeURIComponent(trinta)}&select=data,tipo,link,legenda,curtidas,comentarios&order=data.desc&limit=30`).catch(() => []),
-    db(`envios?cliente=eq.${c}&tipo=eq.relatorio&select=enviado_em,periodo&order=enviado_em.desc&limit=6`).catch(() => [])]);
-  return {calendario: cal, metricas: met, posts: posts.map((p) => ({...p, legenda: String(p.legenda || '').slice(0, 160)})), relatorios: env, hoje};
+    db(`envios?cliente=eq.${c}&tipo=eq.relatorio&select=enviado_em,periodo&order=enviado_em.desc&limit=6`).catch(() => []),
+    db(`clientes?nome=eq.${c}&select=estrategia,inicio`).catch(() => []),
+    db(`cards?cliente=eq.${c}&select=etapa,data_post,desde`).catch(() => [])]);
+  // Jornada: quantas peças estão em cada etapa agora (só contagens, sem títulos internos)
+  const etapas = {};
+  for (const k of cards) etapas[k.etapa] = (etapas[k.etapa] || 0) + 1;
+  const postados = cards.filter((k) => k.etapa === 'Postado');
+  const corte30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const datas = cards.map((k) => k.data_post || k.desde).filter(Boolean).sort();
+  const jornada = {etapas, postados: postados.length, postados30: postados.filter((k) => (k.data_post || k.desde || '') >= corte30).length,
+    desde: cli[0]?.inicio || datas[0] || null};
+  return {calendario: cal, metricas: met, posts: posts.map((p) => ({...p, legenda: String(p.legenda || '').slice(0, 160)})), relatorios: env, hoje,
+    jornada, estrategia: cli[0]?.estrategia || null};
 }

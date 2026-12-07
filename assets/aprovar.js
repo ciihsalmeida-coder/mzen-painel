@@ -17,7 +17,7 @@ const fmt = (d) => d.slice(8, 10) + '/' + d.slice(5, 7);
 const diaSem = (d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(d + 'T12:00:00Z').getUTCDay()];
 const decisoes = {};
 let dados, aba = 'aprovar', portalDados = null;
-const ABAS = [['aprovar', 'Para aprovar', 'check-check'], ['calendario', 'Calendário', 'calendar'], ['resultados', 'Resultados', 'chart'], ['relatorio', 'Relatório', 'file-text']];
+const ABAS = [['jornada', 'Nossa jornada', 'rocket'], ['aprovar', 'Para aprovar', 'check-check'], ['calendario', 'Calendário', 'calendar'], ['resultados', 'Resultados', 'chart'], ['relatorio', 'Relatório', 'file-text']];
 const nav = (pend) => h('nav', {class: 'abas'}, h('div', {class: 'in'}, ABAS.map(([v, t, i]) => h('button', {class: v === aba ? 'on' : null, onclick: () => { aba = v; scrollTo(0, 0); desenhar(); }}, ic(i), h('span', {}, t), v === 'aprovar' && pend ? h('b', {class: 'num'}, pend) : null))));
 const num = (n) => (n == null ? '—' : Number(n).toLocaleString('pt-BR'));
 
@@ -216,6 +216,7 @@ async function desenharPortal() {
     return desenharPortal();
   }
   const P = portalDados;
+  if (aba === 'jornada') return add(telaJornada(P));
   if (aba === 'calendario') {
     const porMes = {};
     for (const p of P.calendario || []) (porMes[p.data.slice(0, 7)] ||= []).push(p);
@@ -244,6 +245,47 @@ async function desenharPortal() {
       h('span', {class: 'num lc-n'}, ic('heart'), num(x.curtidas), ' ', ic('message-square'), num(x.comentarios)))))] : null);
 }
 
+// Nossa jornada: o caminho de cada peça (com o que está em cada etapa agora) e a estratégia combinada
+const MESES_L = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+function telaJornada(P) {
+  const J = P.jornada || {etapas: {}}, E = P.estrategia || null, et = J.etapas || {};
+  const soma = (...ks) => ks.reduce((t, k) => t + (et[k] || 0), 0);
+  const insta = (P.metricas || []).filter((m) => m.rede === 'Instagram' && m.seguidores).slice(-1)[0];
+  const planejadas = (P.calendario || []).filter((p) => p.data >= (P.hoje || '').slice(0, 8) + '01' && p.data.slice(0, 7) === (P.hoje || '').slice(0, 7)).length;
+  const desde = J.desde ? `${MESES_L[+J.desde.slice(5, 7) - 1]} de ${J.desde.slice(0, 4)}` : null;
+  const num2 = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR'));
+  const passos = [
+    ['Planejamento', 'Montamos o calendário do mês a partir da estratégia: temas, formatos e datas.', planejadas, planejadas === 1 ? 'peça planejada este mês' : 'peças planejadas este mês', 'calendar'],
+    ['Criação', 'Design e vídeo produzem cada peça com o briefing completo.', soma('Na fila', 'Em produção', 'Ajustes'), 'em criação agora', 'palette'],
+    ['Revisão Mzen', 'Antes de chegar até você, a peça passa pela revisão da Mzen.', soma('Aprovação interna'), 'em revisão', 'eye'],
+    ['Sua aprovação', 'Você vê a arte pronta no link, aprova ou pede ajuste com um toque.', soma('Aguardando cliente'), 'esperando você', 'check-check'],
+    ['Agendamento', 'Com o ok, a peça é agendada no dia e horário combinados.', soma('Aprovado, falta postar', 'Agendado'), 'agendadas', 'clock'],
+    ['Publicação e resultados', 'Publicamos, acompanhamos os números e trazemos para este portal.', J.postados30 || 0, 'publicadas nos últimos 30 dias', 'chart']];
+  const pilares = (E?.pilares || []).map((x) => ({...x, n: (P.calendario || []).filter((p) => (p.pilar || '').toLowerCase().includes(String(x.nome || '').toLowerCase().split(' ')[0])).length}));
+  const sec = (t, sub, ...c) => h('section', {class: 'jn-sec'}, h('h2', {}, t), sub ? h('p', {class: 'jn-sub'}, sub) : null, ...c);
+  return [
+    h('section', {class: 'intro jn-intro'}, h('h1', {}, `${dados.cliente} e Mzen`), h('p', {}, 'O caminho de cada conteúdo, a estratégia que guia o trabalho e o que vem a seguir. Tudo atualizado em tempo real.')),
+    h('div', {class: 'jn-nums'},
+      desde ? h('div', {}, h('b', {}, desde), h('span', {}, 'juntos desde')) : null,
+      h('div', {}, h('b', {class: 'num'}, num2(J.postados)), h('span', {}, 'peças publicadas')),
+      h('div', {}, h('b', {class: 'num'}, num2(J.postados30)), h('span', {}, 'nos últimos 30 dias')),
+      insta ? h('div', {}, h('b', {class: 'num'}, num2(insta.seguidores)), h('span', {}, 'seguidores no Instagram')) : h('div', {}, h('b', {class: 'num'}, num2(planejadas)), h('span', {}, 'planejadas para este mês'))),
+    sec('Como cada conteúdo chega ao seu público', 'Seis etapas, sempre com você no controle. Os números mostram onde estão as suas peças agora.',
+      h('ol', {class: 'jn-passos'}, passos.map(([t, d, n, rot, i], k) => h('li', {class: (k === 3 && n ? 'voce' : '') + (n ? ' ativo' : '')},
+        h('span', {class: 'jn-n'}, ic(i)), h('div', {class: 'jn-t'}, h('b', {}, `${k + 1}. ${t}`), h('p', {}, d)),
+        h('span', {class: 'jn-q'}, h('b', {class: 'num'}, n), h('small', {}, rot)),
+        k === 3 && n ? h('button', {class: 'btn pri jn-cta', onclick: () => { aba = 'aprovar'; scrollTo(0, 0); desenhar(); }}, 'Ver o que está esperando você') : null)))),
+    E ? [
+      sec('Estratégia', E.publico ? `Para quem falamos: ${E.publico}` : null,
+        E.objetivo ? h('div', {class: 'jn-obj'}, h('span', {}, 'Objetivo'), h('p', {}, E.objetivo)) : null,
+        pilares.length ? [h('h3', {}, 'Pilares de conteúdo'), h('div', {class: 'jn-pil'}, pilares.map((x) => h('div', {},
+          h('b', {}, x.nome), x.porque ? h('p', {}, x.porque) : null, x.n ? h('small', {class: 'num'}, `${x.n} ${x.n === 1 ? 'peça programada' : 'peças programadas'}`) : null)))] : null),
+      (E.fazendo || []).length ? sec('O que estamos fazendo', null, h('ul', {class: 'jn-lista'}, E.fazendo.map((t) => h('li', {}, ic('check'), h('span', {}, t))))) : null,
+      (E.proximos || []).length ? sec('Próximos passos', null, h('ol', {class: 'jn-tempo'}, E.proximos.map((x) => h('li', {}, h('b', {}, x.quando || ''), h('span', {}, x.o_que || ''))))) : null,
+      (E.medidas || []).length ? sec('Como vamos medir', null, h('div', {class: 'jn-med'}, E.medidas.map((t) => h('span', {}, t)))) : null] : null,
+    h('p', {class: 'jn-rod'}, 'Dúvidas sobre a estratégia? Fale com a equipe Mzen.')];
+}
+
 function alerta(t, tipo) {
   document.querySelectorAll('.toast').forEach((x) => x.remove());
   const el = h('div', {class: 'toast' + (tipo ? ' ' + tipo : ''), role: 'status'}, tipo === 'ok' ? ic('circle-check') : null, h('span', {}, t));
@@ -251,6 +293,6 @@ function alerta(t, tipo) {
 }
 
 document.body.append(h('p', {class: 'carregando'}, h('i', {class: 'gira'}), ' Carregando as peças…'));
-carregar().then((d) => { dados = d; desenhar(); }).catch((e) => {
+carregar().then((d) => { dados = d; if (!d.posts.some((p) => p.status === 'enviado' || p.status === 'ajuste')) aba = 'jornada'; desenhar(); }).catch((e) => {
   document.body.replaceChildren(h('main', {}, h('div', {class: 'peca vazio'}, h('img', {src: 'assets/logo.png', alt: 'Mzen', style: 'height:24px'}), h('h3', {}, 'Link indisponível'), h('p', {style: 'color:var(--mut)'}, e.message))));
 });
