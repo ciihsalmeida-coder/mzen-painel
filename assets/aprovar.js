@@ -95,7 +95,7 @@ function cartao(p) {
     blocoMidia(p),
     h('div', {class: 'p-corpo'},
       h('h3', {}, p.tema || 'Peça'), h('div', {class: 'p-meta'}, [p.formato, p.pilar].filter(Boolean).join(' · ')),
-      p.texto ? [h('div', {class: 'lbl'}, /roteiro/i.test(p.texto) ? 'Roteiro' : 'Texto da arte'), h('pre', {}, p.texto)] : null,
+      p.texto ? [h('div', {class: 'lbl'}, /artigo/i.test(p.formato || '') ? 'Texto do artigo' : /roteiro/i.test(p.texto) ? 'Roteiro' : 'Texto da arte'), h('pre', {}, p.texto)] : null,
       p.legenda ? [h('div', {class: 'lbl'}, 'Legenda'), h('pre', {}, p.legenda + (p.hashtags ? '\n\n' + p.hashtags : ''))] : null,
       aberto || (env && d.decisao === 'ajuste') ? [h('div', {class: 'lbl'}, 'Pedido de ajuste'), coment] : null,
       h('div', {class: 'p-acoes'},
