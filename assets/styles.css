@@ -759,3 +759,23 @@ div.ln-bar{cursor:default}
   .mc-num small{display:inline} .mc-chip{font-size:13px;padding:6px 8px}
 }
 .luana-topo{margin-bottom:16px} .luana-topo .eventos{max-height:420px;overflow:auto}
+
+/* Linha do tempo · semana em colunas de dia */
+.sw{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;align-items:start}
+.sw-dia{background:#fff;border:1px solid var(--line);border-radius:14px;min-width:0;display:flex;flex-direction:column}
+.sw-dia.fds{background:#FBFCFE}
+.sw-dia.hoje{border-color:#7B2BE9;box-shadow:0 0 0 1px #7B2BE9}
+.sw-dia header{display:flex;align-items:baseline;gap:8px;padding:12px 12px 10px;border-bottom:1px solid #EEF2F6}
+.sw-dia header span{font-size:12px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:.04em}
+.sw-dia header b{font-size:20px;font-weight:600;line-height:1}
+.sw-dia.hoje header b{color:#7B2BE9}
+.sw-dia header small{margin-left:auto;font-size:12px;font-weight:600;color:#475569;background:#F1F5F9;border-radius:99px;padding:2px 8px}
+.sw-lista{padding:8px;display:flex;flex-direction:column;gap:6px;min-height:120px}
+.sw-nada{margin:auto;font-size:12px;color:#94A3B8;text-align:center}
+.sw-card{border:0;border-radius:10px;padding:8px 10px;font:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;min-width:0}
+.sw-card b{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw-t{font-size:12.5px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sw-p{display:flex;align-items:center;gap:6px;font-size:11px;opacity:.85;margin-top:2px}
+.sw-card:hover{filter:brightness(.96)} .sw-card:focus-visible{outline:2px solid var(--roxo);outline-offset:2px}
+@media (max-width:1100px){.sw{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:860px){.sw{grid-template-columns:minmax(0,1fr)} .sw-dia.vaz:not(.hoje){display:none} .sw-lista{min-height:0}}

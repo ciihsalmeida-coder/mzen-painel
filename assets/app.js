@@ -1438,6 +1438,33 @@ function telaLinha() {
       h('div', {class: 'ln-quem'}, avatar('Luana'), h('div', {}, h('b', {}, 'Luana'), h('small', {}, 'Social media'), h('small', {class: 'ok'}, `${bs.reduce((s, x) => s + x.q, 0)} posts no período`))),
       ...celulas(1), ...bs.map((x) => h('div', {class: 'ln-bar ln-ok', style: {gridColumn: `${x.i + 2} / ${x.i + 3}`, gridRow: 1}, title: agendados(x.d).map((c) => nomeCliente(c.cliente)).join(', ')},
         h('b', {class: 'num'}, x.q), h('span', {}, x.q === 1 ? 'post' : 'posts')))); })();
+  // Semana: uma coluna por dia, com os cards da peça empilhados (dia da postagem)
+  if (n === 7) {
+    const diaDe = (c) => c.data_post || (c.etapa !== 'Postado' ? hoje : null);
+    const todas = estado.cp.filter((c) => doCli(c) && ETAPA_COR[c.etapa]);
+    const ordem = Object.keys(ETAPA_COR);
+    const doDia = (d) => todas.filter((c) => diaDe(c) === d).sort((x, y) => ordem.indexOf(x.etapa) - ordem.indexOf(y.etapa));
+    const cartao = (c) => h('button', {class: 'sw-card ln-' + ETAPA_COR[c.etapa], onclick: () => revisarCard(c), title: c.data_post ? '' : 'Sem data de postagem no Trello'},
+      h('b', {}, nomeCliente(c.cliente)), h('span', {class: 'sw-t'}, L.tituloPeca ? L.tituloPeca(c) : c.card),
+      h('span', {class: 'sw-p'}, h('i', {class: 'mc-quem'}, c.area === 'Edição de vídeo' ? 'E' : 'D'), c.etapa === 'Aprovação interna' ? 'Sua revisão' : c.etapa));
+    const total = dias.reduce((s2, d) => s2 + doDia(d).length, 0);
+    const clientesS = [...new Set(estado.cp.filter((c) => L.ehCliente(c.cliente)).map((c) => c.cliente))].sort();
+    return casca('Linha do tempo', 'Semana: cada peça aparece no dia da postagem. Sem data de postagem, fica no dia de hoje.', [
+        h('select', {class: 'ln-sel', 'aria-label': 'Cliente', onchange: (e) => { linhaCli = e.target.value; rotear(); }},
+          h('option', {value: ''}, 'Todos os clientes'), clientesS.map((c) => h('option', {value: c, selected: c === linhaCli || null}, nomeCliente(c)))),
+        h('button', {class: 'btn sec', onclick: sincronizarAgora}, ic('refresh', 14), 'Atualizar do Trello')],
+      h('div', {class: 'ln-barra'},
+        h('div', {class: 'ln-vistas', role: 'group', 'aria-label': 'Período'}, [[7, 'Semana'], [14, '2 semanas'], [28, 'Mês']].map(([q, t]) => h('button', {class: q === linhaDias ? 'on' : null, 'aria-pressed': String(q === linhaDias), onclick: () => { linhaDias = q; rotear(); }}, t))),
+        h('div', {class: 'ln-nav'}, h('button', {'aria-label': 'Semana anterior', onclick: () => { linhaIni = somaDias(linhaIni, -7); rotear(); }}, ic('chevron-left', 16)),
+          h('b', {class: 'num'}, `${L.fmtData(ini)} a ${L.fmtData(fim)}`), h('button', {'aria-label': 'Próxima semana', onclick: () => { linhaIni = somaDias(linhaIni, 7); rotear(); }}, ic('chevron-right', 16)),
+          ini !== segundaDe(hoje) ? h('button', {class: 'ln-hojebtn', onclick: () => { linhaIni = segundaDe(hoje); rotear(); }}, 'Hoje') : null),
+        h('span', {class: 'muted', style: {fontSize: '13px'}}, `${total} ${total === 1 ? 'peça' : 'peças'} na semana`)),
+      h('div', {class: 'sw'}, dias.map((d) => { const l = doDia(d), sem = new Date(d + 'T12:00:00').getDay();
+        return h('section', {class: 'sw-dia' + (d === hoje ? ' hoje' : '') + ([0, 6].includes(sem) ? ' fds' : '') + (l.length ? '' : ' vaz')},
+          h('header', {}, h('span', {}, ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][sem]), h('b', {class: 'num'}, d.slice(8)), l.length ? h('small', {}, l.length) : null),
+          h('div', {class: 'sw-lista'}, l.length ? l.map(cartao) : h('p', {class: 'sw-nada'}, 'Nada para este dia'))); })),
+      h('div', {class: 'ln-leg'}, LEGENDA_LINHA.map(([k, t]) => h('span', {}, h('i', {class: 'ln-' + k}), t)), h('span', {}, h('i', {class: 'mc-quem'}, 'D'), 'Débora'), h('span', {}, h('i', {class: 'mc-quem'}, 'E'), 'Editor')));
+  }
   // Mês: calendário mensal (semanas em linhas), cada peça no dia da postagem
   if (n === 28) {
     linhaMes ||= hoje.slice(0, 8) + '01';
