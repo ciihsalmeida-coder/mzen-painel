@@ -46,44 +46,60 @@ export default async function handler(req, res) {
             decidido_em: new Date().toISOString(), decidido_por: nome}, headers: {Prefer: 'return=minimal'}});
         feitas.push(d);
       }
-      if (feitas.length && process.env.EMAIL_AVISOS) {
-        const ajustes = feitas.filter((d) => d.decisao === 'ajuste');
-        const posts = await db(`calendario?id=in.(${feitas.map((d) => d.id).join(',')})&select=id,data,tema,formato`);
-        const tema = Object.fromEntries(posts.map((p) => [p.id, p]));
-        const html = `<div style="font-family:Arial,sans-serif;max-width:600px">
-          <div style="height:5px;background:linear-gradient(90deg,#7B2BE9,#4A78E2,#2DB7E0)"></div>
-          <h2>${esc(link.cliente)} respondeu o calendário</h2>
-          <p>${esc(nome)} aprovou ${feitas.length - ajustes.length} e pediu ajuste em ${ajustes.length} ${ajustes.length === 1 ? 'peça' : 'peças'}.</p>
-          ${ajustes.map((d) => `<p style="border-left:3px solid #F5A524;padding-left:10px"><b>${esc(tema[d.id]?.data?.slice(8, 10) + '/' + tema[d.id]?.data?.slice(5, 7))} · ${esc(tema[d.id]?.tema)}</b><br>${esc(d.comentario)}</p>`).join('')}
-          ${process.env.APP_URL ? `<p><a href="${process.env.APP_URL}#/calendario/${encodeURIComponent(link.cliente)}">Ver no app</a></p>` : ''}</div>`;
-        await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
-          assunto: `${ajustes.length ? '✏️' : '✅'} ${link.cliente} · ${feitas.length - ajustes.length} aprovadas, ${ajustes.length} com ajuste`, html}).catch(() => {});
-      }
-      if (feitas.length) {
-        const nAj = feitas.filter((d) => d.decisao === 'ajuste').length, nOk = feitas.length - nAj;
-        // Trello: move o card sozinho (se a chave de escrita estiver configurada)
-        if (trelloTokenEscrita()) {
-          await Promise.all(feitas.filter((d) => d.id.startsWith('tr-')).map(async (d) => {
-            const card = d.id.slice(3);
-            try {
-              if (d.decisao === 'aprovado') await moverCard(card, ['Aprovado pelo cliente', 'Aprovados']);
-              else { await moverCard(card, ['Ajustes e Alteração', 'Ajustes']); await comentarCard(card, `Pedido de ajuste do cliente (${nome}, pelo link de aprovação):\n\n${String(d.comentario || '').slice(0, 2000)}`); }
-              const [e] = await db(`espelhos?card_origem=eq.${card}&select=card_cliente`).catch(() => []);
-              if (e) {
-                await moverCard(e.card_cliente, d.decisao === 'aprovado' ? ['Aprovados', 'Aprovado'] : ['Em alteração', 'Alterar', 'Ajustes']).catch(() => null);
-                await db(`espelhos?card_origem=eq.${card}`, {method: 'PATCH', body: {situacao: d.decisao === 'aprovado' ? 'aprovado' : 'ajuste', atualizado_em: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
-              }
-            } catch {}
-          }));
-        }
-        await avisar({gestao: true, nomes: ['luana']}, {titulo: `${link.cliente} respondeu`, tag: 'aprovacao-' + link.cliente,
-          texto: [nOk ? `${nOk} ${nOk === 1 ? 'peça aprovada' : 'peças aprovadas'}` : null, nAj ? `${nAj} com pedido de ajuste` : null].filter(Boolean).join(' · '),
-          url: `/#/calendario/${encodeURIComponent(link.cliente)}`});
-      }
+      if (feitas.length) await avisarEquipe(link, nome, feitas);
       return json(res, 200, {ok: true, salvas: feitas.length});
     }
     json(res, 405, {erro: 'Método não permitido'});
   } catch (e) { json(res, 500, {erro: e.message}); }
+}
+
+// Quem faz cada peça: Design → Débora, Edição de vídeo → editor (Tom). Ajuste vai direto para quem faz a peça;
+// a gestão só fica sabendo das aprovações.
+const FAZ = {Design: /d[ée]bora/i, 'Edição de vídeo': /\btom\b|editor/i};
+async function avisarEquipe(link, nome, feitas) {
+  const ajustes = feitas.filter((d) => d.decisao === 'ajuste'), oks = feitas.filter((d) => d.decisao === 'aprovado');
+  const ids = feitas.map((d) => d.id).join(',');
+  const [posts, cards, equipe] = await Promise.all([
+    db(`calendario?id=in.(${ids})&select=id,data,tema,formato`).catch(() => []),
+    db(`cards?id=in.(${feitas.filter((d) => d.id.startsWith('tr-')).map((d) => d.id.slice(3)).join(',') || 'x'})&select=id,area`).catch(() => []),
+    db('equipe?select=email,nome,papel').catch(() => [])]);
+  const peca = Object.fromEntries(posts.map((p) => [p.id, p]));
+  const area = (d) => cards.find((c) => 'tr-' + c.id === d.id)?.area || (/reels|v[íi]deo/i.test(peca[d.id]?.formato || '') ? 'Edição de vídeo' : 'Design');
+  const rotulo = (d) => `${(peca[d.id]?.data || '').slice(8, 10)}/${(peca[d.id]?.data || '').slice(5, 7)} · ${peca[d.id]?.tema || 'Peça'}`;
+  const barra = '<div style="height:5px;background:linear-gradient(90deg,#7B2BE9,#4A78E2,#2DB7E0)"></div>';
+  const verApp = process.env.APP_URL ? `<p><a href="${process.env.APP_URL}#/calendario/${encodeURIComponent(link.cliente)}">Ver no app</a></p>` : '';
+
+  // Ajustes: um aviso para cada pessoa que faz as peças (Débora no design, editor no vídeo)
+  const porArea = {};
+  for (const d of ajustes) (porArea[area(d)] ||= []).push(d);
+  for (const [a, lista] of Object.entries(porArea)) {
+    const re = FAZ[a] || FAZ.Design;
+    const pessoas = equipe.filter((p) => re.test(p.nome || '') || re.test(p.email || ''));
+    const emails = pessoas.map((p) => p.email).filter(Boolean);
+    const para = emails.length ? emails : (process.env.EMAIL_AVISOS || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (para.length) {
+      const html = `<div style="font-family:Arial,sans-serif;max-width:600px">${barra}
+        <h2>${esc(link.cliente)} pediu ajuste em ${lista.length} ${lista.length === 1 ? 'peça' : 'peças'}</h2>
+        <p>Pedido feito por ${esc(nome)} pelo link de aprovação. O card já está em "Ajustes" no Trello, com o comentário.</p>
+        ${lista.map((d) => `<p style="border-left:3px solid #F5A524;padding-left:10px"><b>${esc(rotulo(d))}</b><br>${esc(d.comentario)}</p>`).join('')}${verApp}</div>`;
+      await enviarEmail({para, assunto: `Ajuste · ${link.cliente} · ${lista.length} ${lista.length === 1 ? 'peça' : 'peças'}`, html}).catch(() => {});
+    }
+    await avisar({nomes: [re.source]}, {titulo: `Ajuste: ${link.cliente}`, tag: 'ajuste-' + link.cliente,
+      texto: lista.map((d) => `${rotulo(d)}: ${String(d.comentario || '').slice(0, 80)}`).join(' | '), url: `/#/calendario/${encodeURIComponent(link.cliente)}`});
+  }
+
+  // Aprovações: vão para a gestão, como antes
+  if (oks.length) {
+    if (process.env.EMAIL_AVISOS) {
+      const html = `<div style="font-family:Arial,sans-serif;max-width:600px">${barra}
+        <h2>${esc(link.cliente)} aprovou ${oks.length} ${oks.length === 1 ? 'peça' : 'peças'}</h2>
+        <p>${esc(nome)} aprovou: ${oks.map((d) => esc(rotulo(d))).join('; ')}.</p>${verApp}</div>`;
+      await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
+        assunto: `Aprovado · ${link.cliente} · ${oks.length} ${oks.length === 1 ? 'peça' : 'peças'}`, html}).catch(() => {});
+    }
+    await avisar({gestao: true, nomes: ['luana']}, {titulo: `${link.cliente} aprovou`, tag: 'aprovacao-' + link.cliente,
+      texto: `${oks.length} ${oks.length === 1 ? 'peça aprovada' : 'peças aprovadas'}`, url: `/#/calendario/${encodeURIComponent(link.cliente)}`});
+  }
 }
 
 // Portal do cliente: calendário do mês, resultados do Instagram e posts recentes (só leitura)
