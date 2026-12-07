@@ -161,3 +161,63 @@ export async function baixarAnexo(cardId, anexoId, largura = 1600) {
   if (buf.length > LIM) return {grande: true};
   return {buf, tipo: r.headers.get('content-type') || tipo};
 }
+
+// ---------- Espelho no quadro do cliente ----------
+const LISTA_CLIENTE_APROVAR = ['Para aprovação', 'Para aprovacao', 'Aprovar'];
+// Copia os cards (com as artes) para "Para aprovação" no quadro do cliente. Não duplica: guarda o vínculo em espelhos.
+export async function espelharCards(cliente, ids) {
+  const [cli] = await db(`clientes?nome=eq.${encodeURIComponent(cliente)}&select=trello_quadro`);
+  if (!cli?.trello_quadro) return {erro: 'Este cliente não tem quadro no Trello cadastrado.'};
+  const lista = await listaDoQuadro(cli.trello_quadro, LISTA_CLIENTE_APROVAR);
+  if (!lista) return {erro: 'Não achei a lista "Para aprovação" no quadro do cliente.'};
+  const ja = new Set((await db(`espelhos?card_origem=in.(${ids.map((i) => `"${i}"`).join(',') || '""'})&select=card_origem`)).map((e) => e.card_origem));
+  // card com o mesmo nome já no quadro do cliente (colocado à mão): só liga os dois, não duplica
+  const doQuadro = await trelloW(`boards/${cli.trello_quadro}/cards`, {params: {fields: 'name,shortUrl', filter: 'open'}});
+  const porNome = new Map(doQuadro.map((c) => [semAcento(c.name), c]));
+  const feitos = [];
+  for (const id of ids.filter((i) => /^[0-9a-f]{24}$/i.test(i) && !ja.has(i))) {
+    const orig = await trelloW(`cards/${id}`, {params: {fields: 'name,desc'}});
+    const existe = porNome.get(semAcento(orig.name));
+    if (existe) { await db('espelhos', {method: 'POST', body: {card_origem: id, card_cliente: existe.id, cliente, quadro: cli.trello_quadro, url: existe.shortUrl}, headers: {Prefer: 'return=minimal'}}); ja.add(id); continue; }
+    const copia = await trelloW('cards', {method: 'POST', params: {idList: lista.id, idCardSource: id, keepFromSource: 'attachments,checklists', name: orig.name, pos: 'top'}});
+    await db('espelhos', {method: 'POST', body: {card_origem: id, card_cliente: copia.id, cliente, quadro: cli.trello_quadro, url: copia.shortUrl}, headers: {Prefer: 'return=minimal'}});
+    feitos.push(copia.shortUrl);
+  }
+  return {ok: true, copiados: feitos.length, ja: ja.size, lista: lista.name};
+}
+// Prévia: quais peças esperando o cliente já estão no quadro dele
+export async function previaEspelho(cliente) {
+  const [cli] = await db(`clientes?nome=eq.${encodeURIComponent(cliente)}&select=trello_quadro`);
+  if (!cli?.trello_quadro) return {erro: 'Este cliente não tem quadro no Trello cadastrado.'};
+  const cards = await db(`cards?cliente=eq.${encodeURIComponent(cliente)}&etapa=eq.${encodeURIComponent('Aguardando cliente')}&select=id,card,titulo,desde&order=desde.desc`);
+  const esp = new Set((await db(`espelhos?cliente=eq.${encodeURIComponent(cliente)}&select=card_origem`)).map((e) => e.card_origem));
+  const doQuadro = new Set((await trelloW(`boards/${cli.trello_quadro}/cards`, {params: {fields: 'name', filter: 'open'}})).map((c) => semAcento(c.name)));
+  return {quadro: cli.trello_quadro, cards: cards.map((c) => ({id: c.id, nome: c.card, titulo: c.titulo, desde: c.desde, noQuadro: esp.has(c.id) || doQuadro.has(semAcento(c.card))}))};
+}
+// Volta: o que o cliente fez no quadro dele anda no card da Mzen
+export async function sincronizarEspelhos() {
+  const abertos = await db('espelhos?situacao=eq.para%20aprova%C3%A7%C3%A3o&select=*').catch(() => []);
+  let movidos = 0;
+  for (const e of abertos) {
+    try {
+      const c = await trelloW(`cards/${e.card_cliente}`, {params: {fields: 'idList,closed', list: 'true'}});
+      const nomeLista = semAcento(c.list?.name || '');
+      let situacao = null;
+      if (/^para aprova|^aprovar/.test(nomeLista)) continue;
+      if (/aprovad/.test(nomeLista) || /^programa|^postad|^finaliz/.test(nomeLista)) situacao = 'aprovado';
+      else if (/altera|ajuste|alterar/.test(nomeLista)) situacao = 'ajuste';
+      if (!situacao) continue;
+      if (situacao === 'aprovado') await moverCard(e.card_origem, ['Aprovado pelo cliente', 'Aprovados']);
+      else {
+        await moverCard(e.card_origem, ['Ajustes e Alteração', 'Ajustes']);
+        const coms = await trelloW(`cards/${e.card_cliente}/actions`, {params: {filter: 'commentCard', limit: '5'}}).catch(() => []);
+        const txt = coms.map((a) => `${a.memberCreator?.fullName || 'Cliente'}: ${a.data?.text || ''}`).join('\n\n');
+        await comentarCard(e.card_origem, `Cliente pediu alteração no quadro dele (${e.url}).${txt ? '\n\n' + txt : ''}`);
+      }
+      await db(`espelhos?card_origem=eq.${e.card_origem}`, {method: 'PATCH', body: {situacao, atualizado_em: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}});
+      await db(`calendario?id=eq.tr-${e.card_origem}&status=eq.enviado`, {method: 'PATCH', body: {status: situacao === 'aprovado' ? 'aprovado' : 'ajuste', decidido_em: new Date().toISOString(), decidido_por: 'Cliente (no Trello)'}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
+      movidos++;
+    } catch {}
+  }
+  return movidos;
+}

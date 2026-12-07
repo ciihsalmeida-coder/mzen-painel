@@ -1262,8 +1262,8 @@ async function revisarCard(c) {
   const mover = async (para, bt) => {
     if (para === 'ajuste' && !coment.value.trim()) { coment.focus(); return toast('Escreva o ajuste que você quer.'); }
     bt.disabled = true;
-    try { await chamarApi('/api/diag?op=mover-card', {card: c.id, para, comentario: coment.value.trim()});
-      fechar(); await recarregar(para === 'cliente' ? `Enviado para "Aprovação do Cliente". Agora dá para gerar o link para ${nomeCliente(c.cliente)}.` : 'Voltou para ajustes, com o seu comentário no card.');
+    try { const j = await chamarApi('/api/diag?op=mover-card', {card: c.id, para, comentario: coment.value.trim()});
+      fechar(); await recarregar(para === 'cliente' ? `Enviado para "Aprovação do Cliente"${j.espelho ? ' e copiado para o Trello do cliente' : ''}. Agora dá para gerar o link para ${nomeCliente(c.cliente)}.` : 'Voltou para ajustes, com o seu comentário no card.');
     } catch (e) { toast(/TOKEN_ESCRITA|escrita/i.test(e.message) ? 'Falta a chave de escrita do Trello.' : e.message); bt.disabled = false; }
   };
   if (c.etapa === 'Aprovação interna' || c.etapa === 'Ajustes' || c.etapa === 'Na fila' || c.etapa === 'Em produção') acoes.append(
@@ -1302,6 +1302,29 @@ async function gerarLinkCliente(cliente) {
       zap ? h('a', {class: 'btn sec', href: `https://wa.me/${zap.length <= 11 ? '55' + zap : zap}?text=${encodeURIComponent(texto)}`, target: '_blank', rel: 'noopener'}, ic('message', 14), 'Abrir no WhatsApp') : null);
   } catch (e) { toast(e.message); }
 }
+async function espelharCliente(cliente, quadro, bt) {
+  bt.disabled = true;
+  let pv;
+  try { pv = await chamarApi('/api/diag?op=espelho-previa', {cliente}); } catch (e) { bt.disabled = false; return toast(e.message); }
+  bt.disabled = false;
+  const marcados = new Set(pv.cards.filter((c) => !c.noQuadro).map((c) => c.id));
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '560px'}},
+    h('h2', {}, `Espelhar no Trello da ${nomeCliente(cliente)}`),
+    h('p', {class: 'muted', style: {margin: '4px 0 12px'}}, 'As marcadas vão para "Para aprovação" no quadro do cliente, com as artes. Quando ele mover para Aprovados ou para Alteração, o card da Débora anda junto.'),
+    h('div', {class: 'esp-lista'}, pv.cards.map((c) => h('label', {class: 'esp-i' + (c.noQuadro ? ' feito' : '')},
+      h('input', {type: 'checkbox', checked: !c.noQuadro, disabled: c.noQuadro, onchange: (e) => (e.target.checked ? marcados.add(c.id) : marcados.delete(c.id))}),
+      h('span', {}, c.titulo || c.nome, h('small', {class: 'muted'}, c.noQuadro ? ' · já está no quadro do cliente' : c.desde ? ` · desde ${L.fmtData(c.desde)}` : ''))))),
+    h('div', {style: {display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '14px', flexWrap: 'wrap'}},
+      h('a', {class: 'btn sec', href: `https://trello.com/b/${quadro}`, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Abrir o quadro do cliente'),
+      h('button', {class: 'btn', onclick: async (e) => {
+        if (!marcados.size) return toast('Marque pelo menos uma peça.');
+        e.currentTarget.disabled = true;
+        try { const j = await chamarApi('/api/diag?op=espelhar', {cliente, cards: [...marcados]}); m.remove();
+          toast(`${j.copiados} ${j.copiados === 1 ? 'peça copiada' : 'peças copiadas'} para "${j.lista}" no Trello da ${nomeCliente(cliente)}.${j.ja ? ` ${j.ja} já estavam lá e foram ligadas.` : ''}`);
+        } catch (err) { toast(err.message); e.currentTarget.disabled = false; }
+      }}, ic('copy', 14), 'Copiar as marcadas'))));
+  document.body.append(m);
+}
 let quadroProd = 'Design';
 function telaProducao() {
   const COLS = [['Na fila', 'var(--muted2)'], ['Em produção', 'var(--azul)'], ['Ajustes', 'var(--warn)'], ['Aprovação interna', 'var(--roxo)'], ['Aguardando cliente', 'var(--ciano)'], ['Aprovado, falta postar', 'var(--ok)'], ['Agendado', 'var(--ok)']];
@@ -1324,7 +1347,10 @@ function telaProducao() {
         h('div', {class: 'rv-info'}, h('b', {}, nomeCliente(c.cliente)), h('span', {}, L.tituloPeca ? L.tituloPeca(c) : c.card), h('small', {class: 'muted num'}, `${c.formato || c.area}${c.data_post ? ' · posta ' + L.fmtData(c.data_post) : ''}`)))))) :
       h('div', {class: 'card rv-fila'}, h('h2', {}, ic('circle-check', 16), 'Nada esperando a sua revisão'), h('div', {class: 'sub'}, 'Quando a Débora ou o editor colocarem uma peça em "Aprovação interna", ela aparece aqui.')),
     esperando.length ? h('div', {class: 'card sec'}, h('h2', {}, ic('link', 16), 'Prontas para o cliente aprovar'), h('div', {class: 'sub'}, 'Clientes com peças em "Aprovação do Cliente". Gere o link e mande pelo WhatsApp.'),
-      h('div', {class: 'rv-links'}, esperando.map((cl) => h('button', {class: 'btn sec', onclick: () => gerarLinkCliente(cl)}, ic('send', 14), `${nomeCliente(cl)} · ${cards.filter((c) => c.cliente === cl && c.etapa === 'Aguardando cliente').length}`)))) : null,
+      h('div', {class: 'rv-links'}, esperando.map((cl) => { const q = estado.clientes.find((x) => x.nome === cl)?.trello_quadro;
+        return h('div', {class: 'rv-cli'}, h('b', {}, `${nomeCliente(cl)} · ${cards.filter((c) => c.cliente === cl && c.etapa === 'Aguardando cliente').length}`),
+          h('button', {class: 'btn sec', onclick: () => gerarLinkCliente(cl)}, ic('link', 14), 'Link de aprovação'),
+          q ? h('button', {class: 'btn sec', onclick: (e) => espelharCliente(cl, q, e.currentTarget)}, ic('copy', 14), 'Espelhar no Trello do cliente') : null); }))) : null,
     h('div', {class: 'sec'}, quadro(COLS.map(([t, cor]) => ({titulo: t, cor, itens: cards.filter((c) => c.etapa === t).sort((a, b) => (a.data_post || '9').localeCompare(b.data_post || '9'))})), cartao)));
 }
 

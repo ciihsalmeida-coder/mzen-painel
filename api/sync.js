@@ -1,4 +1,4 @@
-import {trelloKey, trelloToken, trelloTokenEscrita, moverCard} from './_util.js';
+import {trelloKey, trelloToken, trelloTokenEscrita, moverCard, sincronizarEspelhos} from './_util.js';
 import {avisar} from './_push.js';
 // Sincroniza Trello → Supabase e manda os avisos do dia por e-mail.
 // Roda sozinho pela Vercel (vercel.json → crons) e pelo botão "Atualizar agora" do app.
@@ -177,13 +177,19 @@ export default async function handler(req, res) {
     const r = await sincronizar();
     // regra das 48h úteis no calendário: o que foi enviado e não teve resposta vira aprovado
     let tacitas = 0;
+    if (trelloTokenEscrita()) await sincronizarEspelhos().catch(() => 0);   // o que o cliente decidiu no quadro dele vem antes da regra das 48h
     const horas = +(process.env.APROVACAO_TACITA_HORAS ?? 48);
     if (horas) {
       let lim = new Date(); let uteis = 0; while (uteis < Math.ceil(horas / 24)) { lim = new Date(lim.getTime() - 864e5); const w = lim.getUTCDay(); if (w && w !== 6) uteis++; }
       const r2 = await db(`calendario?status=eq.enviado&enviado_em=lt.${lim.toISOString()}&select=id`, {method: 'PATCH', headers: {Prefer: 'return=representation'},
         body: {status: 'aprovado', decidido_em: new Date().toISOString(), decidido_por: `Aprovação automática (${horas}h úteis sem resposta)`}}).catch(() => []);
       tacitas = Array.isArray(r2) ? r2.length : 0;
-      if (tacitas && trelloTokenEscrita()) await Promise.all(r2.filter((x) => x.id.startsWith('tr-')).map((x) => moverCard(x.id.slice(3), ['Aprovado pelo cliente', 'Aprovados']).catch(() => null)));
+      if (tacitas && trelloTokenEscrita()) await Promise.all(r2.filter((x) => x.id.startsWith('tr-')).map(async (x) => {
+        await moverCard(x.id.slice(3), ['Aprovado pelo cliente', 'Aprovados']).catch(() => null);
+        const [e] = await db(`espelhos?card_origem=eq.${x.id.slice(3)}&situacao=eq.para%20aprova%C3%A7%C3%A3o&select=card_cliente`).catch(() => []);
+        if (e) { await moverCard(e.card_cliente, ['Aprovados', 'Aprovado']).catch(() => null);
+          await db(`espelhos?card_origem=eq.${x.id.slice(3)}`, {method: 'PATCH', body: {situacao: 'aprovado', atualizado_em: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}}).catch(() => null); }
+      }));
     }
     let email = 'não enviado';
     const noite = /tipo=noite/.test(req.url || '');

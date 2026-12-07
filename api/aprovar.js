@@ -68,6 +68,11 @@ export default async function handler(req, res) {
             try {
               if (d.decisao === 'aprovado') await moverCard(card, ['Aprovado pelo cliente', 'Aprovados']);
               else { await moverCard(card, ['Ajustes e Alteração', 'Ajustes']); await comentarCard(card, `Pedido de ajuste do cliente (${nome}, pelo link de aprovação):\n\n${String(d.comentario || '').slice(0, 2000)}`); }
+              const [e] = await db(`espelhos?card_origem=eq.${card}&select=card_cliente`).catch(() => []);
+              if (e) {
+                await moverCard(e.card_cliente, d.decisao === 'aprovado' ? ['Aprovados', 'Aprovado'] : ['Em alteração', 'Alterar', 'Ajustes']).catch(() => null);
+                await db(`espelhos?card_origem=eq.${card}`, {method: 'PATCH', body: {situacao: d.decisao === 'aprovado' ? 'aprovado' : 'ajuste', atualizado_em: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
+              }
             } catch {}
           }));
         }

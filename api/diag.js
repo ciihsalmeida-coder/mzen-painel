@@ -3,7 +3,7 @@
 //   ?op=push-chave    → chave pública dos avisos no celular
 //   ?op=push-inscrever / push-sair / push-teste (POST)
 //   ?op=trello-card   (POST {area, nome, desc}) → cria o card da nova demanda no Trello
-import {usuarioDaEquipe, json, corpo, db, tokenDoCliente, baseUrl, anexosDoCard, baixarAnexo, moverCard, comentarCard, trelloKey, trelloToken, trelloTokenEscrita, enviarEmail, QUADROS_TRELLO, listaDoQuadro, trelloW} from './_util.js';
+import {usuarioDaEquipe, json, corpo, db, tokenDoCliente, baseUrl, espelharCards, previaEspelho, anexosDoCard, baixarAnexo, moverCard, comentarCard, trelloKey, trelloToken, trelloTokenEscrita, enviarEmail, QUADROS_TRELLO, listaDoQuadro, trelloW} from './_util.js';
 import {chavesVapid, avisar} from './_push.js';
 
 const forma = (v) => { v = v || ''; const t = v.trim(); return {definida: !!v, tamanho: t.length, espacos_nas_pontas: v !== t, inicio: t.slice(0, 4).replace(/[0-9a-f]/gi, '•')}; };
@@ -55,8 +55,19 @@ export default async function handler(req, res) {
       const lista = await moverCard(b.card, destino);
       if (b.para === 'ajuste' && b.comentario) await comentarCard(b.card, `Ajuste pedido por ${String(u.nome || 'Cilene').split(' ')[0]} (revisão interna no painel):\n\n${String(b.comentario).slice(0, 3000)}`);
       const etapa = b.para === 'cliente' ? 'Aguardando cliente' : 'Ajustes';
+      let espelho = null;
+      if (b.para === 'cliente') { const [k] = await db(`cards?id=eq.${b.card}&select=cliente`); if (k) espelho = await espelharCards(k.cliente, [b.card]).catch(() => null); }
       await db(`cards?id=eq.${b.card}`, {method: 'PATCH', body: {etapa, desde: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
-      return json(res, 200, {ok: true, lista});
+      return json(res, 200, {ok: true, lista, espelho: espelho?.ok ? espelho.copiados : 0});
+    }
+    if (op === 'espelho-previa') { const b = await corpo(req); const r = await previaEspelho(b.cliente); return json(res, r.erro ? 400 : 200, r); }
+    if (op === 'espelhar') {   // copia para o quadro do cliente as peças que estão esperando a aprovação dele
+      const b = await corpo(req);
+      if (!b.cliente) return json(res, 400, {erro: 'Informe o cliente'});
+      let ids = b.cards;
+      if (!ids?.length) return json(res, 400, {erro: 'Escolha as peças para copiar.'});
+      const r = await espelharCards(b.cliente, ids);
+      return json(res, r.erro ? 400 : 200, r);
     }
     if (op === 'recado-gestao') {   // a Luana manda um recado: avisa a gestão no celular
       const b = await corpo(req);
