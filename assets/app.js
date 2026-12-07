@@ -166,6 +166,7 @@ function casca(titulo, sub, acoes, ...conteudo) {
         h('div', {class: 'nav-sec'}, 'Sistema'), MENU.slice(10).map(link)),
       h('div', {class: 'side-pe'},
         h('div', {class: 'sinc num'}, ic('refresh', 13), h('span', {class: 'nav-t'}, estado.sinc ? `Trello lido ${new Date(estado.sinc.em).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'Trello ainda não lido')),
+        DEMO ? null : h('button', {class: 'nav-i', style: {width: '100%', border: 0, background: 'none'}, title: 'Minha senha', onclick: minhaSenha}, ic('settings'), h('span', {class: 'nav-t'}, 'Minha senha')),
         h('button', {class: 'nav-i', style: {width: '100%', border: 0, background: 'none'}, title: 'Avisos no celular', onclick: avisosNoCelular}, ic('bell'), h('span', {class: 'nav-t'}, 'Avisos no celular')),
         h('button', {class: 'nav-i', style: {width: '100%', border: 0, background: 'none'}, title: 'Personalizar fundo', onclick: escolherFundo}, ic('palette'), h('span', {class: 'nav-t'}, 'Personalizar fundo')),
         h('div', {class: 'eu'}, avatar(eu), h('span', {class: 'nav-t eu-n'}, eu),
@@ -314,7 +315,7 @@ function paleta() {
   if ($('.paleta-fundo')) return;
   const itens = [...MENU, ...(souGestao() ? MENU_GESTAO : [])].map(([r, t, i]) => ({t, sub: GRUPO[r], i, r}))
     .concat(estado.clientes.filter((c) => c.ativo !== false).map((c) => ({t: c.nome_exibicao || c.nome, sub: 'Cliente', i: 'building', r: '#/cliente/' + encodeURIComponent(c.nome)})));
-  itens.push({t: 'Personalizar fundo', sub: 'Aparência', i: 'palette', r: null, acao: escolherFundo}, {t: 'Avisos no celular', sub: 'Aparelho', i: 'bell', r: null, acao: avisosNoCelular});
+  itens.push({t: 'Personalizar fundo', sub: 'Aparência', i: 'palette', r: null, acao: escolherFundo}, {t: 'Avisos no celular', sub: 'Aparelho', i: 'bell', r: null, acao: avisosNoCelular}, {t: 'Minha senha', sub: 'Conta', i: 'settings', r: null, acao: minhaSenha});
   let sel = 0, vis = itens;
   const ent = h('input', {placeholder: 'Ir para tela ou cliente…', autocomplete: 'off'});
   const lista = h('div', {class: 'pl-lista'});
@@ -1662,14 +1663,50 @@ function rotear() {
 }
 
 function telaLogin(msg) {
-  const email = h('input', {type: 'email', placeholder: 'seu e-mail da Mzen', required: true});
-  const info = h('p', {class: 'muted'}, msg || 'Você recebe um link de acesso no e-mail. Só a equipe cadastrada entra.');
+  let modo = 'senha';
+  const email = h('input', {type: 'email', placeholder: 'seu e-mail da Mzen', required: true, autocomplete: 'username', value: localStorage.getItem('ultimoEmail') || ''});
+  const senha = h('input', {type: 'password', placeholder: 'sua senha', autocomplete: 'current-password'});
+  const info = h('p', {class: 'muted'}, msg || 'Entre com seu e-mail e senha. Só a equipe cadastrada entra.');
+  const botao = h('button', {class: 'btn', style: {width: '100%', justifyContent: 'center'}}, 'Entrar');
+  const trocar = h('button', {type: 'button', class: 'link-login', onclick: () => {
+    modo = modo === 'senha' ? 'link' : 'senha';
+    senha.style.display = modo === 'senha' ? '' : 'none';
+    botao.textContent = modo === 'senha' ? 'Entrar' : 'Receber link de acesso';
+    trocar.textContent = modo === 'senha' ? 'Esqueci a senha / ainda não tenho senha' : 'Voltar para entrar com senha';
+    info.textContent = modo === 'senha' ? 'Entre com seu e-mail e senha.' : 'Você recebe um link no e-mail para entrar. Depois, crie ou troque a senha em "Minha senha", no fim do menu.';
+  }}, 'Esqueci a senha / ainda não tenho senha');
   document.body.replaceChildren(h('div', {class: 'login'}, h('form', {class: 'caixa', onsubmit: async (e) => {
-    e.preventDefault();
-    const {error} = await sb.auth.signInWithOtp({email: email.value, options: {emailRedirectTo: location.origin + location.pathname}});
-    info.textContent = error ? 'Não foi possível enviar: ' + error.message : 'Pronto! Abra o link que enviamos para ' + email.value + '.';
+    e.preventDefault(); botao.disabled = true;
+    try { localStorage.setItem('ultimoEmail', email.value.trim()); } catch {}
+    if (modo === 'senha') {
+      const {error} = await sb.auth.signInWithPassword({email: email.value.trim(), password: senha.value});
+      if (error) info.textContent = /invalid/i.test(error.message) ? 'E-mail ou senha não conferem. Se ainda não criou uma senha, use "Esqueci a senha".' : 'Não foi possível entrar: ' + error.message;
+    } else {
+      const {error} = await sb.auth.signInWithOtp({email: email.value.trim(), options: {emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false}});
+      info.textContent = error ? 'Não foi possível enviar: ' + error.message : 'Pronto! Abra o link que enviamos para ' + email.value + '.';
+    }
+    botao.disabled = false;
   }}, h('div', {class: 'marca-login'}, h('img', {src: 'assets/icone.png', alt: ''}), h('div', {}, h('div', {class: 'marca-nome'}, 'Mzen Lab'), h('div', {class: 'marca-sub'}, 'Laboratório de ideias'))),
-    h('h2', {}, 'Entrar no painel'), info, email, h('button', {class: 'btn', style: {width: '100%', justifyContent: 'center'}}, 'Receber link de acesso'))));
+    h('h2', {}, 'Entrar no painel'), info, email, senha, botao, trocar)));
+  (email.value ? senha : email).focus();
+}
+
+// Criar ou trocar a senha (com a pessoa já conectada)
+function minhaSenha() {
+  const s1 = h('input', {type: 'password', placeholder: 'nova senha (mínimo 8 caracteres)', autocomplete: 'new-password'});
+  const s2 = h('input', {type: 'password', placeholder: 'repita a nova senha', autocomplete: 'new-password'});
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('form', {class: 'caixa', style: {maxWidth: '420px'}, onsubmit: async (e) => {
+    e.preventDefault();
+    if (s1.value.length < 8) return toast('A senha precisa ter pelo menos 8 caracteres.');
+    if (s1.value !== s2.value) return toast('As duas senhas não estão iguais.');
+    if (DEMO) return toast('Modo demonstração.');
+    const {error} = await sb.auth.updateUser({password: s1.value});
+    if (error) return toast(/different from the old/i.test(error.message) ? 'Essa já é a sua senha atual.' : 'Não foi possível salvar: ' + error.message);
+    m.remove(); toast('Senha salva. Da próxima vez, entre com e-mail e senha.');
+  }}, h('h2', {}, 'Minha senha'), h('p', {class: 'muted', style: {margin: '4px 0 12px'}}, `Para entrar com ${estado.eu?.email || sessao?.user?.email || 'seu e-mail'} e senha, sem precisar do link.`),
+    h('div', {class: 'form'}, s1, s2),
+    h('div', {style: {display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px'}}, h('button', {type: 'button', class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'), h('button', {class: 'btn'}, 'Salvar senha'))));
+  document.body.append(m); s1.focus();
 }
 
 async function iniciar() {

@@ -603,3 +603,7 @@ tbody tr{transition:background var(--t)} tbody tr:hover td{background:var(--sub)
 .rg{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line2)} .rg:first-of-type{border-top:0}
 .rg-t{flex:1;font-size:13px;white-space:pre-wrap}
 @media (max-width:860px){.rs-nums{grid-template-columns:repeat(3,minmax(0,1fr))}.rs-txt{grid-template-columns:1fr}}
+
+.login .caixa input{width:100%;margin-bottom:8px}
+.link-login{display:block;margin:12px auto 0;border:0;background:none;color:var(--roxo);font-size:12.5px;cursor:pointer}
+.link-login:hover{text-decoration:underline}
