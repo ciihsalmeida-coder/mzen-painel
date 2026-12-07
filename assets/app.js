@@ -437,7 +437,7 @@ function painelExecutivo() {
   const relEnv = new Set(estado.envios.filter((e) => e.tipo === 'relatorio' && String(e.enviado_em).slice(0, 10) >= iniMes).map((e) => e.cliente)).size;
   // negócio
   const rent = calcRent(); const R = rent.resumo;
-  const FM = L.financeiroMes({mes: hoje.slice(0, 7), ...estado.g, jobs: estado.g.jobs || [], bonus: estado.g.bonus || []});
+  const FM = L.financeiroMes({mes: hoje.slice(0, 7), ...estado.g, contratos: contratosDoMes(hoje.slice(0, 7)), jobs: estado.g.jobs || [], bonus: estado.g.bonus || []});
   const ret = L.retencao({...estado.g, cards: cp, posts: estado.posts, hoje, rent, inicios: inicios()});
   const emRisco = ret.filter((r) => r.nivel === 'Risco');
   const receitaRisco = emRisco.reduce((a, r) => a + r.valor, 0);
@@ -1411,7 +1411,8 @@ const nomeMes = (m) => { const [a, mm] = m.split('-'); return ['Janeiro', 'Fever
 const somaMes = (m, n) => { const d = new Date(m + '-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
 function telaFinanceiro() {
   const g = estado.g; mesFin ||= estado.hoje.slice(0, 7);
-  const F = L.financeiroMes({mes: mesFin, ...g, despesas: g.despesas, jobs: g.jobs || [], bonus: g.bonus || []});
+  const F = L.financeiroMes({mes: mesFin, ...g, contratos: contratosDoMes(mesFin), despesas: g.despesas, jobs: g.jobs || [], bonus: g.bonus || []});
+  const vidFin = POR_VIDEO.map((c) => [c, receitaVideo(c, mesFin)]).filter(([, r]) => r);
   const E = F.entradas, S = F.saidas, Rg = F.regra;
   const pessoas = [...new Set([...g.fornecedores.filter((f) => f.ativo !== false).map((f) => f.nome), ...estado.equipe.map((e) => (e.nome || '').split(' ')[0]).filter(Boolean)])];
   const clientes = [['', '—'], ...estado.clientes.map((c) => [c.nome, c.nome_exibicao || c.nome])];
@@ -1490,7 +1491,7 @@ function telaFinanceiro() {
         h('button', {class: 'btn sec', style: {marginTop: '8px'}, onclick: () => darBonus(null)}, ic('plus', 14), 'Registrar bônus')),
       h('div', {class: 'card'}, h('h2', {}, 'Conta do mês'), h('div', {class: 'sub'}, 'De cima para baixo: o que entra, o que sai e o que sobra'),
         h('div', {class: 'fluxo-fin'},
-          linhaV('Contratos recorrentes', E.rContratos, 'ent', `${E.contratos.length} clientes`),
+          linhaV('Contratos recorrentes', E.rContratos, 'ent', `${E.contratos.length} clientes` + vidFin.map(([c, r]) => ` · ${nomeCliente(c)} por vídeo: ${r.previsao ? 'previsão da' : ''} nota de ${nomeMes(r.trab).split(' ')[0].toLowerCase()} ${brl(r.valor)}`).join('')),
           linhaV('Jobs avulsos', E.rJobs, 'ent', `${E.jobs.length} no mês`),
           linhaV('Eventos da Produtora', E.rEventos, 'ent', `${E.eventos.length} no mês`),
           linhaV('Entradas', E.receita, 'tot'),
@@ -1551,6 +1552,26 @@ function linhasNota(cliente) {
   for (const r of estado.g.videos || []) if (r.cliente === cliente && String(r.id).startsWith('m-'))
     linhas.push({id: r.id, avulso: true, nome: r.descricao || 'Item avulso', data: r.data, etapa: null, itens: r.itens || [], nota: r.nota || null, obs: r.obs || null});
   return linhas.map((l) => ({...l, total: totalItens(l.itens)})).sort((a, b) => (a.data || '9').localeCompare(b.data || '9'));
+}
+
+// Quanto o cliente que paga por vídeo deposita no mês: a nota do trabalho do mês anterior.
+// Dezembro recebe o trabalho de novembro; janeiro recebe a nota de dezembro (fechada ou, se ainda aberta, a previsão).
+const INICIO_VIDEOS = '2026-12';   // primeiro mês de trabalho controlado por esta tela; antes disso vale o contrato
+function receitaVideo(cliente, mesRecebe) {
+  const trab = somaMes(mesRecebe, -1), atual = estado.hoje.slice(0, 7);
+  if (trab < INICIO_VIDEOS || trab > atual) return null;
+  const ls = linhasNota(cliente);
+  const fechada = ls.filter((l) => l.nota === trab).reduce((s, l) => s + l.total, 0);
+  const aberta = trab === atual ? ls.filter((l) => !l.nota).reduce((s, l) => s + l.total, 0) : 0;
+  return {valor: fechada + aberta, trab, previsao: aberta > 0};
+}
+// Contratos do mês com o valor de quem paga por vídeo trocado pela nota correspondente
+function contratosDoMes(mes) {
+  return (estado.g.contratos || []).map((c) => {
+    if (!POR_VIDEO.includes(c.cliente)) return c;
+    const r = receitaVideo(c.cliente, mes);
+    return r ? {...c, valor_mes: r.valor, porVideo: r} : c;
+  });
 }
 
 async function salvarVideo(linha, mudancas) {
@@ -1615,7 +1636,7 @@ function fecharNota(abertas) {
   const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '620px'}},
     h('h2', {}, `Fechar a nota da ${nomeCliente(cliVideos)}`),
     h('p', {class: 'muted'}, 'Marque o que entra nesta nota. O que ficar de fora continua na previsão da próxima.'),
-    h('div', {class: 'form'}, h('label', {}, h('span', {}, 'Mês da nota'), h('input', {type: 'month', value: mes, oninput: (e) => (mes = e.target.value)}))),
+    h('div', {class: 'form'}, h('label', {}, h('span', {}, 'Mês do trabalho (o pagamento entra no Financeiro do mês seguinte)'), h('input', {type: 'month', value: mes, oninput: (e) => (mes = e.target.value)}))),
     h('div', {class: 'vid-fechar'}, abertas.map((l) => h('label', {class: 'vid-chk'},
       h('input', {type: 'checkbox', checked: true, onchange: (e) => { e.target.checked ? marcados.add(l.id) : marcados.delete(l.id); atualizar(); }}),
       h('span', {}, l.nome, h('small', {class: 'muted'}, ` ${l.data ? L.fmtData(l.data) : ''} · ${resumoItens(l.itens)}${l.etapa && !PRONTO.has(l.etapa) ? ' · ' + l.etapa : ''}`)),
@@ -1705,7 +1726,7 @@ function telaVideos() {
       h('button', {class: 'btn sec', onclick: () => editarItensVideo({id: null, avulso: true, nome: '', itens: [{tipo: 'captacao', qtd: 1, valor: P.captacao}]})}, ic('plus', 14), 'Item avulso'),
       abertas.length ? h('button', {class: 'btn', onclick: () => fecharNota(abertas)}, ic('file-text', 14), 'Fechar nota') : null),
     h('div', {class: 'grid g4'},
-      kpiX('Previsão da próxima nota', brl(soma(abertas)), {nota: `${abertas.length} itens ainda não cobrados`, cor: 'var(--roxo)'}),
+      kpiX('Previsão da próxima nota', brl(soma(abertas)), {nota: `${abertas.length} itens · entra em ${nomeMes(somaMes(estado.hoje.slice(0, 7), 1)).toLowerCase()} no Financeiro`, cor: 'var(--roxo)'}),
       kpiX('Já prontos', brl(soma(prontas)), {nota: `${prontas.length} aprovados, postados ou avulsos`, cor: 'var(--ok)'}),
       kpiX('Ainda em andamento', brl(soma(andando)), {nota: `${andando.length} em edição, ajuste ou aprovação`, cor: 'var(--warn)'}),
       kpiX('Última nota', Object.keys(notas).length ? brl(soma(notas[Object.keys(notas).sort().pop()])) : '—', {nota: Object.keys(notas).length ? nomeMes(Object.keys(notas).sort().pop()) : 'nenhuma fechada aqui ainda', cor: 'var(--azul)'})),
@@ -1713,7 +1734,7 @@ function telaVideos() {
       h('div', {class: 'sub'}, 'Cada vídeo do quadro do editor entra sozinho, com o valor pelo nome do card. Clique para ajustar (ex.: um card com 3 anúncios e 2 vídeos). Quando emitir a nota, use "Fechar nota".'),
       abertas.length ? tabela(abertas) : h('p', {class: 'muted'}, 'Nada pendente de cobrança.')),
     Object.keys(notas).sort().reverse().map((m) => h('details', {class: 'card sec'},
-      h('summary', {}, h('b', {}, `Nota de ${nomeMes(m)}`), ' · ', h('span', {class: 'num'}, brl(soma(notas[m]))), h('span', {class: 'muted'}, ` · ${notas[m].length} itens`)),
+      h('summary', {}, h('b', {}, `Nota de ${nomeMes(m)}`), h('span', {class: 'muted'}, ` (recebe em ${nomeMes(somaMes(m, 1)).toLowerCase()})`), ' · ', h('span', {class: 'num'}, brl(soma(notas[m]))), h('span', {class: 'muted'}, ` · ${notas[m].length} itens`)),
       tabela(notas[m], false))),
     h('p', {class: 'muted f', style: {marginTop: '8px'}}, `Vídeos com data até ${L.fmtData(String(estado.g.parametros?.videos_corte || 20261117).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'))} já foram cobrados antes deste controle e não aparecem na previsão.`));
 }
