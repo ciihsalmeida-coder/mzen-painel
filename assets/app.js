@@ -609,7 +609,7 @@ function editarEstrategia(nome) {
     h('div', {class: 'linha'}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'),
       h('button', {class: 'btn', onclick: async (e) => {
         const v = (id) => m.querySelector('#' + id).value, ls = (id) => v(id).split('\n').map((x) => x.trim()).filter(Boolean);
-        const est = {objetivo: v('e-obj').trim(), publico: v('e-pub').trim(),
+        const est = {...E, objetivo: v('e-obj').trim(), publico: v('e-pub').trim(),
           pilares: ls('e-pil').map((t) => { const [nome2, porque] = separa(t); return {nome: nome2, porque}; }),
           fazendo: ls('e-faz'), proximos: ls('e-prox').map((t) => { const [quando, o_que] = separa(t); return {quando, o_que}; }), medidas: ls('e-med'),
           atualizado_em: new Date().toISOString()};

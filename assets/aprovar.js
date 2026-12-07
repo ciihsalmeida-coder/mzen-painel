@@ -17,8 +17,9 @@ const fmt = (d) => d.slice(8, 10) + '/' + d.slice(5, 7);
 const diaSem = (d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(d + 'T12:00:00Z').getUTCDay()];
 const decisoes = {};
 let dados, aba = 'aprovar', portalDados = null;
-const ABAS = [['jornada', 'Nossa jornada', 'rocket'], ['aprovar', 'Para aprovar', 'check-check'], ['calendario', 'Calendário', 'calendar'], ['resultados', 'Resultados', 'chart'], ['relatorio', 'Relatório', 'file-text']];
-const nav = (pend) => h('nav', {class: 'abas'}, h('div', {class: 'in'}, ABAS.map(([v, t, i]) => h('button', {class: v === aba ? 'on' : null, onclick: () => { aba = v; scrollTo(0, 0); desenhar(); }}, ic(i), h('span', {}, t), v === 'aprovar' && pend ? h('b', {class: 'num'}, pend) : null))));
+const ABAS = [['jornada', 'Estratégia', 'rocket'], ['aprovar', 'Para aprovar', 'check-check'], ['calendario', 'Conteúdo', 'calendar'], ['email', 'E-mail', 'mail'], ['resultados', 'Resultados', 'chart'], ['relatorio', 'Relatório', 'file-text']];
+const EST = () => (portalDados && portalDados.estrategia) || (dados && dados.estrategia) || null;
+const nav = (pend) => h('nav', {class: 'abas'}, h('div', {class: 'in'}, ABAS.filter(([v]) => v !== 'email' || EST()?.email).map(([v, t, i]) => h('button', {class: v === aba ? 'on' : null, onclick: () => { aba = v; scrollTo(0, 0); desenhar(); }}, ic(i), h('span', {}, t), v === 'aprovar' && pend ? h('b', {class: 'num'}, pend) : null))));
 const num = (n) => (n == null ? '—' : Number(n).toLocaleString('pt-BR'));
 
 async function carregar() {
@@ -95,7 +96,8 @@ function cartao(p) {
       h('span', {class: 'badge' + (env ? ' env' : '')}, env ? 'Enviando…' : reabertas.has(p.id) ? 'Mudando a resposta' : 'Aguardando você')),
     blocoMidia(p),
     h('div', {class: 'p-corpo'},
-      h('h3', {}, p.tema || 'Peça'), h('div', {class: 'p-meta'}, [p.formato, p.pilar].filter(Boolean).join(' · ')),
+      h('h3', {}, p.tema || 'Peça'), h('div', {class: 'p-meta'}, [p.formato, p.pilar, p.publico].filter(Boolean).join(' · ')),
+      blocoPorque(p),
       p.texto ? [h('div', {class: 'lbl'}, /artigo/i.test(p.formato || '') ? 'Texto do artigo' : /roteiro/i.test(p.texto) ? 'Roteiro' : 'Texto da arte'), h('pre', {}, p.texto)] : null,
       p.legenda ? [h('div', {class: 'lbl'}, 'Legenda'), h('pre', {}, p.legenda + (p.hashtags ? '\n\n' + p.hashtags : ''))] : null,
       aberto || (env && d.decisao === 'ajuste') ? [h('div', {class: 'lbl'}, 'Pedido de ajuste'), coment] : null,
@@ -217,16 +219,8 @@ async function desenharPortal() {
   }
   const P = portalDados;
   if (aba === 'jornada') return add(telaJornada(P));
-  if (aba === 'calendario') {
-    const porMes = {};
-    for (const p of P.calendario || []) (porMes[p.data.slice(0, 7)] ||= []).push(p);
-    add(h('section', {class: 'intro'}, h('h1', {}, 'Calendário de conteúdo'), h('p', {}, 'Tudo que está programado para este mês e o próximo, e em que pé cada peça está.')),
-      Object.keys(porMes).length ? Object.entries(porMes).map(([m, ps]) => [h('div', {class: 'sem'}, `${MESES[+m.slice(5, 7) - 1]} de ${m.slice(0, 4)} · ${ps.length} peças`),
-        h('div', {class: 'peca lista-cal'}, ps.map((p) => h('div', {class: 'lc'}, h('span', {class: 'num lc-d'}, `${fmt(p.data)} ${diaSem(p.data)}`),
-          h('span', {class: 'lc-t'}, p.tema || 'Peça', h('small', {}, p.formato || '')), h('span', {class: 'badge ' + (ST_PORTAL[p.status]?.[0] || '')}, ST_PORTAL[p.status]?.[1] || p.status))))])
-        : h('div', {class: 'peca vazio'}, h('h3', {}, 'Calendário ainda não publicado'), h('p', {style: 'color:var(--mut)'}, 'Assim que a Mzen montar a programação, ela aparece aqui.')));
-    return;
-  }
+  if (aba === 'calendario') return add(telaConteudo(P));
+  if (aba === 'email') return add(telaEmail(P));
   // resultados
   const redes = {};
   for (const m of P.metricas || []) (redes[m.rede] ||= []).push(m);
@@ -276,14 +270,93 @@ function telaJornada(P) {
         h('span', {class: 'jn-q'}, h('b', {class: 'num'}, n), h('small', {}, rot)),
         k === 3 && n ? h('button', {class: 'btn pri jn-cta', onclick: () => { aba = 'aprovar'; scrollTo(0, 0); desenhar(); }}, 'Ver o que está esperando você') : null)))),
     E ? [
-      sec('Estratégia', E.publico ? `Para quem falamos: ${E.publico}` : null,
-        E.objetivo ? h('div', {class: 'jn-obj'}, h('span', {}, 'Objetivo'), h('p', {}, E.objetivo)) : null,
+      sec('Estratégia' + (E.ciclo ? ` · ${E.ciclo}` : ''), E.publico ? `Para quem falamos: ${E.publico}` : null,
+        E.objetivo ? h('div', {class: 'jn-obj'}, h('span', {}, 'Objetivo do ciclo'), h('p', {}, E.objetivo)) : null,
+        (E.metas || []).length ? h('div', {class: 'jn-metas'}, E.metas.map((m) => h('div', {}, h('small', {}, m.nome), h('b', {}, m.titulo), h('p', {}, m.texto)))) : null,
+        (E.publicos || []).length ? [h('h3', {}, 'Com quem falamos'), h('div', {class: 'jn-pub'}, E.publicos.map((x) => h('div', {},
+          h('small', {}, x.idioma || ''), h('b', {}, x.nome), h('p', {}, x.quem), x.mensagem ? h('p', {class: 'msg'}, '“' + x.mensagem + '”') : null)))] : null,
+        (E.ritmo || []).length ? [h('h3', {}, 'O ritmo do ciclo'), h('div', {class: 'jn-ritmo'}, E.ritmo.map((x) => h('div', {}, h('b', {}, x.n), h('span', {}, x.rot), h('p', {}, x.txt))))] : null,
         pilares.length ? [h('h3', {}, 'Pilares de conteúdo'), h('div', {class: 'jn-pil'}, pilares.map((x) => h('div', {},
           h('b', {}, x.nome), x.porque ? h('p', {}, x.porque) : null, x.n ? h('small', {class: 'num'}, `${x.n} ${x.n === 1 ? 'peça programada' : 'peças programadas'}`) : null)))] : null),
       (E.fazendo || []).length ? sec('O que estamos fazendo', null, h('ul', {class: 'jn-lista'}, E.fazendo.map((t) => h('li', {}, ic('check'), h('span', {}, t))))) : null,
       (E.proximos || []).length ? sec('Próximos passos', null, h('ol', {class: 'jn-tempo'}, E.proximos.map((x) => h('li', {}, h('b', {}, x.quando || ''), h('span', {}, x.o_que || ''))))) : null,
-      (E.medidas || []).length ? sec('Como vamos medir', null, h('div', {class: 'jn-med'}, E.medidas.map((t) => h('span', {}, t)))) : null] : null,
+      (E.medidas || []).length ? sec('Como vamos medir', null, h('div', {class: 'jn-med'}, E.medidas.map((t) => h('span', {}, t)))) : null,
+      (E.precisamos || []).length ? sec('O que precisamos de vocês', 'Para o plano sair no prazo.', h('ol', {class: 'jn-tempo'}, E.precisamos.map((x) => h('li', {}, h('b', {}, x.quando || ''), h('span', {}, x.o_que || ''))))) : null] : null,
     h('p', {class: 'jn-rod'}, 'Dúvidas sobre a estratégia? Fale com a equipe Mzen.')];
+}
+
+// Por que este post: liga a peça à estratégia (pilar, público, formato) e mostra o que precisa de validação
+function porQue(p) {
+  const E = EST(); if (!E) return [];
+  const low = (x) => String(x || '').toLowerCase();
+  const out = [];
+  const pil = (E.pilares || []).find((x) => low(p.pilar).includes(low(x.nome).split(/[\s→]/)[0]));
+  if (pil?.porque) out.push(['target', `${pil.nome}: ${pil.porque}`]);
+  const pubs = (E.publicos || []).filter((x) => /ambos/.test(low(p.publico)) ? !/internacional/.test(low(x.nome)) : (x.chave || [x.nome]).some((k) => low(p.publico).includes(low(k))));
+  for (const x of pubs) if (x.mensagem) out.push(['users', `Para ${low(x.nome)}: ${x.mensagem}`]);
+  const f = low(p.formato), fm = E.formatos || {};
+  const k = Object.keys(fm).find((key) => f.includes(key) || (key === 'arte' && f.includes('estática')));
+  if (k) out.push(['sparkles', fm[k]]);
+  if (p.observacoes) out.push(['alert', 'Para validar: ' + p.observacoes]);
+  return out;
+}
+function blocoPorque(p) {
+  const b = porQue(p); if (!b.length) return null;
+  return h('div', {class: 'porque'}, h('div', {class: 'lbl'}, 'Por que este post'), h('ul', {}, b.map(([i, t]) => h('li', {class: i === 'alert' ? 'val' : null}, ic(i), h('span', {}, t)))));
+}
+const ehEmail = (p) => /e-?mail|régua|news/i.test(p.formato || '') || /newsletter|régua/i.test(p.pilar || '');
+function telaConteudo(P) {
+  const lista = (P.calendario || []).slice().sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0));
+  if (!lista.length) return h('div', {class: 'peca vazio'}, h('h3', {}, 'Calendário ainda não publicado'), h('p', {style: 'color:var(--mut)'}, 'Assim que a Mzen montar a programação, ela aparece aqui.'));
+  const semanas = {};
+  for (const p of lista) (semanas[p.semana || `${MESES[+p.data.slice(5, 7) - 1]}`] ||= []).push(p);
+  const redes = lista.filter((p) => !ehEmail(p)).length, mails = lista.length - redes;
+  const card = (p) => {
+    const st = ST_PORTAL[p.status] || ['', p.status];
+    return h('article', {class: 'ct' + (ehEmail(p) ? ' mail' : '')},
+      h('div', {class: 'ct-cab'}, h('span', {class: 'ct-d'}, h('b', {class: 'num'}, fmt(p.data)), ' ', diaSem(p.data)), h('span', {class: 'ct-f'}, ic(ehEmail(p) ? 'mail' : /reels|v[íi]deo/i.test(p.formato || '') ? 'video' : 'image'), p.formato || ''),
+        h('span', {class: 'badge ' + st[0]}, st[1])),
+      h('h3', {}, p.tema || 'Peça'),
+      h('div', {class: 'ct-tags'}, p.pilar ? h('span', {}, p.pilar) : null, p.publico ? h('span', {}, p.publico) : null),
+      blocoPorque(p),
+      p.texto || p.legenda ? h('details', {class: 'ct-txt'}, h('summary', {}, ehEmail(p) ? 'Ver assunto e resumo' : 'Ver texto e legenda'),
+        p.texto ? [h('div', {class: 'lbl'}, ehEmail(p) ? 'Assunto / conteúdo' : /roteiro/i.test(p.texto) ? 'Roteiro' : 'Texto da arte'), h('pre', {}, p.texto)] : null,
+        p.legenda ? [h('div', {class: 'lbl'}, ehEmail(p) ? 'Resumo' : 'Legenda'), h('pre', {}, p.legenda + (p.hashtags ? '\n\n' + p.hashtags : ''))] : null) : null,
+      ['enviado', 'ajuste'].includes(p.status) ? h('button', {class: 'btn pri ct-ap', onclick: () => { aba = 'aprovar'; scrollTo(0, 0); desenhar(); }}, ic('check-check'), 'Aprovar ou pedir ajuste') : null);
+  };
+  return [h('section', {class: 'intro'}, h('h1', {}, 'Conteúdo do ciclo'), h('p', {}, `${redes} publicações nas redes e ${mails} envios de e-mail, semana a semana. Cada peça mostra por que existe dentro da estratégia.`)),
+    Object.entries(semanas).map(([s, ps]) => [h('div', {class: 'sem'}, `${s} · ${fmt(ps[0].data)} a ${fmt(ps[ps.length - 1].data)}`), h('div', {class: 'ct-grade'}, ps.map(card))])];
+}
+function verNews(html, titulo) {
+  const m = h('div', {class: 'zoom news-m', onclick: (e) => e.target === m && m.remove()},
+    h('div', {class: 'news-c'}, h('div', {class: 'news-t'}, h('b', {}, titulo), h('button', {class: 'btn', onclick: () => m.remove()}, 'Fechar')),
+      h('iframe', {title: titulo, sandbox: '', srcdoc: html})));
+  document.body.append(m);
+}
+function telaEmail(P) {
+  const M = (P.estrategia || EST() || {}).email;
+  if (!M) return h('div', {class: 'peca vazio'}, h('h3', {}, 'Estratégia de e-mail em preparação'));
+  const news = M.news || {};
+  const sec = (t, sub, ...c) => h('section', {class: 'jn-sec'}, h('h2', {}, t), sub ? h('p', {class: 'jn-sub'}, sub) : null, ...c);
+  const envios = (P.calendario || []).filter(ehEmail).sort((a, b) => (a.data < b.data ? -1 : 1));
+  return [
+    h('section', {class: 'intro'}, h('h1', {}, 'E-mail e régua de comunicação'), h('p', {}, M.resumo || '')),
+    (M.versoes || []).length ? sec('News mensal: uma edição, três versões', 'O conteúdo base é o mesmo; muda o idioma e um bloco que fala direto com cada público.',
+      h('div', {class: 'em-vers'}, M.versoes.map((v) => h('div', {}, h('small', {}, v.publico), h('b', {}, v.assunto), h('p', {}, 'Bloco exclusivo: ' + v.bloco),
+        v.preview && news[v.preview] ? h('button', {class: 'btn', onclick: () => verNews(news[v.preview], v.assunto)}, ic('eye'), 'Ver a News') : null)))) : null,
+    (M.segmentos || []).length ? sec('Para quem vai cada e-mail', null, h('div', {class: 'em-seg'}, M.segmentos.map((x) => h('div', {},
+      h('span', {class: 'em-cod'}, x.cod), h('div', {}, h('b', {}, x.nome), h('small', {}, x.idioma), h('p', {}, x.mensagem), h('p', {class: 'cta'}, 'Botão principal: ' + x.cta)))))) : null,
+    (M.fluxo || []).length ? sec('Régua: cada clique decide o próximo e-mail', M.porque_clique || null,
+      h('ol', {class: 'em-fluxo'}, M.fluxo.map((x) => h('li', {},
+        h('div', {class: 'em-d'}, h('b', {}, x.data)),
+        h('div', {class: 'em-c'}, h('b', {}, x.titulo), h('small', {}, x.quem),
+          (x.sim || []).length || (x.nao || []).length ? h('div', {class: 'em-ram'},
+            (x.sim || []).length ? h('div', {class: 'sim'}, h('span', {}, ic('check'), 'Se clicou'), x.sim.map((t) => h('p', {}, t))) : null,
+            (x.nao || []).length ? h('div', {class: 'nao'}, h('span', {}, ic('clock'), 'Se não clicou'), x.nao.map((t) => h('p', {}, t))) : null) : null))))) : null,
+    (M.temperatura || []).length ? sec('Temperatura do contato', 'Atualiza sozinha conforme a pessoa interage. Quem esquenta vai direto para o comercial.',
+      h('div', {class: 'em-temp'}, M.temperatura.map((x) => h('div', {class: 't-' + String(x.nivel).toLowerCase()}, h('b', {}, x.nivel), h('p', {}, x.regra), h('small', {}, x.acao))))) : null,
+    envios.length ? sec('Agenda de envios', null, h('div', {class: 'peca lista-cal'}, envios.map((p) => h('div', {class: 'lc'}, h('span', {class: 'num lc-d'}, `${fmt(p.data)} ${diaSem(p.data)}`),
+      h('span', {class: 'lc-t'}, p.tema || 'E-mail', h('small', {}, p.publico || '')), h('span', {class: 'badge ' + (ST_PORTAL[p.status]?.[0] || '')}, ST_PORTAL[p.status]?.[1] || p.status))))) : null];
 }
 
 function alerta(t, tipo) {
