@@ -70,9 +70,9 @@ async function carregarDados() {
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
     if (souGestao()) {
       const t = (n, q) => tudo(n, q).catch(() => []);
-      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus, videos] = await Promise.all([
-        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus'), t('videos_nota')]);
-      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, videos, parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
+      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus, videos, precos] = await Promise.all([
+        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus'), t('videos_nota'), t('precos_cliente')]);
+      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, videos, precos: Object.fromEntries(precos.map((x) => [x.cliente, x.precos_video || {}])), parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
     }
   }
   estado.cp = L.comPrazo(estado.cards);
@@ -1730,7 +1730,8 @@ const PRONTO = new Set(['Aprovado, falta postar', 'Agendado', 'Postado']);
 let cliVideos = null, vistaVid = 'nota';
 // Preços: os do cliente (clientes.precos_video) ou, se não tiver, os padrões
 function precosVideo(cliente = cliVideos) {
-  const p = estado.g.parametros || {}, c = cfgVideo(cliente).precos_video || {};
+  // preços ficam em precos_cliente (só a gestão lê); clientes.precos_video é o lugar antigo
+  const p = estado.g.parametros || {}, c = (estado.g.precos || {})[cliente] || cfgVideo(cliente).precos_video || {};
   return {video: c.video ?? p.preco_video ?? 200, anuncio: c.anuncio ?? p.preco_anuncio ?? 135, corte: c.corte ?? p.preco_corte ?? 50, captacao: c.captacao ?? p.preco_captacao ?? 1700, outro: 0};
 }
 // O que o nome do card sugere: anúncio conta um por formato (9:16, 1:1, 16:9, 4:5); captação, corte de podcast ou vídeo
@@ -1885,6 +1886,15 @@ function precosModal() {
 }
 
 async function salvarCliVideo(nome, campos) {
+  if (campos.precos_video) { // valor é dado de gestão: tabela própria, que a equipe não lê
+    if (!DEMO) {
+      const {error} = await sb.from('precos_cliente').upsert({cliente: nome, precos_video: campos.precos_video, atualizado_em: new Date().toISOString()}, {onConflict: 'cliente'});
+      if (error) throw new Error(/relation|does not exist/.test(error.message) ? 'Falta rodar o SQL 015 no Supabase.' : error.message);
+    }
+    (estado.g.precos ||= {})[nome] = campos.precos_video;
+    campos = Object.fromEntries(Object.entries(campos).filter(([k]) => k !== 'precos_video'));
+    if (!Object.keys(campos).length) return;
+  }
   const c = estado.clientes.find((x) => x.nome === nome);
   if (!DEMO) {
     const {error} = c ? await sb.from('clientes').update(campos).eq('nome', nome) : await sb.from('clientes').insert({nome, nome_exibicao: nome, ...campos});
