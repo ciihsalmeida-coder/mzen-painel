@@ -781,3 +781,14 @@ div.ln-bar{cursor:default}
 @media (max-width:860px){.sw{grid-template-columns:minmax(0,1fr)} .sw-dia.vaz:not(.hoje){display:none} .sw-lista{min-height:0}}
 
 .est-campo{display:flex;flex-direction:column;gap:4px;margin:10px 0}.est-campo b{font-size:13.5px;font-weight:600}.est-campo textarea,.est-campo input{width:100%;font:inherit;font-size:14px}
+
+/* Relatório: insights */
+.ins-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin-bottom:6px}
+.ins{border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;break-inside:avoid}
+.ins small{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.ins b{font-size:15px;font-weight:600;color:#0F172A} .ins p{margin:0;font-size:13px;line-height:1.5;color:#334155}
+.ins-ok{background:#E7F6EE} .ins-ok small{color:#0F6B3E} .ins-warn{background:#FDF1DC} .ins-warn small{color:#8A4B00} .ins-ideia{background:#F3ECFE} .ins-ideia small{color:#5B1FC0}
+.fmt-barra{display:grid;grid-template-columns:130px 1fr 90px;gap:10px;align-items:center;font-size:13.5px;padding:6px 0}
+.fmt-barra i{display:block;height:10px;background:#F1F5F9;border-radius:99px;overflow:hidden} .fmt-barra i b{display:block;height:100%;background:var(--roxo);border-radius:99px}
+.fmt-barra span:last-child{text-align:right;color:#475569}
+.rel-resumo{border-left:0!important}

@@ -811,3 +811,59 @@ export function financeiroMes({mes, contratos = [], jobs = [], eventos = [], for
     regra: {minimo, excedente, fundo, disponivel, comissaoPct: com, minimoPct: +(parametros.lucro_minimo_pct ?? 20), fundoPct: +(parametros.fundo_bonus_pct ?? 30)},
     sugestoes, podeBonus: disponivel > 0};
 }
+
+// ---------- Insights do relatório: o "e daí" e o "e agora" a partir dos dados de produção, redes e aprovação ----------
+const DIAS_SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const pct = (a, b) => (b ? Math.round((100 * (a - b)) / b) : null);
+const media = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+const fmtN = (n) => Number(Math.round(n)).toLocaleString('pt-BR');
+export function insightsCliente({nome, cards = [], posts = [], metricas = [], calendario = [], hoje, dias = 30}) {
+  const ini = mais(hoje, -dias), iniAnt = mais(ini, -dias);
+  const cs = cards.filter((c) => c.cliente === nome);
+  const ent = cs.filter((c) => postadoEntre(c, ini, hoje)).length, entAnt = cs.filter((c) => postadoEntre(c, iniAnt, ini)).length;
+  const dia = (p) => String(p.data).slice(0, 10);
+  const inter = (p) => (+p.curtidas || 0) + (+p.comentarios || 0);
+  const ps = posts.filter((p) => p.cliente === nome && dia(p) > ini && dia(p) <= hoje);
+  const psAnt = posts.filter((p) => p.cliente === nome && dia(p) > iniAnt && dia(p) <= ini);
+  const tipoDe = (p) => { const t = String(p.tipo || '').toLowerCase(); return /reel|v[íi]deo/.test(t) ? 'Reels' : /carros|carousel|album/.test(t) ? 'Carrossel' : /imag|image|photo|est[áa]t/.test(t) ? 'Post estático' : p.tipo || 'Outro'; };
+  const grupo = (xs, f) => { const g = {}; for (const p of xs) (g[f(p)] ||= []).push(p); return Object.entries(g).map(([k, v]) => ({k, n: v.length, media: media(v.map(inter))})).sort((a, b) => b.media - a.media); };
+  const porFormato = grupo(ps, tipoDe);
+  const porDia = grupo(ps, (p) => DIAS_SEM[new Date(dia(p) + 'T12:00:00').getDay()]);
+  const melhores = ps.slice().sort((a, b) => inter(b) - inter(a)).slice(0, 3).map((p) => ({...p, interacoes: inter(p), formato: tipoDe(p)}));
+  const mInter = media(ps.map(inter)), mInterAnt = media(psAnt.map(inter));
+  // seguidores: dois últimos meses de cada rede
+  const redes = {};
+  for (const m of metricas.filter((x) => x.cliente === nome && x.seguidores)) (redes[m.rede] ||= []).push(m);
+  const seg = Object.entries(redes).map(([rede, ms]) => { ms.sort((a, b) => (a.mes < b.mes ? -1 : 1)); const u = ms[ms.length - 1], a = ms[ms.length - 2]; return {rede, atual: +u.seguidores, antes: a ? +a.seguidores : null}; });
+  // aprovação: do envio do link até a resposta do cliente
+  const dec = calendario.filter((p) => p.cliente === nome && p.enviado_em && p.decidido_em && String(p.decidido_em).slice(0, 10) > ini);
+  const horas = dec.map((p) => (new Date(p.decidido_em) - new Date(p.enviado_em)) / 36e5).filter((x) => x >= 0);
+  const ajustes = dec.filter((p) => p.status === 'ajuste' || (p.comentario_cliente && p.status !== 'aprovado')).length;
+  const parados = cs.filter((c) => c.etapa === 'Aguardando cliente' && (c.dias_na_etapa || 0) >= 3);
+
+  const out = [];
+  const add = (tipo, titulo, texto) => out.push({tipo, titulo, texto});
+  if (ent && entAnt) { const v = pct(ent, entAnt); if (v >= 10) add('bom', `${v}% mais entregas`, `Foram ${ent} peças publicadas, contra ${entAnt} nos ${dias} dias anteriores.`);
+    else if (v <= -20) add('atencao', `Ritmo menor que o período anterior`, `Foram ${ent} peças publicadas, contra ${entAnt} nos ${dias} dias anteriores.`); }
+  else if (ent) add('bom', `${ent} ${ent === 1 ? 'peça publicada' : 'peças publicadas'}`, `Tudo o que foi ao ar no período está listado abaixo.`);
+  for (const s of seg) if (s.antes) { const d = s.atual - s.antes; if (d > 0) add('bom', `+${fmtN(d)} seguidores no ${s.rede}`, `De ${fmtN(s.antes)} para ${fmtN(s.atual)} (${pct(s.atual, s.antes) || '<1'}% de crescimento no mês).`);
+    else if (d < 0) add('atencao', `${s.rede} perdeu ${fmtN(-d)} seguidores`, `De ${fmtN(s.antes)} para ${fmtN(s.atual)}. Vale olhar o que saiu do ar e reforçar os formatos que mais engajam.`); }
+  if (ps.length >= 3 && psAnt.length >= 3) { const v = pct(mInter, mInterAnt); if (v >= 10) add('bom', `Engajamento por post subiu ${v}%`, `Média de ${fmtN(mInter)} interações por post, contra ${fmtN(mInterAnt)} no período anterior.`);
+    else if (v <= -15) add('atencao', `Engajamento por post caiu ${-v}%`, `Média de ${fmtN(mInter)} interações por post, contra ${fmtN(mInterAnt)} no período anterior.`); }
+  const fBons = porFormato.filter((f) => f.n >= 3);
+  if (fBons.length >= 2 && fBons[0].media > 0) { const a = fBons[0], b = fBons[fBons.length - 1]; const x = b.media ? a.media / b.media : null;
+    if (x && x >= 1.3) { add('bom', `${a.k} é o formato que mais engaja`, `${a.k} teve em média ${fmtN(a.media)} interações por post, ${x.toFixed(1).replace('.', ',')}x mais que ${b.k.toLowerCase()} (${fmtN(b.media)}).`);
+      add('ideia', `Mais ${a.k.toLowerCase()} no próximo calendário`, `Como ${a.k.toLowerCase()} rende mais, vamos dar mais espaço a esse formato nas próximas semanas.`); } }
+  const dBons = porDia.filter((d) => d.n >= 2);
+  if (ps.length >= 6 && dBons.length >= 2 && dBons[0].media >= 1.25 * media(ps.map(inter))) add('ideia', `${dBons[0].k[0].toUpperCase() + dBons[0].k.slice(1)} é o melhor dia`, `Os posts de ${dBons[0].k} tiveram em média ${fmtN(dBons[0].media)} interações. Vale guardar esse dia para os conteúdos mais importantes.`);
+  if (melhores[0] && melhores[0].interacoes > 0) add('bom', `Post de destaque: ${fmtN(melhores[0].interacoes)} interações`, `${melhores[0].formato} de ${fmtData(dia(melhores[0]))}${melhores[0].legenda ? ': “' + String(melhores[0].legenda).replace(/\s+/g, ' ').slice(0, 90) + (String(melhores[0].legenda).length > 90 ? '…”' : '”') : ''}.`);
+  if (horas.length >= 2) { const hm = media(horas);
+    if (hm <= 24) add('bom', 'Aprovações rápidas', `As peças foram aprovadas em média ${hm < 1 ? 'em menos de 1 hora' : `em ${Math.round(hm)}h`}. Isso mantém o calendário em dia.`);
+    else if (hm > 48) add('ideia', 'Aprovar em até 24h', `Hoje a resposta leva em média ${Math.round(hm / 24)} dias. Aprovando em até 24h, cada peça sai na data planejada.`); }
+  if (dec.length >= 3) { const prim = dec.length - ajustes; add(prim / dec.length >= 0.8 ? 'bom' : 'ideia', `${Math.round((100 * prim) / dec.length)}% aprovadas de primeira`,
+    prim / dec.length >= 0.8 ? `${prim} de ${dec.length} peças foram aprovadas sem pedido de ajuste.` : `${ajustes} de ${dec.length} peças voltaram para ajuste. Um briefing mais detalhado antes da produção ajuda a acertar de primeira.`); }
+  if (parados.length) add('atencao', `${parados.length} ${parados.length === 1 ? 'peça parada' : 'peças paradas'} esperando aprovação`, `Há ${parados.length === 1 ? 'uma peça pronta' : 'peças prontas'} há 3 dias ou mais. Aprovando, elas entram no ar na próxima data livre.`);
+  const ordem = {bom: 0, atencao: 1, ideia: 2};
+  return {insights: out.sort((a, b) => ordem[a.tipo] - ordem[b.tipo]).slice(0, 8), melhores, porFormato, porDia,
+    numeros: {posts: ps.length, mInter, mInterAnt, seg, ent, entAnt, horasAprov: horas.length ? media(horas) : null}};
+}

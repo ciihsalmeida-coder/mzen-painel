@@ -548,6 +548,9 @@ function telaCliente(nome) {
   const conteudo = h('div', {});
   const desenhar = () => {
     const r = L.relatorioCliente(nome, cp, itens, redes, hoje, dias);
+    const I = L.insightsCliente({nome, cards: cp, posts: estado.posts || [], metricas: redes, calendario: estado.calendario, hoje, dias});
+    const ROT = {bom: ['ok', 'Resultado', 'trending-up'], atencao: ['warn', 'Atenção', 'alert'], ideia: ['ideia', 'Próximo passo', 'sparkles']};
+    const maxF = Math.max(1, ...I.porFormato.map((f) => f.media));
     const cal = estado.calendario.filter((p) => p.cliente === nome && p.data >= hoje).slice(0, 8);
     const item = (d, t, s) => h('div', {class: 'linha-item'}, h('span', {class: 'd'}, d), h('span', {}, t), s ? h('span', {class: 's'}, s) : null);
     const proximos = r.proximos.length ? r.proximos : cal.map((p) => ({data_post: p.data, card: p.tema, etapa: p.status === 'aprovado' ? 'Aprovado, falta postar' : 'Aguardando cliente', _cal: p}));
@@ -560,6 +563,15 @@ function telaCliente(nome) {
           r.aguardando.length ? [' ', h('b', {}, `${r.aguardando.length} ${r.aguardando.length === 1 ? 'peça está pronta' : 'peças estão prontas'}`), ' esperando a sua aprovação para publicar.'] : ''),
         h('div', {class: 'rel-kpis'}, [[r.entregues.length, 'peças entregues', cores.roxo], [r.producao.length, 'em produção agora', cores.azul],
           [r.aguardando.length, 'esperando sua aprovação', 'var(--warn)'], [r.acoes.length, 'ações da equipe', cores.ciano]].map(([v, l, c]) => h('div', {class: 'k', style: {'--c': c}}, h('div', {class: 'v num'}, v), h('div', {class: 'l'}, l)))),
+        I.insights.length ? [h('h3', {}, 'O que os números dizem'), h('div', {class: 'ins-grid'}, I.insights.map((x) => h('div', {class: 'ins ins-' + ROT[x.tipo][0]},
+          h('small', {}, ic(ROT[x.tipo][2], 13), ROT[x.tipo][1]), h('b', {}, x.titulo), h('p', {}, x.texto))))]
+          : h('div', {class: 'vazio no-print'}, 'Sem dados suficientes para insights neste período. Eles aparecem conforme as redes e as aprovações são registradas.'),
+        I.melhores.some((p) => p.interacoes > 0) || I.porFormato.length >= 2 ? h('div', {class: 'rel-2'},
+          h('div', {}, h('h3', {}, 'Posts que mais engajaram'), I.melhores.filter((p) => p.interacoes > 0).map((p, k) => h('div', {class: 'linha-item'}, h('span', {class: 'd'}, `${k + 1}º`),
+            h('span', {}, p.link ? h('a', {href: p.link, target: '_blank', rel: 'noopener'}, String(p.legenda || p.formato).replace(/\s+/g, ' ').slice(0, 70)) : String(p.legenda || p.formato).slice(0, 70), h('small', {class: 'muted', style: {display: 'block'}}, `${p.formato} · ${L.fmtData(String(p.data).slice(0, 10))}`)),
+            h('span', {class: 's num'}, `${p.interacoes} interações`)))),
+          h('div', {}, h('h3', {}, 'Engajamento por formato'), I.porFormato.length >= 2 ? I.porFormato.map((f) => h('div', {class: 'fmt-barra'}, h('span', {}, `${f.k} (${f.n})`),
+            h('i', {}, h('b', {style: {width: `${Math.max(4, Math.round((100 * f.media) / maxF))}%`}})), h('span', {class: 'num'}, `${Math.round(f.media)} por post`))) : h('div', {class: 'vazio'}, 'Poucos posts para comparar formatos.'))) : null,
         h('h3', {}, 'Destaques do período'),
         h('div', {class: 'notas-edit'}, h('textarea', {id: 'n-dest', placeholder: 'Escreva os destaques do mês para o cliente (resultados, campanhas, conquistas)…'}, notas.destaques || '')),
         h('div', {class: 'rel-2'},
