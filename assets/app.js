@@ -1860,10 +1860,10 @@ function linhasNota(cliente) {
     const r = reg[c.id];
     const antigo = !r && desde && c.data_post && c.data_post < desde;
     return {id: c.id, card: c, nome: L.tituloPeca ? L.tituloPeca(c) : c.card, data: c.data_post, etapa: c.etapa, link: c.link,
-      itens: r?.itens?.length ? r.itens : sugerirItens(c.card, P), sugerido: !r?.itens?.length, nota: r?.nota || (antigo ? 'anterior' : null), obs: r?.obs || null};
+      itens: r?.itens?.length ? r.itens : sugerirItens(c.card, P), sugerido: !r?.itens?.length, nota: r?.nota || (antigo ? 'anterior' : null), recebe_em: r?.recebe_em || null, obs: r?.obs || null};
   });
   for (const r of estado.g.videos || []) if (r.cliente === cliente && String(r.id).startsWith('m-'))
-    linhas.push({id: r.id, avulso: true, nome: r.descricao || 'Item avulso', data: r.data, etapa: null, itens: r.itens || [], nota: r.nota || null, obs: r.obs || null});
+    linhas.push({id: r.id, avulso: true, nome: r.descricao || 'Item avulso', data: r.data, etapa: null, itens: r.itens || [], nota: r.nota || null, recebe_em: r.recebe_em || null, obs: r.obs || null});
   return linhas.map((l) => ({...l, total: totalItens(l.itens)})).sort((a, b) => (a.data || '9').localeCompare(b.data || '9'));
 }
 
@@ -1872,16 +1872,18 @@ function linhasNota(cliente) {
 // Com contrato cadastrado, o mês em que começou pela metade ainda vale o contrato; sem contrato, conta desde o primeiro mês.
 function inicioVideo(cliente) {
   const d = desdeVideo(cliente); if (!d) return '0000-00';
-  const temContrato = (estado.g.contratos || []).some((c) => c.cliente === cliente && +c.valor_mes);
+  const temContrato = (estado.g.contratos || []).some((c) => c.cliente === cliente && +c.valor_mes && c.status !== 'encerrado');
   return temContrato && d.slice(8, 10) !== '01' ? somaMes(d.slice(0, 7), 1) : d.slice(0, 7);
 }
+// Uma nota pode ter o mês de recebimento marcado à mão (recebe_em), quando o cliente paga antes do mês seguinte.
 function receitaVideo(cliente, mesRecebe) {
   const trab = somaMes(mesRecebe, -1), atual = estado.hoje.slice(0, 7);
-  if (trab < inicioVideo(cliente) || trab > atual) return null;
   const ls = linhasNota(cliente);
-  const fechada = ls.filter((l) => l.nota === trab).reduce((s, l) => s + l.total, 0);
+  const marcada = ls.filter((l) => l.nota && l.recebe_em === mesRecebe).reduce((s, l) => s + l.total, 0);
+  if (trab < inicioVideo(cliente) || trab > atual) return marcada ? {valor: marcada, trab, previsao: false} : null;
+  const fechada = ls.filter((l) => l.nota === trab && !l.recebe_em).reduce((s, l) => s + l.total, 0);
   const aberta = trab === atual ? ls.filter((l) => !l.nota).reduce((s, l) => s + l.total, 0) : 0;
-  return {valor: fechada + aberta, trab, previsao: aberta > 0};
+  return {valor: fechada + aberta + marcada, trab, previsao: aberta > 0};
 }
 // Contratos do mês com o valor de quem paga por vídeo trocado pela nota correspondente
 function contratosDoMes(mes) {
@@ -1892,7 +1894,7 @@ function contratosDoMes(mes) {
     return r ? {...c, valor_mes: r.valor, porVideo: r} : c;
   });
   // Freela sem contrato cadastrado: entra só pelo que a nota de vídeos dá
-  for (const cl of pv) if (!lista.some((c) => c.cliente === cl)) {
+  for (const cl of pv) if (!lista.some((c) => c.cliente === cl && c.status !== 'encerrado' && (+c.valor_mes || c.porVideo))) {
     const r = receitaVideo(cl, mes);
     if (r?.valor) lista.push({cliente: cl, valor_mes: r.valor, status: 'ativo', porVideo: r});
   }
@@ -2097,7 +2099,7 @@ function telaVideos() {
       h('div', {class: 'sub'}, 'Cada vídeo do quadro do editor entra sozinho, com o valor pelo nome do card. Clique para ajustar (ex.: um card com 3 anúncios e 2 vídeos). Quando emitir a nota, use "Fechar nota".'),
       abertas.length ? tabela(abertas) : h('p', {class: 'muted'}, 'Nada pendente de cobrança.')),
     Object.keys(notas).sort().reverse().map((m) => h('details', {class: 'card sec'},
-      h('summary', {}, h('b', {}, `Nota de ${nomeMes(m)}`), h('span', {class: 'muted'}, ` (recebe em ${nomeMes(somaMes(m, 1)).toLowerCase()})`), ' · ', h('span', {class: 'num'}, brl(soma(notas[m]))), h('span', {class: 'muted'}, ` · ${notas[m].length} itens`)),
+      h('summary', {}, h('b', {}, `Nota de ${nomeMes(m)}`), h('span', {class: 'muted'}, ` (recebe em ${nomeMes(notas[m].find((l) => l.recebe_em)?.recebe_em || somaMes(m, 1)).toLowerCase()})`), ' · ', h('span', {class: 'num'}, brl(soma(notas[m]))), h('span', {class: 'muted'}, ` · ${notas[m].length} itens`)),
       tabela(notas[m], false),
       h('button', {class: 'btn', style: {marginTop: '8px', marginRight: '8px'}, onclick: () => relatorioNota(cliVideos, notas[m], `Nota de ${nomeMes(m).toLowerCase()}`)}, ic('file-text', 14), 'Relatório para anexar à nota'),
       h('button', {class: 'btn sec', style: {marginTop: '8px'}, onclick: async (e) => {
