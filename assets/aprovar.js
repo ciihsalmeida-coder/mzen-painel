@@ -195,7 +195,7 @@ async function enviarFila() {
   }
 }
 // ---------- Portal: calendário, resultados e relatório ----------
-const ST_PORTAL = {rascunho: ['', 'Em preparação'], enviado: ['', 'Aguardando você'], aprovado: ['ok', 'Aprovada'], ajuste: ['warn', 'Em ajuste']};
+const ST_PORTAL = {rascunho: ['', 'Em preparação'], enviado: ['', 'Aguardando você'], aprovado: ['ok', 'Aprovada'], ajuste: ['warn', 'Em ajuste'], publicado: ['ok', 'Publicada']};
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 async function desenharPortal() {
   const corpo = h('main', {});

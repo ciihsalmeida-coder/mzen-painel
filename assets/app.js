@@ -727,7 +727,7 @@ function telaCalendario(nome) {
   const ps = estado.calendario.filter((p) => p.cliente === nome).sort((a, b) => (a.data < b.data ? -1 : 1));
   const semanas = {};
   for (const p of ps) (semanas[p.semana || 'Semana'] ||= []).push(p);
-  const badge = {rascunho: ['cinza', 'Rascunho'], enviado: ['', 'Esperando o cliente'], aprovado: ['ok', 'Aprovado'], ajuste: ['warn', 'Pediu ajuste']};
+  const badge = {rascunho: ['cinza', 'Rascunho'], enviado: ['', 'Esperando o cliente'], aprovado: ['ok', 'Aprovado'], ajuste: ['warn', 'Pediu ajuste'], publicado: ['ok', 'Publicado']};
   const diaSem = (d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][L.dia(d).getUTCDay()];
   const vista = vistaDe('calendario', 'quadro');
   const cartao = (p) => h('div', {class: 'post'},
@@ -963,6 +963,7 @@ function telaLuana() {
     recados.length ? h('div', {class: 'recados'}, recados.map((r) => h('div', {class: 'recado'}, h('span', {class: 'pin'}, '📌'),
       h('div', {}, h('b', {}, `Recado de ${r.de || 'Cilene'}`), h('div', {}, r.texto), h('div', {class: 'muted f'}, new Date(r.criado_em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}))),
       souLuana() || DEMO ? h('button', {class: 'btn sec', onclick: async () => { if (DEMO) return toast('Modo demonstração.'); await sb.from('recados').update({lido_em: new Date().toISOString()}).eq('id', r.id); await carregarDados(); rotear(); }}, 'Li ✓') : null))) : null,
+    blocoAprovadosLink(),
     h('div', {class: 'grid g2 luana-topo', style: {alignItems: 'start'}},
       h('div', {class: 'card'}, h('h2', {}, ic('flame', 16), `Urgências e missões de hoje (${pend.length})`), h('div', {class: 'sub'}, 'O que está atrasado vem primeiro. Faça no Trello e clique em Feito. O XP de verdade entra na próxima leitura do Trello.'),
         pend.length ? h('div', {class: 'missoes'}, pend.map(missao)) : h('div', {class: 'vitoria'}, h('div', {class: 'trofeu'}, '🏆'), h('b', {}, 'Todas as missões de hoje concluídas!'), h('div', {class: 'muted'}, 'O feed agradece.')),
@@ -1565,6 +1566,43 @@ function telaLinha() {
       posHoje >= 0 && posHoje < n ? h('div', {class: 'ln-hoje', style: {left: `calc(var(--lnq) + (100% - var(--lnq)) * ${(posHoje + 0.5) / n})`}}) : null),
       vazio ? h('div', {class: 'vazio', style: {margin: '16px'}}, 'Nenhuma peça neste período.') : null),
     h('div', {class: 'ln-leg'}, LEGENDA_LINHA.map(([k, t]) => h('span', {}, h('i', {class: 'ln-' + k}), t)), h('span', {class: 'ln-leg-hoje'}, h('i', {}), 'Hoje')));
+}
+
+// Respostas do cliente pelo link de aprovação que não têm card no Trello (artigos, e-mails, calendário importado):
+// a Luana vê aqui o que foi aprovado ou pediu ajuste, copia o texto e marca como publicado.
+function blocoAprovadosLink() {
+  const corte = new Date(Date.now() - 21 * 864e5).toISOString();
+  const lista = (estado.calendario || []).filter((p) => ['aprovado', 'ajuste'].includes(p.status) && !String(p.id).startsWith('tr-') && (p.decidido_em || '') >= corte)
+    .sort((a, b) => (a.status === b.status ? (a.data || '').localeCompare(b.data || '') : a.status === 'ajuste' ? -1 : 1));
+  if (!lista.length) return null;
+  const tacita = (p) => /autom[áa]tica/i.test(p.decidido_por || '');
+  const verTexto = (p) => {
+    const t = [p.texto, p.legenda && '\n' + p.legenda, p.hashtags && '\n' + p.hashtags].filter(Boolean).join('\n');
+    const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '760px'}},
+      h('h2', {}, p.tema || 'Peça'), h('p', {class: 'muted'}, `${nomeCliente(p.cliente)} · ${p.formato || ''}`),
+      p.status === 'ajuste' && p.comentario_cliente ? h('div', {class: 'alerta-aj'}, h('b', {}, 'Ajuste pedido: '), p.comentario_cliente) : null,
+      h('pre', {class: 'texto-peca'}, t || 'Sem texto cadastrado.'),
+      h('div', {class: 'linha'}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Fechar'),
+        t ? h('button', {class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(t); toast('Texto copiado.'); } catch { toast('Não deu para copiar: selecione o texto.'); } }}, ic('copy', 14), 'Copiar texto') : null)));
+    document.body.append(m);
+  };
+  const publicar = async (p, bt) => {
+    if (DEMO) return toast('Modo demonstração: nada foi salvo.');
+    bt.disabled = true;
+    const {error} = await sb.from('calendario').update({status: 'publicado'}).eq('id', p.id);
+    if (error) { bt.disabled = false; return toast('Não salvou: ' + error.message); }
+    p.status = 'publicado'; toast('Marcado como publicado.'); rotear();
+  };
+  return h('div', {class: 'card sec aprov-link'},
+    h('h2', {}, ic('check-check', 16), `Respostas dos clientes para dar andamento (${lista.length})`),
+    h('div', {class: 'sub'}, 'Aprovações e ajustes feitos pelo link que não estão no Trello. Abra o texto, publique ou ajuste, e marque como publicado.'),
+    h('div', {class: 'tabela-lista'}, h('table', {}, h('tbody', {}, lista.map((p) => h('tr', {},
+      h('td', {}, h('span', {class: 'tag ' + (p.status === 'ajuste' ? 'warn' : 'ok')}, p.status === 'ajuste' ? 'Pediu ajuste' : tacita(p) ? 'Aprovado (sem resposta)' : 'Aprovado')),
+      h('td', {class: 'quebra'}, h('b', {}, p.tema || 'Peça'), h('small', {class: 'muted', style: {display: 'block'}},
+        `${nomeCliente(p.cliente)} · ${p.decidido_por || ''} em ${new Date(p.decidido_em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})}`),
+        p.status === 'ajuste' && p.comentario_cliente ? h('small', {class: 'aj', style: {display: 'block'}}, '“' + p.comentario_cliente + '”') : null),
+      h('td', {class: 'r', style: {whiteSpace: 'nowrap'}}, h('button', {class: 'btn sec', onclick: () => verTexto(p)}, ic('eye', 14), 'Ver texto'), ' ',
+        p.status === 'aprovado' ? h('button', {class: 'btn', onclick: (e) => publicar(p, e.currentTarget)}, ic('check', 14), 'Publicado') : null)))))));
 }
 
 function telaSemana() {
