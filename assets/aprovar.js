@@ -19,7 +19,7 @@ const decisoes = {};
 let dados, aba = 'aprovar', portalDados = null;
 const ABAS = [['jornada', 'Estratégia', 'rocket'], ['aprovar', 'Para aprovar', 'check-check'], ['calendario', 'Conteúdo', 'calendar'], ['email', 'E-mail', 'mail'], ['resultados', 'Resultados', 'chart'], ['relatorio', 'Relatório', 'file-text']];
 const EST = () => (portalDados && portalDados.estrategia) || (dados && dados.estrategia) || null;
-const nav = (pend) => h('nav', {class: 'abas'}, h('div', {class: 'in'}, ABAS.filter(([v]) => v !== 'email' || EST()?.email).map(([v, t, i]) => h('button', {class: v === aba ? 'on' : null, onclick: () => { aba = v; scrollTo(0, 0); desenhar(); }}, ic(i), h('span', {}, t), v === 'aprovar' && pend ? h('b', {class: 'num'}, pend) : null))));
+const nav = (pend) => dados?.avulso ? null : h('nav', {class: 'abas'}, h('div', {class: 'in'}, ABAS.filter(([v]) => v !== 'email' || EST()?.email).map(([v, t, i]) => h('button', {class: v === aba ? 'on' : null, onclick: () => { aba = v; scrollTo(0, 0); desenhar(); }}, ic(i), h('span', {}, t), v === 'aprovar' && pend ? h('b', {class: 'num'}, pend) : null))));
 const num = (n) => (n == null ? '—' : Number(n).toLocaleString('pt-BR'));
 
 async function carregar() {
@@ -366,6 +366,6 @@ function alerta(t, tipo) {
 }
 
 document.body.append(h('p', {class: 'carregando'}, h('i', {class: 'gira'}), ' Carregando as peças…'));
-carregar().then((d) => { dados = d; if (!d.posts.some((p) => p.status === 'enviado' || p.status === 'ajuste')) aba = 'jornada'; desenhar(); }).catch((e) => {
+carregar().then((d) => { dados = d; if (!d.avulso && !d.posts.some((p) => p.status === 'enviado' || p.status === 'ajuste')) aba = 'jornada'; desenhar(); }).catch((e) => {
   document.body.replaceChildren(h('main', {}, h('div', {class: 'peca vazio'}, h('img', {src: 'assets/logo.png', alt: 'Mzen', style: 'height:24px'}), h('h3', {}, 'Link indisponível'), h('p', {style: 'color:var(--mut)'}, e.message))));
 });

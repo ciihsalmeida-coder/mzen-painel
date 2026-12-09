@@ -84,13 +84,20 @@ export async function enviarWhatsapp({para, modelo, parametros = [], idioma = 'p
 // Link público do cliente (o mesmo token serve para aprovar o calendário e ver o relatório)
 export async function tokenDoCliente(cliente, criadoPor = 'sistema') {
   const c = encodeURIComponent(cliente);
-  let [link] = await db(`links_aprovacao?cliente=eq.${c}&ativo=eq.true&select=token&order=criado_em.desc&limit=1`);
+  let [link] = await db(`links_aprovacao?cliente=eq.${c}&ativo=eq.true&ids=is.null&select=token&order=criado_em.desc&limit=1`);
   if (!link) {
     const {randomBytes} = await import('node:crypto');
     link = {token: randomBytes(24).toString('base64url')};
     await db('links_aprovacao', {method: 'POST', body: {token: link.token, cliente, criado_por: criadoPor}, headers: {Prefer: 'return=minimal'}});
   }
   return link.token;
+}
+// Link só de algumas peças (ex.: um artigo para um presidente): não aparece no link geral do cliente nem tem portal
+export async function linkDePecas(cliente, ids, titulo, criadoPor = 'sistema') {
+  const {randomBytes} = await import('node:crypto');
+  const token = randomBytes(24).toString('base64url');
+  await db('links_aprovacao', {method: 'POST', body: {token, cliente, criado_por: criadoPor, ids, titulo}, headers: {Prefer: 'return=minimal'}});
+  return token;
 }
 export const baseUrl = (req) => (process.env.APP_URL || `https://${req.headers.host}`).replace(/\/$/, '');
 
@@ -101,7 +108,7 @@ export const trelloToken = () => ((process.env.TRELLO_TOKEN || '').match(/ATTA[0
 // Link de aprovação válido → {cliente, periodo}
 export async function linkValido(token) {
   if (!token || !/^[A-Za-z0-9_-]{20,80}$/.test(token)) return null;
-  const r = await db(`links_aprovacao?token=eq.${token}&ativo=eq.true&select=cliente,periodo`);
+  const r = await db(`links_aprovacao?token=eq.${token}&ativo=eq.true&select=cliente,periodo,ids,titulo`);
   return r && r[0] ? r[0] : null;
 }
 

@@ -24,15 +24,18 @@ export default async function handler(req, res) {
       if (!link) return json(res, 404, {erro: 'Link inválido ou desativado.'});
       const [cli] = await db(`clientes?nome=eq.${encodeURIComponent(link.cliente)}&select=nome,nome_exibicao,estrategia`);
       const parte = new URL(req.url, 'http://x').searchParams.get('parte');
-      if (parte === 'portal') return json(res, 200, await portal(link.cliente));
+      if (parte === 'portal') return link.ids ? json(res, 200, {calendario: [], metricas: [], posts: [], relatorios: [], semPortal: true}) : json(res, 200, await portal(link.cliente));
       // abertas + as respondidas nos últimos 14 dias (o histórico antigo não volta para o cliente)
       const corte = new Date(Date.now() - 14 * 864e5).toISOString();
-      const posts = await db(`calendario?cliente=eq.${encodeURIComponent(link.cliente)}&status=in.(enviado,aprovado,ajuste)` +
+      const filtro = link.ids ? `id=in.(${link.ids.map(encodeURIComponent).join(',')})` : 'grupo=is.null';
+      const posts = await db(`calendario?cliente=eq.${encodeURIComponent(link.cliente)}&${filtro}&status=in.(enviado,aprovado,ajuste)` +
         `&or=(status.in.(enviado,ajuste),decidido_em.gte.${corte})` +
-        `&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,observacoes,link_peca,status,comentario_cliente&order=data.asc`);
+        `&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,observacoes,link_peca,status,comentario_cliente,aprovacao_auto&order=data.asc`);
       await comMidias(posts, t);
       // estratégia vai junto (sem o HTML das news, que vem só no portal)
       const est = cli?.estrategia ? {...cli.estrategia, email: cli.estrategia.email ? {...cli.estrategia.email, news: undefined, temNews: Object.keys(cli.estrategia.email.news || {})} : undefined} : null;
+      if (link.ids) return json(res, 200, {cliente: link.titulo || cli?.nome_exibicao || link.cliente, periodo: link.periodo, posts, avulso: true,
+        horas: posts.some((p) => p.aprovacao_auto !== false) ? +(process.env.APROVACAO_TACITA_HORAS ?? 48) || null : null});
       return json(res, 200, {cliente: cli?.nome_exibicao || link.cliente, periodo: link.periodo, posts, estrategia: est, horas: +(process.env.APROVACAO_TACITA_HORAS ?? 48) || null});
     }
     if (req.method === 'POST') {
@@ -43,6 +46,7 @@ export default async function handler(req, res) {
       const feitas = [];
       for (const d of (b.decisoes || []).slice(0, 200)) {
         if (!['aprovado', 'ajuste'].includes(d.decisao) || !/^[\w-]{1,80}$/.test(d.id)) continue;
+        if (link.ids && !link.ids.includes(d.id)) continue;
         await db(`calendario?id=eq.${d.id}&cliente=eq.${encodeURIComponent(link.cliente)}&status=in.(enviado,aprovado,ajuste)`, {method: 'PATCH',
           body: {status: d.decisao, comentario_cliente: d.decisao === 'ajuste' ? String(d.comentario || '').slice(0, 2000) : null,
             decidido_em: new Date().toISOString(), decidido_por: nome}, headers: {Prefer: 'return=minimal'}});
@@ -144,7 +148,7 @@ async function portal(cliente) {
   const seisMeses = new Date(Date.UTC(+hoje.slice(0, 4), +hoje.slice(5, 7) - 7, 1)).toISOString().slice(0, 10);
   const trinta = new Date(Date.now() - 31 * 864e5).toISOString();
   const [cal, met, posts, env, cli, cards] = await Promise.all([
-    db(`calendario?cliente=eq.${c}&data=gte.${ini}&data=lte.${fimProx}&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,observacoes,status&order=data.asc`).catch(() => []),
+    db(`calendario?cliente=eq.${c}&grupo=is.null&data=gte.${ini}&data=lte.${fimProx}&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,observacoes,status&order=data.asc`).catch(() => []),
     db(`social_metricas?cliente=eq.${c}&mes=gte.${seisMeses}&select=rede,mes,seguidores,novos_seguidores,alcance,impressoes,engajamento,posts&order=mes.asc`).catch(() => []),
     db(`posts_redes?cliente=eq.${c}&data=gte.${encodeURIComponent(trinta)}&select=data,tipo,link,legenda,curtidas,comentarios&order=data.desc&limit=30`).catch(() => []),
     db(`envios?cliente=eq.${c}&tipo=eq.relatorio&select=enviado_em,periodo&order=enviado_em.desc&limit=6`).catch(() => []),

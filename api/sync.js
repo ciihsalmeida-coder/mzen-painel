@@ -181,7 +181,7 @@ export default async function handler(req, res) {
     const horas = +(process.env.APROVACAO_TACITA_HORAS ?? 48);
     if (horas) {
       let lim = new Date(); let uteis = 0; while (uteis < Math.ceil(horas / 24)) { lim = new Date(lim.getTime() - 864e5); const w = lim.getUTCDay(); if (w && w !== 6) uteis++; }
-      const r2 = await db(`calendario?status=eq.enviado&enviado_em=lt.${lim.toISOString()}&select=id`, {method: 'PATCH', headers: {Prefer: 'return=representation'},
+      const r2 = await db(`calendario?status=eq.enviado&aprovacao_auto=not.is.false&enviado_em=lt.${lim.toISOString()}&select=id`, {method: 'PATCH', headers: {Prefer: 'return=representation'},
         body: {status: 'aprovado', decidido_em: new Date().toISOString(), decidido_por: `Aprovação automática (${horas}h úteis sem resposta)`}}).catch(() => []);
       tacitas = Array.isArray(r2) ? r2.length : 0;
       if (tacitas && trelloTokenEscrita()) await Promise.all(r2.filter((x) => x.id.startsWith('tr-')).map(async (x) => {
