@@ -1747,7 +1747,7 @@ function telaFinanceiro() {
         h('button', {class: 'btn sec', style: {marginTop: '8px'}, onclick: () => darBonus(null)}, ic('plus', 14), 'Registrar bônus')),
       h('div', {class: 'card'}, h('h2', {}, 'Conta do mês'), h('div', {class: 'sub'}, 'De cima para baixo: o que entra, o que sai e o que sobra'),
         h('div', {class: 'fluxo-fin'},
-          linhaV('Contratos recorrentes', E.rContratos, 'ent', `${E.contratos.length} clientes` + vidFin.map(([c, r]) => ` · ${nomeCliente(c)} por vídeo: ${r.previsao ? 'previsão da' : ''} nota de ${nomeMes(r.trab).split(' ')[0].toLowerCase()} ${brl(r.valor)}`).join('')),
+          linhaV('Contratos recorrentes', E.rContratos, 'ent', `${E.contratos.length} clientes` + vidFin.map(([c, r]) => ` · ${nomeCliente(c)} por vídeo: ${r.previsao ? 'previsão das notas' : 'notas recebidas no mês'} ${brl(r.valor)}`).join('')),
           linhaV('Jobs avulsos', E.rJobs, 'ent', `${E.jobs.length} no mês`),
           linhaV('Eventos da Produtora', E.rEventos, 'ent', `${E.eventos.length} no mês`),
           linhaV('Entradas', E.receita, 'tot'),
