@@ -1572,8 +1572,9 @@ function telaLinha() {
 // a Luana vê aqui o que foi aprovado ou pediu ajuste, copia o texto e marca como publicado.
 function blocoAprovadosLink() {
   const corte = new Date(Date.now() - 21 * 864e5).toISOString();
-  const lista = (estado.calendario || []).filter((p) => ['aprovado', 'ajuste'].includes(p.status) && !String(p.id).startsWith('tr-') && (p.decidido_em || '') >= corte)
-    .sort((a, b) => (a.status === b.status ? (a.data || '').localeCompare(b.data || '') : a.status === 'ajuste' ? -1 : 1));
+  const ORD = {ajuste: 0, aprovado: 1, publicado: 2};
+  const lista = (estado.calendario || []).filter((p) => ['aprovado', 'ajuste', 'publicado'].includes(p.status) && !String(p.id).startsWith('tr-') && (p.decidido_em || '') >= corte)
+    .sort((a, b) => ORD[a.status] - ORD[b.status] || (a.data || '').localeCompare(b.data || ''));
   if (!lista.length) return null;
   const tacita = (p) => /autom[áa]tica/i.test(p.decidido_por || '');
   const verTexto = (p) => {
@@ -1586,23 +1587,27 @@ function blocoAprovadosLink() {
         t ? h('button', {class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(t); toast('Texto copiado.'); } catch { toast('Não deu para copiar: selecione o texto.'); } }}, ic('copy', 14), 'Copiar texto') : null)));
     document.body.append(m);
   };
-  const publicar = async (p, bt) => {
+  // marca ou desmarca como publicado; a peça continua na lista (só muda a etiqueta)
+  const publicar = async (p, bt, novo) => {
+    if (novo === 'publicado' && !confirm(`Marcar "${p.tema || 'esta peça'}" como publicada?`)) return;
     if (DEMO) return toast('Modo demonstração: nada foi salvo.');
     bt.disabled = true;
-    const {error} = await sb.from('calendario').update({status: 'publicado'}).eq('id', p.id);
+    const {error} = await sb.from('calendario').update({status: novo}).eq('id', p.id);
     if (error) { bt.disabled = false; return toast('Não salvou: ' + error.message); }
-    p.status = 'publicado'; toast('Marcado como publicado.'); rotear();
+    p.status = novo; toast(novo === 'publicado' ? 'Marcado como publicado.' : 'Voltou para aprovado.'); rotear();
   };
+  const pend = lista.filter((p) => p.status !== 'publicado').length;
   return h('div', {class: 'card sec aprov-link'},
-    h('h2', {}, ic('check-check', 16), `Respostas dos clientes para dar andamento (${lista.length})`),
+    h('h2', {}, ic('check-check', 16), `Respostas dos clientes para dar andamento (${pend})`),
     h('div', {class: 'sub'}, 'Aprovações e ajustes feitos pelo link que não estão no Trello. Abra o texto, publique ou ajuste, e marque como publicado.'),
     h('div', {class: 'tabela-lista'}, h('table', {}, h('tbody', {}, lista.map((p) => h('tr', {},
-      h('td', {}, h('span', {class: 'tag ' + (p.status === 'ajuste' ? 'warn' : 'ok')}, p.status === 'ajuste' ? 'Pediu ajuste' : tacita(p) ? 'Aprovado (sem resposta)' : 'Aprovado')),
+      h('td', {}, h('span', {class: 'tag ' + (p.status === 'ajuste' ? 'warn' : p.status === 'publicado' ? 'cinza' : 'ok')}, p.status === 'ajuste' ? 'Pediu ajuste' : p.status === 'publicado' ? 'Publicado' : tacita(p) ? 'Aprovado (sem resposta)' : 'Aprovado')),
       h('td', {class: 'quebra'}, h('b', {}, p.tema || 'Peça'), h('small', {class: 'muted', style: {display: 'block'}},
         `${nomeCliente(p.cliente)} · ${p.decidido_por || ''} em ${new Date(p.decidido_em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})}`),
         p.status === 'ajuste' && p.comentario_cliente ? h('small', {class: 'aj', style: {display: 'block'}}, '“' + p.comentario_cliente + '”') : null),
       h('td', {class: 'r', style: {whiteSpace: 'nowrap'}}, h('button', {class: 'btn sec', onclick: () => verTexto(p)}, ic('eye', 14), 'Ver texto'), ' ',
-        p.status === 'aprovado' ? h('button', {class: 'btn', onclick: (e) => publicar(p, e.currentTarget)}, ic('check', 14), 'Publicado') : null)))))));
+        p.status === 'aprovado' ? h('button', {class: 'btn', onclick: (e) => publicar(p, e.currentTarget, 'publicado')}, ic('check', 14), 'Marcar publicado')
+          : p.status === 'publicado' ? h('button', {class: 'btn sec', title: 'Voltar para aprovado', onclick: (e) => publicar(p, e.currentTarget, 'aprovado')}, ic('refresh', 14), 'Desfazer') : null)))))));
 }
 
 function telaSemana() {
