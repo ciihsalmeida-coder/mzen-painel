@@ -1665,11 +1665,49 @@ const num = (v) => (v === '' || v == null ? null : +String(v).replace(',', '.'))
 let mesFin = null;
 const nomeMes = (m) => { const [a, mm] = m.split('-'); return ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'][+mm - 1] + ' de ' + a; };
 const somaMes = (m, n) => { const d = new Date(m + '-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+// ---------- Caixa da Mzen: reserva separada mês a mês (parametros caixa_AAAA-MM) ----------
+function caixaMzen(mes) {
+  const p = estado.g.parametros || {};
+  const meses = Object.keys(p).filter((k) => /^caixa_\d{4}-\d{2}$/.test(k)).sort();
+  const total = (+p.caixa_inicial || 0) + meses.filter((k) => k.slice(6) <= mes).reduce((t, k) => t + (+p[k] || 0), 0);
+  return {mes: +p['caixa_' + mes] || 0, total, inicial: +p.caixa_inicial || 0, historico: meses.map((k) => [k.slice(6), +p[k] || 0]).filter(([, v]) => v)};
+}
+function blocoCaixa(F, S, cx) {
+  const custoMes = S.impostos + S.equipe + S.fixas + S.extras;
+  const meta = Math.round((3 * custoMes) / 1000) * 1000;
+  const avulsos = (F.entradas.jobs || []).concat(F.entradas.eventos || []).reduce((t, j) => t + (+j.lucro || ((+j.valor || 0) - (+j.custo || 0))), 0);
+  const sug20 = Math.max(0, Math.floor((F.resultado * 0.2) / 100) * 100);
+  const sugAv = Math.max(0, Math.floor(avulsos / 100) * 100);
+  const pctMeta = meta ? Math.min(100, Math.round((100 * cx.total) / meta)) : 0;
+  const meses = custoMes ? cx.total / custoMes : 0;
+  const salvarCx = async (valor) => {
+    const v = Math.max(0, Math.round(+valor || 0));
+    try { await salvar('parametros', [{chave: 'caixa_' + mesFin, valor: v}], 'chave'); await recarregar(v ? `Reserva de ${brl(v)} registrada em ${nomeMes(mesFin).toLowerCase()}.` : 'Reserva do mês zerada.'); }
+    catch (e) { toast('Não salvou: ' + e.message); }
+  };
+  const campo = h('input', {type: 'number', min: '0', step: '100', value: cx.mes || '', placeholder: 'R$ deste mês', class: 'cx-in', 'aria-label': 'Valor da reserva deste mês'});
+  return h('div', {class: 'card sec caixa-mzen'},
+    h('div', {class: 'cx-cab'}, h('div', {}, h('h2', {}, ic('shield', 16), 'Caixa da Mzen'),
+      h('div', {class: 'sub'}, 'Uma reserva para meses fracos, atraso de cliente e oportunidades. O valor é decidido mês a mês; o que você separar sai da sobra, não do bônus.')),
+      h('div', {class: 'cx-tot'}, h('small', {}, 'Guardado até agora'), h('b', {class: 'num'}, brl(cx.total)), h('span', {}, custoMes ? `cobre ${meses.toFixed(1).replace('.', ',')} ${meses >= 0.95 && meses < 1.05 ? 'mês' : 'meses'} de custos` : ''))),
+    h('div', {class: 'cx-meta'}, h('div', {class: 'cx-barra'}, h('i', {style: {width: pctMeta + '%'}})),
+      h('span', {}, `Meta: 3 meses de custos da operação (${brl(meta)}) · ${pctMeta}%`)),
+    h('div', {class: 'cx-mes'},
+      h('div', {}, h('b', {}, `Quanto separar em ${nomeMes(mesFin).toLowerCase()}`),
+        h('div', {class: 'cx-sug'},
+          sug20 ? h('button', {class: 'chip', onclick: () => { campo.value = sug20; }}, `20% do resultado · ${brl(sug20)}`) : null,
+          sugAv ? h('button', {class: 'chip', onclick: () => { campo.value = sugAv; }}, `Lucro dos jobs avulsos · ${brl(sugAv)}`) : null,
+          sug20 && sugAv ? h('button', {class: 'chip', onclick: () => { campo.value = Math.max(sug20, sugAv); }}, `O maior dos dois · ${brl(Math.max(sug20, sugAv))}`) : null)),
+      h('div', {class: 'cx-acao'}, campo, h('button', {class: 'btn', onclick: () => salvarCx(campo.value)}, cx.mes ? 'Atualizar' : 'Separar'))),
+    cx.historico.length ? h('div', {class: 'cx-hist'}, cx.historico.slice(-6).map(([m, v]) => h('span', {}, `${nomeMes(m).split(' ')[0].slice(0, 3)}/${m.slice(2, 4)} `, h('b', {class: 'num'}, brl(v))))) : null);
+}
+
 function telaFinanceiro() {
   const g = estado.g; mesFin ||= estado.hoje.slice(0, 7);
   const F = L.financeiroMes({mes: mesFin, ...g, contratos: contratosDoMes(mesFin), despesas: g.despesas, jobs: g.jobs || [], bonus: g.bonus || []});
   const vidFin = porVideo().map((c) => [c, receitaVideo(c, mesFin)]).filter(([, r]) => r && r.valor);
   const E = F.entradas, S = F.saidas, Rg = F.regra;
+  const cx = caixaMzen(mesFin);
   const pessoas = [...new Set([...g.fornecedores.filter((f) => f.ativo !== false).map((f) => f.nome), ...estado.equipe.map((e) => (e.nome || '').split(' ')[0]).filter(Boolean)])];
   const clientes = [['', '—'], ...estado.clientes.map((c) => [c.nome, c.nome_exibicao || c.nome])];
   const STJ = [['proposta', 'Proposta'], ['fechado', 'Fechado'], ['entregue', 'Entregue (a receber)'], ['recebido', 'Recebido'], ['perdido', 'Perdido']];
@@ -1758,7 +1796,10 @@ function telaFinanceiro() {
           linhaV('Custos diretos de jobs e eventos', -(S.custoJobs + S.custoEventos), 'sai'),
           linhaV('Resultado antes de bônus', F.antesBonus, 'tot'),
           linhaV('Bônus do mês', -S.bonus, 'sai'),
-          linhaV('Resultado do mês', F.resultado, 'tot fim ' + (F.resultado >= 0 ? 'ok' : 'bad'))))),
+          linhaV('Resultado do mês', F.resultado, 'tot fim ' + (F.resultado >= 0 ? 'ok' : 'bad')),
+          cx.mes ? linhaV('Reserva para o caixa da Mzen', -cx.mes, 'sai') : null,
+          cx.mes ? linhaV('Sobra para a sua retirada', F.resultado - cx.mes, 'tot fim ' + (F.resultado - cx.mes >= 0 ? 'ok' : 'bad')) : null))),
+    blocoCaixa(F, S, cx),
     h('div', {class: 'card sec'}, h('h2', {}, 'Jobs avulsos'), h('div', {class: 'sub'}, 'Trabalhos fora do contrato mensal: quem fechou, quanto entra e quanto sobra'),
       h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Data', 'Job', 'Cliente', 'Quem fechou', 'Valor', 'Custo', 'Lucro', 'Situação', ''].map((t, i) => h('th', {class: i >= 4 && i <= 6 ? 'r' : null}, t)))),
         h('tbody', {}, (g.jobs || []).filter((j) => String(j.data).slice(0, 7) === mesFin).sort((a, b) => (a.data < b.data ? 1 : -1)).map((j) => {

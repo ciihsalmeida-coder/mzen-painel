@@ -796,3 +796,13 @@ div.ln-bar{cursor:default}
 .aprov-link{margin-bottom:16px} .aprov-link td{vertical-align:middle} .aprov-link small.aj{color:#8A4B00;margin-top:2px}
 .alerta-aj{background:#FDF1DC;color:#5C3300;border-radius:10px;padding:10px 12px;margin:8px 0;font-size:14px}
 pre.texto-peca{white-space:pre-wrap;font-family:inherit;font-size:14px;line-height:1.55;background:#F8FAFC;border:1px solid var(--line);border-radius:10px;padding:14px;max-height:55vh;overflow:auto}
+
+/* Caixa da Mzen */
+.caixa-mzen .cx-cab>div:first-child{flex:1;min-width:260px} .caixa-mzen .cx-cab{display:flex;gap:20px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.cx-tot{text-align:right} .cx-tot>small{display:block;font-size:12px;color:#64748B} .cx-tot>b{font-size:26px;font-weight:600;display:block} .cx-tot>span{font-size:12.5px;color:#475569}
+.cx-meta{margin:14px 0 4px} .cx-barra{height:10px;background:#F1F5F9;border-radius:99px;overflow:hidden} .cx-barra i{display:block;height:100%;background:#0F7A4F;border-radius:99px}
+.cx-meta>span{display:block;font-size:12.5px;color:#475569;margin-top:6px}
+.cx-mes{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid #EEF2F6}
+.cx-sug{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px} .cx-sug .chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer} .cx-sug .chip:hover{border-color:var(--roxo);color:var(--roxo)}
+.cx-acao{display:flex;gap:8px} .cx-in{width:150px;height:38px;border:1px solid var(--line);border-radius:10px;padding:0 10px;font:inherit}
+.cx-hist{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:12.5px;color:#64748B}
