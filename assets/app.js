@@ -1757,6 +1757,57 @@ function sugerirItens(nome, P) {
 const totalItens = (itens) => (itens || []).reduce((s, i) => s + (+i.qtd || 0) * (+i.valor || 0), 0);
 const resumoItens = (itens) => (itens || []).map((i) => `${i.qtd}× ${nomeTipoV(i.tipo).split(' /')[0].toLowerCase()}`).join(' + ');
 
+// Relatório para anexar à nota fiscal: o que foi entregue, quanto conta cada item e o total
+function relatorioNota(cliente, linhas, titulo) {
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const money = (v) => (+v || 0).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
+  const ls = linhas.slice().sort((a, b) => (a.data || '9').localeCompare(b.data || '9'));
+  const total = ls.reduce((t, l) => t + l.total, 0);
+  const porTipo = {};
+  for (const l of ls) for (const i of l.itens || []) { const k = nomeTipoV(i.tipo); porTipo[k] ||= {qtd: 0, valor: 0, unit: +i.valor || 0}; porTipo[k].qtd += +i.qtd || 0; porTipo[k].valor += (+i.qtd || 0) * (+i.valor || 0); }
+  const datas = ls.map((l) => l.data).filter(Boolean);
+  const per = datas.length ? `${L.fmtData(datas[0])}/${datas[0].slice(0, 4)} a ${L.fmtData(datas[datas.length - 1])}/${datas[datas.length - 1].slice(0, 4)}` : '';
+  const linhasHtml = ls.map((l) => (l.itens || []).map((i, k) => `<tr>
+      <td class="d">${k ? '' : (l.data ? L.fmtData(l.data) + '/' + l.data.slice(2, 4) : '—')}</td>
+      <td>${k ? '' : esc(l.nome)}${!k && l.obs ? `<small>${esc(l.obs)}</small>` : ''}</td>
+      <td>${esc(nomeTipoV(i.tipo))}</td><td class="n">${+i.qtd || 0}</td><td class="n">${money(i.valor)}</td><td class="n b">${money((+i.qtd || 0) * (+i.valor || 0))}</td></tr>`).join('')).join('');
+  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório de serviços · ${esc(nomeCliente(cliente))} · ${esc(titulo)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:Poppins,Arial,sans-serif;color:#0F172A;background:#F1F5F9}
+  .pg{max-width:820px;margin:24px auto;background:#fff;padding:40px 44px;border-radius:12px}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;border-bottom:3px solid #7B2BE9;padding-bottom:18px}
+  .top img{height:38px} .eb{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#7B2BE9}
+  h1{font-size:24px;margin:4px 0 2px} .sub{color:#475569;font-size:13px}
+  .meta{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}
+  .meta div{background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px} .meta small{display:block;font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.05em} .meta b{font-size:15px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px} th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#64748B;border-bottom:1px solid #CBD5E1;padding:8px 6px}
+  td{padding:8px 6px;border-bottom:1px solid #EEF2F6;vertical-align:top} td small{display:block;color:#64748B;font-size:11px} .d{white-space:nowrap;color:#475569} .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums} .b{font-weight:600}
+  th.n{text-align:right}
+  .res{display:flex;gap:24px;justify-content:space-between;align-items:flex-start;margin-top:22px}
+  .res table{max-width:420px} .tot{background:#7B2BE9;color:#fff;border-radius:12px;padding:16px 20px;min-width:220px;text-align:right} .tot small{display:block;font-size:12px;opacity:.9} .tot b{font-size:26px}
+  .ass{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:48px;font-size:12px;color:#475569} .ass div{border-top:1px solid #94A3B8;padding-top:6px}
+  .rod{margin-top:28px;font-size:11px;color:#94A3B8;text-align:center}
+  .bar{max-width:820px;margin:16px auto 0;display:flex;gap:8px;justify-content:flex-end} .bar button{font:inherit;font-size:13px;border:0;border-radius:9px;padding:9px 16px;background:#7B2BE9;color:#fff;cursor:pointer}
+  @media print{body{background:#fff}.pg{margin:0;padding:0;border-radius:0}.bar{display:none}}
+</style></head><body>
+<div class="bar"><button onclick="print()">Baixar PDF / imprimir</button></div>
+<div class="pg">
+  <div class="top"><div><div class="eb">Relatório de serviços</div><h1>${esc(nomeCliente(cliente))}</h1><div class="sub">${esc(titulo)}${per ? ' · entregas de ' + per : ''}</div></div>
+    <img src="${location.origin}/assets/logo.png" alt="Mzen"></div>
+  <div class="meta"><div><small>Itens</small><b>${ls.length}</b></div><div><small>Nota fiscal nº</small><b>&nbsp;</b></div><div><small>Emitido em</small><b>${L.fmtData(estado.hoje)}/${estado.hoje.slice(0, 4)}</b></div></div>
+  <table><thead><tr><th>Data</th><th>Entrega</th><th>Serviço</th><th class="n">Qtd</th><th class="n">Valor un.</th><th class="n">Total</th></tr></thead><tbody>${linhasHtml}</tbody></table>
+  <div class="res"><table><thead><tr><th>Resumo por serviço</th><th class="n">Qtd</th><th class="n">Total</th></tr></thead><tbody>
+    ${Object.entries(porTipo).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v.qtd}</td><td class="n b">${money(v.valor)}</td></tr>`).join('')}</tbody></table>
+    <div class="tot"><small>Total desta nota</small><b>${money(total)}</b></div></div>
+  <div class="ass"><div>Mzen Marketing</div><div>${esc(nomeCliente(cliente))} · de acordo</div></div>
+  <div class="rod">Relatório gerado pelo Mzen Lab com as entregas registradas no quadro de produção.</div>
+</div></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { toast('O navegador bloqueou a janela. Libere pop-ups para o painel e tente de novo.'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
 // Linhas da nota de um cliente: cada card de vídeo + itens avulsos
 function linhasNota(cliente) {
   const P = precosVideo(cliente), reg = Object.fromEntries((estado.g.videos || []).map((v) => [v.id, v]));
@@ -1992,6 +2043,7 @@ function telaVideos() {
       h('span', {class: 'resumo'}, `Vídeo ${brl(P.video)} · anúncio ${brl(P.anuncio)} por formato · corte ${brl(P.corte)} · captação ${brl(P.captacao)}`),
       h('button', {class: 'btn sec', onclick: precosModal}, ic('settings', 14), 'Preços'),
       h('button', {class: 'btn sec', onclick: () => editarItensVideo({id: null, avulso: true, nome: '', itens: [{tipo: 'captacao', qtd: 1, valor: P.captacao}]})}, ic('plus', 14), 'Item avulso'),
+      prontas.length ? h('button', {class: 'btn sec', title: 'Relatório só com os itens já prontos, para conferir antes de fechar', onclick: () => relatorioNota(cliVideos, prontas, `Prévia da nota de ${nomeMes(estado.hoje.slice(0, 7)).toLowerCase()}`)}, ic('file-text', 14), 'Relatório (prévia)') : null,
       abertas.length ? h('button', {class: 'btn', onclick: () => fecharNota(abertas)}, ic('file-text', 14), 'Fechar nota') : null),
     h('div', {class: 'grid g4'},
       kpiX('Previsão da próxima nota', brl(soma(abertas)), {nota: `${abertas.length} itens · entra em ${nomeMes(somaMes(estado.hoje.slice(0, 7), 1)).toLowerCase()} no Financeiro`, cor: 'var(--roxo)'}),
@@ -2004,6 +2056,7 @@ function telaVideos() {
     Object.keys(notas).sort().reverse().map((m) => h('details', {class: 'card sec'},
       h('summary', {}, h('b', {}, `Nota de ${nomeMes(m)}`), h('span', {class: 'muted'}, ` (recebe em ${nomeMes(somaMes(m, 1)).toLowerCase()})`), ' · ', h('span', {class: 'num'}, brl(soma(notas[m]))), h('span', {class: 'muted'}, ` · ${notas[m].length} itens`)),
       tabela(notas[m], false),
+      h('button', {class: 'btn', style: {marginTop: '8px', marginRight: '8px'}, onclick: () => relatorioNota(cliVideos, notas[m], `Nota de ${nomeMes(m).toLowerCase()}`)}, ic('file-text', 14), 'Relatório para anexar à nota'),
       h('button', {class: 'btn sec', style: {marginTop: '8px'}, onclick: async (e) => {
         if (!confirm(`Reabrir a nota de ${nomeMes(m)}? Os ${notas[m].length} itens voltam para a previsão da próxima nota.`)) return;
         e.currentTarget.disabled = true;
