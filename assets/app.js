@@ -1555,6 +1555,27 @@ const somaDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(
 const segundaDe = (iso) => { const d = new Date(iso + 'T12:00:00'); return somaDias(iso, -((d.getDay() + 6) % 7)); };
 const entreDias = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
 
+// Arrastar e soltar no calendário: muda a data de postagem (o "DD/MM" do nome do card no Trello)
+const arrastavel = (c) => (c.etapa === 'Postado' ? {} : {draggable: 'true', ondragstart: (e) => { e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'move'; e.currentTarget.classList.add('arrastando'); },
+  ondragend: (e) => e.currentTarget.classList.remove('arrastando')});
+const alvoData = (d) => ({
+  ondragover: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; e.currentTarget.classList.add('drop'); },
+  ondragleave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('drop'); },
+  ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove('drop'); moverData(e.dataTransfer.getData('text/plain'), d); }});
+async function moverData(id, data) {
+  const c = estado.cp.find((x) => x.id === id);
+  if (!c || c.data_post === data) return;
+  const antes = c.data_post, nomeAntes = c.card;
+  c.data_post = data; rotear();
+  if (DEMO) return toast(`Modo demonstração: ${L.fmtData(data)} não foi salvo no Trello.`);
+  try {
+    const j = await chamarApi('/api/diag?op=mudar-data', {card: id, data});
+    c.card = j.nome || c.card;
+    const cru = estado.cards.find((x) => x.id === id); if (cru) { cru.data_post = data; cru.card = c.card; }
+    toast(`Data mudada para ${L.fmtData(data)} no Trello.`);
+  } catch (err) { c.data_post = antes; c.card = nomeAntes; rotear(); toast('Não mudou a data: ' + err.message); }
+}
+
 function telaLinha() {
   const hoje = estado.hoje || new Date().toISOString().slice(0, 10);
   linhaIni ||= segundaDe(hoje);
@@ -1597,7 +1618,7 @@ function telaLinha() {
     const todas = estado.cp.filter((c) => doCli(c) && ETAPA_COR[c.etapa]);
     const ordem = Object.keys(ETAPA_COR);
     const doDia = (d) => todas.filter((c) => diaDe(c) === d).sort((x, y) => ordem.indexOf(x.etapa) - ordem.indexOf(y.etapa));
-    const cartao = (c) => h('button', {class: 'sw-card ln-' + ETAPA_COR[c.etapa], onclick: () => revisarCard(c), title: c.data_post ? '' : 'Sem data de postagem no Trello'},
+    const cartao = (c) => h('button', {class: 'sw-card ln-' + ETAPA_COR[c.etapa], onclick: () => revisarCard(c), title: c.data_post ? 'Arraste para outro dia para mudar a data' : 'Sem data de postagem no Trello', ...arrastavel(c)},
       h('b', {}, nomeCliente(c.cliente)), h('span', {class: 'sw-t'}, L.tituloPeca ? L.tituloPeca(c) : c.card),
       h('span', {class: 'sw-p'}, h('i', {class: 'mc-quem'}, c.area === 'Edição de vídeo' ? 'E' : 'D'), c.etapa === 'Aprovação interna' ? 'Sua revisão' : c.etapa));
     const total = dias.reduce((s2, d) => s2 + doDia(d).length, 0);
@@ -1613,7 +1634,7 @@ function telaLinha() {
           ini !== segundaDe(hoje) ? h('button', {class: 'ln-hojebtn', onclick: () => { linhaIni = segundaDe(hoje); rotear(); }}, 'Hoje') : null),
         h('span', {class: 'muted', style: {fontSize: '13px'}}, `${total} ${total === 1 ? 'peça' : 'peças'} na semana`)),
       h('div', {class: 'sw'}, dias.map((d) => { const l = doDia(d), sem = new Date(d + 'T12:00:00').getDay();
-        return h('section', {class: 'sw-dia' + (d === hoje ? ' hoje' : '') + ([0, 6].includes(sem) ? ' fds' : '') + (l.length ? '' : ' vaz')},
+        return h('section', {class: 'sw-dia' + (d === hoje ? ' hoje' : '') + ([0, 6].includes(sem) ? ' fds' : '') + (l.length ? '' : ' vaz'), ...alvoData(d)},
           h('header', {}, h('span', {}, ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][sem]), h('b', {class: 'num'}, d.slice(8)), l.length ? h('small', {}, l.length) : null),
           h('div', {class: 'sw-lista'}, l.length ? l.map(cartao) : h('p', {class: 'sw-nada'}, 'Nada para este dia'))); })),
       h('div', {class: 'ln-leg'}, LEGENDA_LINHA.map(([k, t]) => h('span', {}, h('i', {class: 'ln-' + k}), t)), h('span', {}, h('i', {class: 'mc-quem'}, 'D'), 'Débora'), h('span', {}, h('i', {class: 'mc-quem'}, 'E'), 'Editor')));
@@ -1629,11 +1650,11 @@ function telaLinha() {
     const todas = estado.cp.filter((c) => doCli(c) && ETAPA_COR[c.etapa]);
     const porDia = {}; for (const c of todas) { const d = diaDe(c); if (d && d >= gIni && d <= gFim) (porDia[d] ||= []).push(c); }
     const ordem = Object.keys(ETAPA_COR);
-    const chip = (c) => h('button', {class: 'mc-chip ln-' + ETAPA_COR[c.etapa], title: `${nomeCliente(c.cliente)} · ${L.tituloPeca ? L.tituloPeca(c) : c.card} · ${c.etapa}${c.data_post ? '' : ' · sem data de postagem'}`, onclick: () => revisarCard(c)},
+    const chip = (c) => h('button', {class: 'mc-chip ln-' + ETAPA_COR[c.etapa], title: `${nomeCliente(c.cliente)} · ${L.tituloPeca ? L.tituloPeca(c) : c.card} · ${c.etapa}${c.data_post ? '' : ' · sem data de postagem'}`, onclick: () => revisarCard(c), ...arrastavel(c)},
       h('i', {class: 'mc-quem'}, c.area === 'Edição de vídeo' ? 'E' : 'D'), h('b', {}, nomeCliente(c.cliente)), h('span', {}, L.tituloPeca ? L.tituloPeca(c) : c.card));
     const celula = (d) => { const l = (porDia[d] || []).sort((x, y) => ordem.indexOf(x.etapa) - ordem.indexOf(y.etapa)); const aberto = linhaAbertos.has(d);
       const fora = d.slice(0, 7) !== m0.slice(0, 7), sem = new Date(d + 'T12:00:00').getDay();
-      return h('div', {class: 'mc-dia' + (fora ? ' fora' : '') + ([0, 6].includes(sem) ? ' fds' : '') + (d === hoje ? ' hoje' : '') + (l.length ? '' : ' vaz')},
+      return h('div', {class: 'mc-dia' + (fora ? ' fora' : '') + ([0, 6].includes(sem) ? ' fds' : '') + (d === hoje ? ' hoje' : '') + (l.length ? '' : ' vaz'), ...alvoData(d)},
         h('div', {class: 'mc-num'}, h('b', {class: 'num'}, d.slice(8)), h('small', {}, ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][sem]), l.length ? h('small', {class: 'mc-q'}, l.length) : null),
         ...(aberto ? l : l.slice(0, 4)).map(chip),
         l.length > 4 ? h('button', {class: 'mc-mais', onclick: () => { aberto ? linhaAbertos.delete(d) : linhaAbertos.add(d); rotear(); }}, aberto ? 'mostrar menos' : `+${l.length - 4} mais`) : null); };

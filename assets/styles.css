@@ -815,3 +815,7 @@ pre.texto-peca{white-space:pre-wrap;font-family:inherit;font-size:14px;line-heig
 
 .banner-av{display:flex;align-items:center;gap:10px;background:#EDF2FC;border:1px solid #C9D7F5;color:#1D3F8A;border-radius:12px;padding:10px 14px;margin-bottom:16px;font-size:13.5px}.banner-av span{flex:1}
 .links-ativos{margin-top:14px} .la-i{display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #EEF2F6} .la-i>span{flex:1;min-width:0}
+
+/* arrastar no calendário */
+.sw-card[draggable],.mc-chip[draggable]{cursor:grab} .arrastando{opacity:.45}
+.sw-dia.drop,.mc-dia.drop{outline:2px dashed var(--roxo);outline-offset:-2px;background:#F7F2FF}

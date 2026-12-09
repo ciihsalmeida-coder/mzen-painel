@@ -47,6 +47,16 @@ export default async function handler(req, res) {
       if (r.grande) return json(res, 413, {erro: 'Arquivo grande demais para abrir aqui'});
       res.statusCode = 200; res.setHeader('Content-Type', r.tipo); res.setHeader('Cache-Control', 'private, max-age=3600'); return res.end(r.buf);
     }
+    if (op === 'mudar-data') {   // arrastar o card no calendário: troca o "DD/MM" do começo do nome no Trello
+      const b = await corpo(req);
+      if (!/^[0-9a-f]{24}$/i.test(b.card || '') || !/^\d{4}-\d{2}-\d{2}$/.test(b.data || '')) return json(res, 400, {erro: 'Card ou data inválidos'});
+      const c = await trelloW(`cards/${b.card}`, {params: {fields: 'name'}});
+      const dm = `${b.data.slice(8, 10)}/${b.data.slice(5, 7)}`;
+      const nome = /^\s*\d{1,2}\/\d{1,2}/.test(c.name) ? c.name.replace(/^\s*\d{1,2}\/\d{1,2}/, dm) : `${dm} ${c.name.trim()}`;
+      await trelloW(`cards/${b.card}`, {method: 'PUT', params: {name: nome}});
+      await db(`cards?id=eq.${b.card}`, {method: 'PATCH', body: {data_post: b.data, card: nome.slice(0, 140)}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
+      return json(res, 200, {ok: true, nome});
+    }
     if (op === 'links') {   // links de aprovação ativos de um cliente
       const b = await corpo(req);
       if (!b.cliente) return json(res, 400, {erro: 'Informe o cliente'});
