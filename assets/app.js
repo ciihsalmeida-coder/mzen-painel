@@ -266,6 +266,15 @@ async function ligarAvisos() {
   await chamarApi('/api/diag?op=push-inscrever', {endpoint: j.endpoint, keys: j.keys, aparelho: `${ehIOS() ? 'iPhone' : /android/i.test(navigator.userAgent) ? 'Android' : 'Computador'} · ${new Date().toLocaleDateString('pt-BR')}`});
   await chamarApi('/api/diag?op=push-teste').catch(() => null);
 }
+// Aviso discreto quando este aparelho ainda não recebe os avisos no celular
+function bannerAvisos() {
+  if (DEMO || !('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return null;
+  const box = h('div', {});
+  inscricaoAtual().then((sub) => { if (!sub && Notification.permission !== 'denied') box.replaceChildren(h('div', {class: 'banner-av'}, ic('bell', 16),
+    h('span', {}, 'Este aparelho não recebe os avisos (cliente aprovou, falta postar, fechar o dia).'),
+    h('button', {class: 'btn sec', onclick: avisosNoCelular}, 'Ativar agora'))); }).catch(() => null);
+  return box;
+}
 async function avisosNoCelular() {
   const sub = await inscricaoAtual().catch(() => null);
   const suporta = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -276,6 +285,7 @@ async function avisosNoCelular() {
     h('ul', {class: 'lista-avisos'},
       h('li', {}, ic('check-check', 15), 'Cliente aprovou ou pediu ajuste no link'),
       h('li', {}, ic('clipboard-list', 15), 'A Luana fechou o dia (para a gestão)'),
+      h('li', {}, ic('alert', 15), 'Falta postar, às 9h e às 15h (para a Luana)'),
       h('li', {}, ic('clock', 15), 'Lembrete às 17h se o dia ainda não foi fechado (para a Luana)')),
     corpo,
     h('div', {class: 'linha', style: {display: 'flex', justifyContent: 'flex-end', marginTop: '14px'}}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Fechar'))));
@@ -799,6 +809,29 @@ function telaEnvios() {
         }))))));
 }
 
+// Avisos que não chegaram (e-mail com erro, aviso de celular sem aparelho ativado): últimos 14 dias, agrupados
+let falhasCache = null;
+function blocoFalhas() {
+  if (!souGestao() || DEMO) return null;
+  const box = h('div', {class: 'card sec'}, h('h2', {}, ic('alert', 16), 'Avisos que não chegaram'), h('p', {class: 'muted'}, h('i', {class: 'cata'}), ' Carregando…'));
+  const desenhar = (rows) => {
+    const g = {};
+    for (const r of rows) { const k = `${r.canal}|${r.destino}|${r.erro}`; (g[k] ||= {...r, n: 0}).n++; }
+    const lista = Object.values(g).sort((a, b) => (a.em < b.em ? 1 : -1));
+    box.replaceChildren(h('h2', {}, ic(lista.length ? 'alert' : 'check', 16), 'Avisos que não chegaram'),
+      lista.length ? [h('div', {class: 'sub'}, 'Últimos 14 dias. "Celular" sem aparelho: a pessoa precisa abrir o painel no celular e tocar em "Avisos no celular".'),
+        h('div', {class: 'tabela-lista'}, h('table', {}, h('tbody', {}, lista.map((r) => h('tr', {},
+          h('td', {}, h('span', {class: 'tag ' + (r.canal === 'email' ? 'bad' : 'warn')}, r.canal === 'email' ? 'E-mail' : 'Celular')),
+          h('td', {class: 'quebra'}, h('b', {}, r.destino || '—'), h('small', {class: 'muted', style: {display: 'block'}}, `${r.assunto || ''} · ${r.erro || ''}`)),
+          h('td', {class: 'r muted', style: {whiteSpace: 'nowrap'}}, `${r.n}× · último ${new Date(r.em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})}`))))))]
+      : h('p', {class: 'muted'}, 'Nenhuma falha nos últimos 14 dias.'));
+  };
+  if (falhasCache) desenhar(falhasCache);
+  else sb.from('avisos_falhos').select('*').gte('em', new Date(Date.now() - 14 * 864e5).toISOString()).order('em', {ascending: false}).limit(300)
+    .then(({data, error}) => { if (error) return box.replaceChildren(h('h2', {}, 'Avisos que não chegaram'), h('p', {class: 'muted'}, /relation|does not exist/.test(error.message) ? 'Falta rodar o SQL 018.' : error.message)); falhasCache = data || []; desenhar(falhasCache); });
+  return box;
+}
+
 function telaConfig() {
   const linhas = estado.clientes.map((c) => ({...c}));
   const mes = estado.hoje.slice(0, 7) + '-01';
@@ -831,7 +864,7 @@ function telaConfig() {
     catch (err) { janela?.close(); toast(err.message); }
     bt.disabled = false;
   }}, ic('link', 14), 'Ligar escrita no Trello') : null;
-  return casca('Configurações', 'Clientes, equipe e resultados das redes', [botaoTrello], equipeBox,
+  return casca('Configurações', 'Clientes, equipe e resultados das redes', [botaoTrello], blocoFalhas(), equipeBox,
     h('div', {class: 'card'}, h('h2', {}, 'Clientes'), h('div', {class: 'sub'}, 'O código precisa ser igual ao nome usado nos cards do Trello.'), h('div', {class: 'tabela'}, tab),
       h('div', {style: {marginTop: '12px'}}, h('button', {class: 'btn', onclick: async () => { try { await salvar('clientes', linhas, 'nome'); if (!DEMO) toast('Clientes salvos.'); } catch (e) { toast(e.message); } }}, 'Salvar clientes'))),
     h('div', {class: 'card sec'}, h('h2', {}, 'Resultados nas redes do mês'), h('div', {class: 'sub'}, `Preencha os números de ${L.fmtData(mes).slice(3)} enquanto o Instagram não está conectado. Eles aparecem no relatório do cliente.`),
@@ -963,6 +996,8 @@ function telaLuana() {
     recados.length ? h('div', {class: 'recados'}, recados.map((r) => h('div', {class: 'recado'}, h('span', {class: 'pin'}, '📌'),
       h('div', {}, h('b', {}, `Recado de ${r.de || 'Cilene'}`), h('div', {}, r.texto), h('div', {class: 'muted f'}, new Date(r.criado_em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}))),
       souLuana() || DEMO ? h('button', {class: 'btn sec', onclick: async () => { if (DEMO) return toast('Modo demonstração.'); await sb.from('recados').update({lido_em: new Date().toISOString()}).eq('id', r.id); await carregarDados(); rotear(); }}, 'Li ✓') : null))) : null,
+    bannerAvisos(),
+    blocoFaltaPostar(),
     blocoAprovadosLink(),
     h('div', {class: 'grid g2 luana-topo', style: {alignItems: 'start'}},
       h('div', {class: 'card'}, h('h2', {}, ic('flame', 16), `Urgências e missões de hoje (${pend.length})`), h('div', {class: 'sub'}, 'O que está atrasado vem primeiro. Faça no Trello e clique em Feito. O XP de verdade entra na próxima leitura do Trello.'),
@@ -1372,9 +1407,59 @@ function aprovarVarias(lista) {
   document.body.append(m);
 }
 // Gera o link do cliente e oferece copiar ou abrir no WhatsApp
-async function gerarLinkCliente(cliente) {
+// Links já enviados do cliente: copiar de novo ou desativar (o cliente passa a ver "link desativado")
+function linksAtivos(cliente) {
+  const box = h('div', {class: 'links-ativos'}, h('small', {class: 'muted'}, 'Carregando links já enviados…'));
+  if (DEMO) { box.replaceChildren(); return box; }
+  chamarApi('/api/diag?op=links', {cliente}).then((j) => {
+    if (!j.links?.length) return box.replaceChildren();
+    box.replaceChildren(h('div', {class: 'exec-sec'}, 'Links ativos deste cliente'), j.links.map((l) => h('div', {class: 'la-i'},
+      h('span', {}, h('b', {}, l.titulo || (l.ids ? 'Link separado' : 'Link do cliente')), h('small', {class: 'muted'}, ` · desde ${new Date(l.criado_em).toLocaleDateString('pt-BR')}${l.ids ? ` · ${l.ids} ${l.ids === 1 ? 'peça' : 'peças'}` : ''}`)),
+      h('button', {class: 'btn sec', onclick: async () => { try { await navigator.clipboard.writeText(l.url); toast('Link copiado.'); } catch { prompt('Copie o link:', l.url); } }}, ic('copy', 14), 'Copiar'),
+      h('button', {class: 'btn sec', onclick: async (e) => {
+        if (!confirm('Desativar este link? Quem abrir vai ver "link desativado". Se for o link geral, o próximo "Gerar link" cria um novo.')) return;
+        e.currentTarget.disabled = true;
+        try { await chamarApi('/api/diag?op=link-desativar', {token: l.token}); e.target.closest('.la-i').remove(); toast('Link desativado.'); } catch (err) { toast(err.message); }
+      }}, 'Desativar'))));
+  }).catch(() => box.replaceChildren());
+  return box;
+}
+
+// Antes de gerar: link geral ou só de algumas peças (sem criar cliente novo), e se vale a aprovação automática
+function gerarLinkCliente(cliente) {
+  const pecas = (estado.calendario || []).filter((p) => p.cliente === cliente && !p.grupo && ['rascunho', 'enviado'].includes(p.status))
+    .sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+  let modo = 'geral';
+  const marcadas = new Set();
+  const auto = h('input', {type: 'checkbox', checked: true});
+  const titulo = h('input', {placeholder: 'Título que o cliente vê, ex.: Artigo LinkedIn · Raposo', style: {width: '100%'}});
+  const lista = h('div', {class: 'esp-lista', style: {display: 'none'}}, pecas.length ? pecas.map((p) => h('label', {class: 'esp-i'},
+    h('input', {type: 'checkbox', onchange: (e) => (e.target.checked ? marcadas.add(p.id) : marcadas.delete(p.id))}),
+    h('span', {}, p.tema || 'Peça', h('small', {class: 'muted'}, ` · ${p.data ? L.fmtData(p.data) : ''} ${p.formato || ''}`)))) : h('p', {class: 'muted'}, 'Nenhuma peça do calendário em preparação. Importe a planilha primeiro.'));
+  const extra = h('div', {style: {display: 'none'}}, h('label', {class: 'est-campo'}, h('b', {}, 'Título do link'), titulo), lista);
+  const opc = (v, t, sub) => h('label', {class: 'opc-link'}, h('input', {type: 'radio', name: 'modo-link', value: v, checked: v === 'geral',
+    onchange: () => { modo = v; extra.style.display = v === 'pecas' ? '' : 'none'; lista.style.display = v === 'pecas' ? '' : 'none'; }}), h('span', {}, h('b', {}, t), h('small', {class: 'muted', style: {display: 'block'}}, sub)));
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '600px'}},
+    h('h2', {}, `Link de aprovação · ${nomeCliente(cliente)}`),
+    opc('geral', 'Link do cliente', 'Todas as peças em preparação e as do Trello esperando aprovação. É o link de sempre.'),
+    opc('pecas', 'Link separado de algumas peças', 'Para mandar a outra pessoa (ex.: um artigo para cada presidente). Não cria cliente novo e não aparece no link geral.'),
+    extra,
+    h('label', {class: 'opc-link', style: {marginTop: '10px'}}, auto, h('span', {}, h('b', {}, 'Aprovação automática em 48h úteis'),
+      h('small', {class: 'muted', style: {display: 'block'}}, 'Sem resposta em 48h úteis, a peça conta como aprovada. Desmarque para conteúdo assinado por alguém (artigos, falas).'))),
+    linksAtivos(cliente),
+    h('div', {class: 'linha'}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'),
+      h('button', {class: 'btn', onclick: async (e) => {
+        if (modo === 'pecas' && !marcadas.size) return toast('Marque pelo menos uma peça.');
+        e.currentTarget.disabled = true;
+        const corpo = {cliente, automatica: auto.checked, ...(modo === 'pecas' ? {ids: [...marcadas], titulo: titulo.value.trim() || null} : {})};
+        m.remove(); await gerarLinkReal(cliente, corpo);
+      }}, 'Gerar link'))));
+  document.body.append(m);
+}
+async function gerarLinkReal(cliente, corpo) {
   try {
-    const j = await chamarApi('/api/link-aprovacao', {cliente});
+    const j = await chamarApi('/api/link-aprovacao', corpo);
+    if (corpo.ids) { const ids = new Set(corpo.ids); for (const p of estado.calendario) if (ids.has(p.id)) { p.grupo = corpo.titulo || 'Link separado'; if (p.status === 'rascunho') p.status = 'enviado'; } }
     if (!j.pecas) return toast(`Nenhuma peça da ${nomeCliente(cliente)} esperando aprovação.`);
     const cli = estado.clientes.find((x) => x.nome === cliente);
     const texto = `Olá! Tem ${j.pecas} ${j.pecas === 1 ? 'peça' : 'peças'} da ${nomeCliente(cliente)} esperando a sua aprovação. É só abrir este link, ver as artes e aprovar ou pedir ajuste:\n${j.url}\n(Sem resposta em 48h úteis, seguem aprovadas.)`;
@@ -1407,6 +1492,28 @@ async function espelharCliente(cliente, quadro, bt) {
   document.body.append(m);
 }
 let quadroProd = 'Design';
+// Limpeza: cards parados há mais de 30 dias na mesma etapa. Não contam nos atrasos; aqui dá para abrir ou arquivar no Trello.
+let verEsquecidos = false;
+function blocoEsquecidos() {
+  const lista = estado.cp.filter((c) => c.esquecido && L.ehCliente(c.cliente)).sort((a, b) => (b.dias_na_etapa || 0) - (a.dias_na_etapa || 0));
+  if (!lista.length) return null;
+  const arquivar = async (c, bt) => {
+    if (!confirm(`Arquivar no Trello o card "${L.tituloPeca ? L.tituloPeca(c) : c.card}" (${nomeCliente(c.cliente)})? Dá para desarquivar no próprio Trello.`)) return;
+    bt.disabled = true;
+    try { await chamarApi('/api/diag?op=arquivar-card', {card: c.id}); c.aberto = false; c.esquecido = false; toast('Card arquivado no Trello.'); rotear(); }
+    catch (e) { bt.disabled = false; toast(e.message); }
+  };
+  return h('div', {class: 'card sec esquecidos'},
+    h('div', {class: 'esq-cab'}, h('div', {}, h('h2', {}, ic('archive', 16), `Cards esquecidos no Trello (${lista.length})`),
+      h('div', {class: 'sub'}, 'Parados há mais de 30 dias na mesma etapa. Eles não entram mais na contagem de atrasos. Confira: se já saiu, mova no Trello; se não vai sair, arquive.')),
+      h('button', {class: 'btn sec', onclick: () => { verEsquecidos = !verEsquecidos; rotear(); }}, verEsquecidos ? 'Esconder' : 'Ver a lista')),
+    verEsquecidos ? h('div', {class: 'tabela-lista'}, h('table', {}, h('tbody', {}, lista.map((c) => h('tr', {},
+      h('td', {}, h('b', {}, nomeCliente(c.cliente)), h('small', {class: 'muted', style: {display: 'block'}}, `${c.etapa} · há ${c.dias_na_etapa} dias`)),
+      h('td', {class: 'quebra'}, L.tituloPeca ? L.tituloPeca(c) : c.card, c.data_post ? h('small', {class: 'muted', style: {display: 'block'}}, `postagem marcada para ${L.fmtData(c.data_post)}`) : null),
+      h('td', {class: 'r', style: {whiteSpace: 'nowrap'}}, c.link ? h('a', {class: 'btn sec', href: c.link, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Trello') : null, ' ',
+        souGestao() ? h('button', {class: 'btn sec', onclick: (e) => arquivar(c, e.currentTarget)}, ic('archive', 14), 'Arquivar') : null)))))) : null);
+}
+
 function telaProducao() {
   const COLS = [['Na fila', 'var(--muted2)'], ['Em produção', 'var(--azul)'], ['Ajustes', 'var(--warn)'], ['Aprovação interna', 'var(--roxo)'], ['Aguardando cliente', 'var(--ciano)'], ['Aprovado, falta postar', 'var(--ok)'], ['Agendado', 'var(--ok)']];
   const cards = estado.cp.filter((c) => L.ehCliente(c.cliente) && (quadroProd === 'Todos' || c.area === quadroProd) && COLS.some(([e]) => e === c.etapa));
@@ -1422,6 +1529,7 @@ function telaProducao() {
   return casca('Produção', 'O que está nos quadros da Débora e do editor, sem abrir o Trello', [
       h('div', {class: 'vistas'}, ['Design', 'Edição de vídeo', 'Todos'].map((q) => h('button', {class: q === quadroProd ? 'on' : null, onclick: () => { quadroProd = q; rotear(); }}, h('span', {}, q === 'Design' ? 'Débora (design)' : q === 'Edição de vídeo' ? 'Editor (vídeo)' : 'Todos')))),
       h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
+    blocoEsquecidos(),
     revisar.length ? h('div', {class: 'card rv-fila'}, h('h2', {}, ic('eye', 16), `Para você revisar (${revisar.length})`),
       h('div', {class: 'sub'}, 'Prontas na "Aprovação interna". Abra, veja a arte e mande para o cliente ou devolva com o ajuste.'),
       h('div', {class: 'rv-grid'}, revisar.map((c) => h('button', {class: 'rv-item', onclick: () => revisarCard(c)}, capa(c),
@@ -1570,6 +1678,22 @@ function telaLinha() {
 
 // Respostas do cliente pelo link de aprovação que não têm card no Trello (artigos, e-mails, calendário importado):
 // a Luana vê aqui o que foi aprovado ou pediu ajuste, copia o texto e marca como publicado.
+// Falta postar: aprovado pelo cliente, com data de hoje ou já passada (até 30 dias; mais velho vai para a limpeza)
+function blocoFaltaPostar() {
+  const hoje = estado.hoje, desde = L.mais(hoje, -30);
+  const lista = estado.cp.filter((c) => c.etapa === 'Aprovado, falta postar' && c.data_post && c.data_post <= hoje && c.data_post >= desde && L.ehCliente(c.cliente))
+    .sort((a, b) => a.data_post.localeCompare(b.data_post));
+  if (!lista.length) return null;
+  const atras = lista.filter((c) => c.data_post < hoje).length;
+  return h('div', {class: 'card sec falta-postar'},
+    h('h2', {}, ic('alert', 16), `Falta postar (${lista.length})`),
+    h('div', {class: 'sub'}, `Já aprovado pelo cliente.${atras ? ` ${atras} com a data já passada.` : ''} Agende ou publique hoje e mova o card no Trello.`),
+    h('div', {class: 'tabela-lista'}, h('table', {}, h('tbody', {}, lista.map((c) => h('tr', {},
+      h('td', {class: 'num ' + (c.data_post < hoje ? 'bad' : '')}, L.fmtData(c.data_post), c.data_post < hoje ? h('small', {style: {display: 'block'}}, (() => { const n = Math.round((new Date(hoje + 'T12:00:00') - new Date(c.data_post + 'T12:00:00')) / 864e5); return n === 1 ? 'há 1 dia' : `há ${n} dias`; })()) : h('small', {style: {display: 'block'}}, 'hoje')),
+      h('td', {class: 'quebra'}, h('b', {}, nomeCliente(c.cliente)), ' · ', L.tituloPeca ? L.tituloPeca(c) : c.card),
+      h('td', {class: 'r'}, c.link ? h('a', {class: 'btn sec', href: c.link, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Abrir no Trello') : null)))))));
+}
+
 function blocoAprovadosLink() {
   const corte = new Date(Date.now() - 21 * 864e5).toISOString();
   const ORD = {ajuste: 0, aprovado: 1, publicado: 2};
@@ -1996,7 +2120,7 @@ function editarItensVideo(linha) {
 }
 
 function fecharNota(abertas) {
-  let mes = estado.hoje.slice(0, 7);
+  let mes = estado.hoje.slice(0, 7), recebe = somaMes(estado.hoje.slice(0, 7), 1);
   const marcados = new Set(abertas.map((l) => l.id));
   const soma = h('b', {class: 'num'});
   const atualizar = () => { soma.textContent = brl(abertas.filter((l) => marcados.has(l.id)).reduce((s, l) => s + l.total, 0)); };
@@ -2004,7 +2128,8 @@ function fecharNota(abertas) {
   const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '620px'}},
     h('h2', {}, `Fechar a nota de ${nomeCliente(cliVideos)}`),
     h('p', {class: 'muted'}, 'Marque o que entra nesta nota. O que ficar de fora continua na previsão da próxima.'),
-    h('div', {class: 'form'}, h('label', {}, h('span', {}, 'Mês do trabalho (o pagamento entra no Financeiro do mês seguinte)'), h('input', {type: 'month', value: mes, oninput: (e) => (mes = e.target.value)}))),
+    h('div', {class: 'form'}, h('label', {}, h('span', {}, 'Mês do trabalho'), h('input', {type: 'month', value: mes, oninput: (e) => (mes = e.target.value)})),
+      h('label', {}, h('span', {}, 'Mês em que o cliente paga (entra no Financeiro)'), h('input', {type: 'month', value: recebe, oninput: (e) => (recebe = e.target.value)}))),
     h('div', {class: 'vid-fechar'}, abertas.map((l) => h('label', {class: 'vid-chk'},
       h('input', {type: 'checkbox', checked: true, onchange: (e) => { e.target.checked ? marcados.add(l.id) : marcados.delete(l.id); atualizar(); }}),
       h('span', {}, l.nome, h('small', {class: 'muted'}, ` ${l.data ? L.fmtData(l.data) : ''} · ${resumoItens(l.itens)}${l.etapa && !PRONTO.has(l.etapa) ? ' · ' + l.etapa : ''}`)),
@@ -2015,7 +2140,9 @@ function fecharNota(abertas) {
         h('button', {class: 'btn', onclick: async (e) => {
           if (!/^\d{4}-\d{2}$/.test(mes)) return toast('Escolha o mês da nota.');
           e.currentTarget.disabled = true;
-          try { for (const l of abertas.filter((x) => marcados.has(x.id))) await salvarVideo(l, {nota: mes});
+          if (!/^\d{4}-\d{2}$/.test(recebe)) return toast('Escolha o mês em que o cliente paga.');
+          const extra = recebe === somaMes(mes, 1) ? {recebe_em: null} : {recebe_em: recebe};
+          try { for (const l of abertas.filter((x) => marcados.has(x.id))) await salvarVideo(l, {nota: mes, ...extra});
             m.remove(); toast(`Nota de ${nomeMes(mes)} fechada.`); rotear(); } catch (err) { toast(err.message); e.currentTarget.disabled = false; } }}, 'Fechar nota')))));
   document.body.append(m);
 }
@@ -2146,7 +2273,7 @@ function telaVideos() {
       h('button', {class: 'btn sec', style: {marginTop: '8px'}, onclick: async (e) => {
         if (!confirm(`Reabrir a nota de ${nomeMes(m)}? Os ${notas[m].length} itens voltam para a previsão da próxima nota.`)) return;
         e.currentTarget.disabled = true;
-        try { for (const l of notas[m]) await salvarVideo(l, {nota: null}); toast('Nota reaberta.'); rotear(); } catch (err) { toast(err.message); } }}, ic('refresh', 14), 'Reabrir esta nota'))),
+        try { for (const l of notas[m]) await salvarVideo(l, {nota: null, recebe_em: null}); toast('Nota reaberta.'); rotear(); } catch (err) { toast(err.message); } }}, ic('refresh', 14), 'Reabrir esta nota'))),
     h('p', {class: 'muted f', style: {marginTop: '8px'}}, desdeVideo(cliVideos) ? `Vídeos com data antes de ${L.fmtData(desdeVideo(cliVideos))} já foram cobrados antes deste controle e não aparecem na previsão. ` : '',
       h('button', {class: 'link', onclick: async () => { if (!confirm(`Tirar ${nomeCliente(cliVideos)} das notas por vídeo? Nada do que foi registrado é apagado.`)) return;
         try { await salvarCliVideo(cliVideos, {por_video: false}); cliVideos = null; rotear(); } catch (err) { toast(err.message); } }}, `Tirar ${nomeCliente(cliVideos)} das notas por vídeo`)));

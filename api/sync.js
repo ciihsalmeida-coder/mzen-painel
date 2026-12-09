@@ -200,6 +200,8 @@ export default async function handler(req, res) {
       email = 'diário enviado';
     } else if (cron && /tipo=hora/.test(req.url || '')) {
       email = 'leitura de hora em hora (sem e-mail)';
+      // 9h e 15h (12h e 18h UTC): o que já foi aprovado e tem data de hoje ou já passou (últimos 30 dias) e ainda não saiu
+      if ([12, 18].includes(new Date().getUTCHours())) email += await avisoFaltaPostar(r.hoje).catch((e) => ' · falta postar falhou: ' + e.message);
       // 17h (20h UTC): lembrete no celular da Luana se o dia ainda não foi fechado
       if (new Date().getUTCHours() === 20) {
         const fech = await db(`fechamentos?data=eq.${r.hoje}&select=data`).catch(() => []);
@@ -223,3 +225,33 @@ export default async function handler(req, res) {
   }
 }
 export {emailAvisos};
+
+// "Falta postar": cards aprovados com data vencida (até 30 dias; o que é mais velho é card esquecido, vai para a limpeza)
+// + peças aprovadas pelo link que não estão no Trello. Vai para o celular e o e-mail de quem é Atendimento.
+export async function faltaPostar(hoje) {
+  const desde = new Date(new Date(hoje + 'T12:00:00Z').getTime() - 30 * 864e5).toISOString().slice(0, 10);
+  const [cards, cal] = await Promise.all([
+    db(`cards?aberto=eq.true&etapa=eq.${encodeURIComponent('Aprovado, falta postar')}&data_post=lte.${hoje}&data_post=gte.${desde}&select=cliente,card,titulo,data_post,link`).catch(() => []),
+    db(`calendario?status=eq.aprovado&data=lte.${hoje}&data=gte.${desde}&id=not.like.tr-*&select=cliente,tema,data,grupo`).catch(() => [])]);
+  return [...cards.map((c) => ({cliente: c.cliente, nome: c.titulo || c.card, data: c.data_post, link: c.link})),
+    ...cal.map((p) => ({cliente: p.cliente, nome: p.tema || 'Peça', data: p.data}))].sort((a, b) => (a.data < b.data ? -1 : 1));
+}
+async function avisoFaltaPostar(hoje) {
+  const lista = await faltaPostar(hoje);
+  if (!lista.length) return ' · nada falta postar';
+  const equipe = await db('equipe?select=email,papel').catch(() => []);
+  const para = equipe.filter((p) => /atendimento/i.test(p.papel || '')).map((p) => p.email).filter(Boolean);
+  const vencidos = lista.filter((x) => x.data < hoje).length;
+  const texto = `${lista.length} ${lista.length === 1 ? 'peça aprovada' : 'peças aprovadas'} para postar${vencidos ? ` (${vencidos} com a data já passada)` : ''}`;
+  const n = await avisar({nomes: ['luana']}, {titulo: 'Falta postar', texto, url: '/#/luana', tag: 'falta-postar'}).catch(() => 0);
+  if (para.length) {
+    const html = `<div style="font-family:Arial,sans-serif;max-width:600px"><div style="height:5px;background:#7B2BE9"></div>
+      <h2 style="margin:16px 0 4px">Falta postar: ${lista.length}</h2><p style="color:#555;margin:0 0 12px">Tudo aqui já foi aprovado pelo cliente. Agende ou publique e mova o card.</p>
+      <table cellpadding="6" style="border-collapse:collapse;font-size:14px;width:100%">${lista.map((x) => `<tr style="border-top:1px solid #eee">
+        <td style="white-space:nowrap;color:${x.data < hoje ? '#B42318' : '#333'}">${fmtData(x.data)}${x.data < hoje ? ' · atrasado' : ''}</td><td><b>${esc(x.cliente)}</b> · ${esc(x.nome)}</td>
+        <td>${x.link ? `<a href="${esc(x.link)}">Trello</a>` : ''}</td></tr>`).join('')}</table>
+      ${process.env.APP_URL ? `<p><a href="${process.env.APP_URL}#/luana">Abrir a minha tela</a></p>` : ''}</div>`;
+    await enviarEmail({para, assunto: `Falta postar · ${texto}`, html}).catch(() => {});
+  }
+  return ` · falta postar: ${lista.length}${n ? ' (celular)' : ''}${para.length ? ' (e-mail)' : ''}`;
+}

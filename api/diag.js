@@ -47,6 +47,26 @@ export default async function handler(req, res) {
       if (r.grande) return json(res, 413, {erro: 'Arquivo grande demais para abrir aqui'});
       res.statusCode = 200; res.setHeader('Content-Type', r.tipo); res.setHeader('Cache-Control', 'private, max-age=3600'); return res.end(r.buf);
     }
+    if (op === 'links') {   // links de aprovação ativos de um cliente
+      const b = await corpo(req);
+      if (!b.cliente) return json(res, 400, {erro: 'Informe o cliente'});
+      const ls = await db(`links_aprovacao?cliente=eq.${encodeURIComponent(b.cliente)}&ativo=eq.true&select=token,titulo,ids,criado_em&order=criado_em.desc`);
+      return json(res, 200, {links: ls.map((l) => ({token: l.token, titulo: l.titulo, ids: l.ids ? l.ids.length : 0, criado_em: l.criado_em, url: `${baseUrl(req)}/aprovar.html?t=${l.token}`}))});
+    }
+    if (op === 'link-desativar') {
+      const b = await corpo(req);
+      if (!/^[A-Za-z0-9_-]{20,80}$/.test(b.token || '')) return json(res, 400, {erro: 'Link inválido'});
+      await db(`links_aprovacao?token=eq.${b.token}`, {method: 'PATCH', body: {ativo: false}, headers: {Prefer: 'return=minimal'}});
+      return json(res, 200, {ok: true});
+    }
+    if (op === 'arquivar-card') {   // limpeza: arquiva no Trello (dá para desarquivar lá) um card esquecido
+      if (!/gest/i.test(u.papel || '')) return json(res, 403, {erro: 'Só a gestão arquiva cards.'});
+      const b = await corpo(req);
+      if (!/^[0-9a-f]{24}$/i.test(b.card || '')) return json(res, 400, {erro: 'Card inválido'});
+      await trelloW(`cards/${b.card}`, {method: 'PUT', params: {closed: 'true'}});
+      await db(`cards?id=eq.${b.card}`, {method: 'PATCH', body: {aberto: false}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
+      return json(res, 200, {ok: true});
+    }
     if (op === 'mover-card') {   // revisão: manda para o cliente, devolve para ajuste ou registra que o cliente aprovou
       const b = await corpo(req);
       if (!/^[0-9a-f]{24}$/i.test(b.card || '')) return json(res, 400, {erro: 'Card inválido'});

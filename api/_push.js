@@ -1,6 +1,6 @@
 // Avisos no celular (Web Push) sem bibliotecas externas: VAPID (RFC 8292) + criptografia aes128gcm (RFC 8291).
 import crypto from 'node:crypto';
-import {db} from './_util.js';
+import {db, registrarFalha} from './_util.js';
 
 const b64u = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const deB64u = (s) => Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
@@ -67,7 +67,7 @@ export async function avisar(para, {titulo, texto, url = '/', tag}) {
     }
     if (!alvo.size) return 0;
     const inscs = (await db('push_inscricoes?select=endpoint,email,p256dh,auth')).filter((i) => alvo.has(i.email.toLowerCase()));
-    if (!inscs.length) return 0;
+    if (!inscs.length) { await registrarFalha('celular', [...alvo], titulo, 'Ninguém com o aviso no celular ativado'); return 0; }
     const v = await chavesVapid();
     const res = await Promise.all(inscs.map((i) => enviarUm(i, {titulo, texto, url, tag}, v).catch(() => 0)));
     return res.filter((s) => s >= 200 && s < 300).length;

@@ -33,12 +33,21 @@ export async function usuarioDaEquipe(req) {
   const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, {headers: {apikey: SERVICE_KEY, Authorization: `Bearer ${token}`}});
   if (!r.ok) return null;
   const u = await r.json();
-  const eq = await db(`equipe?email=ilike.${encodeURIComponent(u.email)}&select=email,nome`);
+  const eq = await db(`equipe?email=ilike.${encodeURIComponent(u.email)}&select=email,nome,papel`);
   return eq && eq[0] ? eq[0] : null;
 }
 
 // E-mail: pelo Gmail da Mzen (Apps Script, se GMAIL_URL existir) ou pelo Brevo
-export async function enviarEmail({para, assunto, html, responderPara}) {
+// Aviso que não chegou fica registrado (Configurações mostra), em vez de sumir em silêncio
+export async function registrarFalha(canal, destino, assunto, erro) {
+  await db('avisos_falhos', {method: 'POST', body: {canal, destino: String([].concat(destino || []).join(', ')).slice(0, 300),
+    assunto: String(assunto || '').slice(0, 200), erro: String(erro || '').slice(0, 500)}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
+}
+export async function enviarEmail(args) {
+  try { return await enviarEmailBruto(args); }
+  catch (e) { await registrarFalha('email', args.para, args.assunto, e.message); throw e; }
+}
+async function enviarEmailBruto({para, assunto, html, responderPara}) {
   if (process.env.GMAIL_URL) {
     const r = await fetch(process.env.GMAIL_URL.trim(), {method: 'POST', headers: {'Content-Type': 'text/plain'}, redirect: 'follow',
       body: JSON.stringify({segredo: (process.env.GMAIL_SEGREDO || '').trim(), para, assunto, html, responderPara, nome: process.env.EMAIL_NOME || 'Mzen Marketing'})});

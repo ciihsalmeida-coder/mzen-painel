@@ -119,8 +119,10 @@ export function transformarChecklists(diarios, hoje) {
 export function comPrazo(cards) {
   return cards.map((c) => {
     const p = c.aberto ? prazo(c) : null;
-    const fora = p != null && c.dias_na_etapa > p;
-    return {...c, prazo_dias: p, dono: c.aberto ? dono(c) : '—', fora_prazo: fora};
+    // parado há mais de 30 dias na mesma etapa = card esquecido no Trello: vai para a limpeza e não infla os atrasos
+    const esquecido = !!c.aberto && (c.dias_na_etapa || 0) > 30;
+    const fora = p != null && c.dias_na_etapa > p && !esquecido;
+    return {...c, prazo_dias: p, dono: c.aberto ? dono(c) : '—', fora_prazo: fora, esquecido};
   });
 }
 const postadoEntre = (c, a, b) => c.etapa === 'Postado' && c.data_post && c.data_post > a && c.data_post <= b;
