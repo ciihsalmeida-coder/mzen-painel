@@ -119,13 +119,15 @@ async function avisarEquipe(link, nome, feitas) {
       texto: lista.map((d) => `${rotulo(d)}: ${String(d.comentario || '').slice(0, 80)}`).join(' | '), url: `/#/calendario/${encodeURIComponent(link.cliente)}`});
   }
 
-  // Aprovações: vão para a gestão, como antes
+  // Aprovações: vão para a gestão e para o atendimento (quem posta precisa saber que pode agendar)
   if (oks.length) {
-    if (process.env.EMAIL_AVISOS) {
+    const paraOk = [...new Set([...(process.env.EMAIL_AVISOS || '').split(','), ...equipe.filter((p) => /atendimento/i.test(p.papel || '')).map((p) => p.email)]
+      .map((s) => String(s || '').trim().toLowerCase()).filter(Boolean))];
+    if (paraOk.length) {
       const html = `<div style="font-family:Arial,sans-serif;max-width:600px">${barra}
         <h2>${esc(link.cliente)} aprovou ${oks.length} ${oks.length === 1 ? 'peça' : 'peças'}</h2>
-        <p>${esc(nome)} aprovou: ${oks.map((d) => esc(rotulo(d))).join('; ')}.</p>${verApp}</div>`;
-      await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
+        <p>${esc(nome)} aprovou: ${oks.map((d) => esc(rotulo(d))).join('; ')}.</p><p><b>Próximo passo:</b> agendar a publicação na data combinada.</p>${verApp}</div>`;
+      await enviarEmail({para: paraOk,
         assunto: `Aprovado · ${link.cliente} · ${oks.length} ${oks.length === 1 ? 'peça' : 'peças'}`, html}).catch(() => {});
     }
     await avisar({gestao: true, nomes: ['luana']}, {titulo: `${link.cliente} aprovou`, tag: 'aprovacao-' + link.cliente,
