@@ -882,3 +882,4 @@ pre.texto-peca{white-space:pre-wrap;font-family:inherit;font-size:14px;line-heig
 .gh-top{display:flex;gap:8px;align-items:center}
 .gh-acoes{display:flex;gap:10px;margin-top:4px;flex-wrap:wrap}
 .gh-cel .tag.warn{background:#FFF4DB;color:#8A5A00}
+.cx-transf{display:flex;gap:8px;align-items:flex-start;color:var(--bad);font-size:14px;margin-bottom:10px;line-height:1.4}
