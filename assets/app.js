@@ -2099,14 +2099,28 @@ function novoLanc(pre = {}, R = []) {
 }
 function atualizarSaldo() {
   const p = estado.g.parametros;
-  modalForm('Saldo da conta da MZen (Inter)', [
-    {k: 'saldo', t: 'Quanto tem na conta agora (R$)', v: p.saldo_inicial, tipo: 'number'},
+  modalForm('Saldo das contas da MZen', [
+    {k: 'inter', t: 'Inter: quanto tem agora (R$)', v: p.saldo_inter ?? p.saldo_inicial, tipo: 'number'},
+    {k: 'btg', t: 'BTG Pactual: quanto tem agora (R$)', v: p.saldo_btg ?? 0, tipo: 'number'},
     {k: 'data', t: 'Em que dia', v: estado.hoje, tipo: 'date'}],
     async (v) => {
-      const linhas = [{chave: 'saldo_inicial', valor: num(v.saldo) || 0}, {chave: 'saldo_data', valor: +(v.data || estado.hoje).replace(/-/g, '')}];
+      const inter = num(v.inter) || 0, btg = num(v.btg) || 0;
+      const linhas = [{chave: 'saldo_inter', valor: inter}, {chave: 'saldo_btg', valor: btg}, {chave: 'saldo_inicial', valor: inter + btg}, {chave: 'saldo_data', valor: +(v.data || estado.hoje).replace(/-/g, '')}];
       if (DEMO) { linhas.forEach((l) => (p[l.chave] = l.valor)); return rotear(); }
       await salvar('parametros', linhas, 'chave'); await recarregar('Saldo atualizado. A previsão recomeça a partir dele.');
     });
+}
+// Quanto dá para guardar no fim do mês sem apertar o começo do mês seguinte:
+// saldo previsto no último dia − (o que sai antes do dia 25 do mês seguinte − o que entra antes disso) − folga
+function quantoGuardar(mes, fluxo) {
+  if (!fluxo) return null;
+  const prox = caixaDoMes(L.somaMesL(mes, 1)).contas.filter((c) => c.situacao !== 'pago');
+  const antes25 = (c) => !c.data || +c.data.slice(8, 10) < 25;
+  const sai = prox.filter((c) => c.tipo === 'sai' && antes25(c)).reduce((t, c) => t + c.valor, 0);
+  const entra = prox.filter((c) => c.tipo === 'entra' && c.data && +c.data.slice(8, 10) < 25).reduce((t, c) => t + c.valor, 0);
+  const folga = +(estado.g.parametros.folga_caixa ?? 2000);
+  const colchao = Math.max(0, sai - entra) + folga;
+  return {colchao, sai, entra, folga, guardar: Math.max(0, Math.floor((fluxo.final - colchao) / 100) * 100)};
 }
 function definirDia(item) {
   const fonte = item.chave?.split(':')[0];
@@ -2185,13 +2199,17 @@ function telaCaixa() {
     h('div', {class: 'vistas-linha'},
       h('div', {class: 'mes-nav'}, h('button', {class: 'ic-btn', 'aria-label': 'Mês anterior', onclick: () => { mesCx = L.somaMesL(mesCx, -1); rotear(); }}, ic('chevron-left')),
         h('b', {}, nomeMes(mesCx)), h('button', {class: 'ic-btn', 'aria-label': 'Próximo mês', onclick: () => { mesCx = L.somaMesL(mesCx, 1); rotear(); }}, ic('chevron-right'))),
-      h('span', {class: 'resumo'}, historico ? 'Mês antes do Caixa: aparece só o que foi lançado' : saldoData ? `Saldo informado: ${brl(p.saldo_inicial)} em ${L.fmtData(saldoData)}` : 'Informe o saldo da conta para ver a previsão')),
+      h('span', {class: 'resumo'}, historico ? 'Mês antes do Caixa: aparece só o que foi lançado' : saldoData ? `Saldo informado em ${L.fmtData(saldoData)}: ${brl(p.saldo_inicial)}` + (p.saldo_btg != null ? ` (Inter ${brl(p.saldo_inter)} + BTG ${brl(p.saldo_btg)})` : '') : 'Informe o saldo da conta para ver a previsão')),
     av.length ? h('div', {class: 'card cx-avisos'}, av.slice(0, 12).map(([t, x]) => h('div', {class: 'cx-av ' + t}, ic(t === 'bad' ? 'circle-alert' : 'bell', 15), h('span', {}, x)))) : null,
     h('div', {class: 'grid g4'},
       kpiX(fluxo ? 'Saldo previsto no fim do mês' : 'Saldo', fluxo ? brl(fluxo.final) : '—', {nota: fluxo ? `partindo de ${brl(fluxo.dias[0] ? fluxo.dias[0].saldo - fluxo.dias[0].entra + fluxo.dias[0].sai : 0)} em ${L.fmtData(fluxo.de)}` : 'mês antes do saldo informado', cor: fluxo && fluxo.final < 0 ? 'var(--bad)' : 'var(--ok)', cls: fluxo && fluxo.final < 0 ? 'bad' : ''}),
       kpiX('Menor saldo do mês', fluxo?.menor ? brl(fluxo.menor.saldo) : '—', {nota: fluxo?.menor ? `em ${L.fmtData(fluxo.menor.dia)}` : '', cor: fluxo?.menor?.saldo < 1500 ? 'var(--warn)' : 'var(--line)', cls: fluxo?.menor?.saldo < 0 ? 'bad' : ''}),
       kpiX('Ainda vai entrar', brl(abertoE), {nota: `${frente.filter((c) => c.tipo === 'entra').length} recebimentos` + (confE ? ` · fora ${brl(confE)} a confirmar` : ''), cor: 'var(--azul)'}),
       kpiX('Ainda vai sair', brl(abertoS), {nota: `${frente.filter((c) => c.tipo === 'sai').length} pagamentos`, cor: 'var(--muted2)'})),
+    (() => { const q = !historico && quantoGuardar(mesCx, fluxo); if (!q) return null;
+      const prox = nomeMes(L.somaMesL(mesCx, 1)).split(' ')[0].toLowerCase();
+      return h('div', {class: 'card sec cx-guardar ' + (q.guardar ? 'ok' : 'bad')}, h('div', {}, h('h2', {}, q.guardar ? `Dá para guardar ${brl(q.guardar)} no fim do mês` : 'Este mês não dá para guardar'),
+        h('div', {class: 'sub'}, `Previsão de ${brl(fluxo.final)} no último dia. Antes do dia 25 de ${prox} saem ${brl(q.sai)} e entram ${brl(q.entra)}; a conta precisa virar o mês com ${brl(q.colchao)} (isso mais ${brl(q.folga)} de folga). Guarde só no dia 30, depois que tudo entrar.`))); })(),
     fluxo ? h('div', {class: 'card sec'}, h('h2', {}, 'Saldo dia a dia'), h('div', {class: 'sub'}, 'Barra vermelha: dia em que o caixa fica abaixo de R$ 1.500'),
       h('div', {class: 'cx-dias'}, fluxo.dias.map((d) => h('div', {class: 'cx-d' + (d.saldo < 1500 ? ' baixo' : '') + (d.dia === estado.hoje ? ' hoje' : ''), title: `${L.fmtData(d.dia)}: ${brl(d.saldo)}`},
         h('i', {style: {height: Math.max(3, Math.round((60 * Math.abs(d.saldo)) / max)) + 'px'}}), h('small', {}, d.dia.slice(8)))))) : null,

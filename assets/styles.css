@@ -860,3 +860,5 @@ pre.texto-peca{white-space:pre-wrap;font-family:inherit;font-size:14px;line-heig
   .cx-l{grid-template-columns:20px minmax(0,1fr) auto;row-gap:4px}
   .cx-l .tag{grid-column:2;justify-self:start} .cx-acoes{grid-column:2 / 4;justify-content:flex-start;min-width:0}
 }
+.cx-guardar{border-left:4px solid var(--ok)} .cx-guardar.bad{border-left-color:var(--bad)}
+.cx-guardar h2{margin:0 0 4px}
