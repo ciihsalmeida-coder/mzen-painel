@@ -2334,6 +2334,89 @@ function blocoFechamentoCt(mes, contas, pend) {
       h('button', {class: 'btn sec pq', onclick: () => marcarEnviado(mes, !enviado)}, enviado ? 'Desmarcar envio' : 'Marquei como enviado')));
 }
 
+// ---------- Histórico de guias: DAS e parcelamento, mês a mês, com guia e comprovante ----------
+let anoGuias = null;
+function guiaDoMes(mes, tipo) {
+  const chave = tipo === 'das' ? `imposto:das:${mes}` : `parcelamento:${mes}`;
+  const sd = dataDoParam(estado.g.parametros?.saldo_data), inicio = sd ? sd.slice(0, 7) : estado.hoje.slice(0, 7);
+  const salvo = (estado.g.lancamentos || []).find((l) => l.chave === chave);
+  if (mes < inicio) { // antes do Caixa: só o que foi registrado à mão
+    if (!salvo) return {chave, mes, tipo: 'sai', categoria: tipo === 'das' ? 'imposto' : 'parcelamento', descricao: tipo === 'das' ? 'Simples Nacional (DAS)' : 'Parcelamento tributário', conta: 'mzen', vazio: true};
+    const pago = salvo.status === 'pago';
+    return {...salvo, valor: pago && salvo.valor_pago != null ? +salvo.valor_pago : +salvo.valor, situacao: pago ? 'pago' : salvo.vence && salvo.vence < estado.hoje ? 'atrasado' : 'previsto'};
+  }
+  return caixaDoMes(mes).contas.find((c) => c.chave === chave) || null;
+}
+// Registrar uma guia (inclusive de meses antigos): valor, vencimento, PDF da guia e, se já pagou, data e comprovante
+function registrarGuia(g, tipo) {
+  const vals = {valor: g.vazio ? '' : g.valor, vence: g.vence || `${g.mes}-${tipo === 'das' ? '20' : '28'}`, pago_em: g.pago_em || ''};
+  let guia = null, comp = null;
+  const arquivo = (rot, set) => { const nome = h('span', {class: 'muted f'}, 'nenhum arquivo'); const z = h('label', {class: 'cx-anexo'}, h('input', {type: 'file', accept: 'image/*,application/pdf', style: {display: 'none'}, onchange: (e) => { set(e.target.files[0] || null); nome.textContent = e.target.files[0]?.name || 'nenhum arquivo'; z.classList.toggle('ok', !!e.target.files[0]); }}), ic('upload', 16), h('div', {}, h('b', {}, rot), h('div', {}, nome))); return z; };
+  const campo = (k, t, tipoC) => h('label', {}, h('span', {}, t), h('input', {type: tipoC, value: vals[k], step: tipoC === 'number' ? '0.01' : null, oninput: (e) => (vals[k] = e.target.value)}));
+  const salvarB = h('button', {class: 'btn', onclick: async () => {
+    const valor = num(vals.valor); if (!valor) return toast('Coloque o valor da guia.');
+    if (vals.pago_em && !comp && !g.comprovante) return toast('Pago precisa do comprovante.');
+    salvarB.disabled = true; salvarB.textContent = 'Salvando...';
+    try {
+      const extra = {valor, vence: vals.vence || null, valor_confirmado: true};
+      if (guia) extra.anexo = await subirComprovante(guia, g.mes);
+      if (vals.pago_em) Object.assign(extra, {status: 'pago', valor_pago: valor, pago_em: vals.pago_em}, comp ? {comprovante: await subirComprovante(comp, g.mes)} : {});
+      await gravarLanc({...g, mes: g.mes}, extra); m.remove(); toast('Guia salva no histórico.');
+    } catch (e) { toast(e.message); salvarB.disabled = false; salvarB.textContent = 'Salvar'; }
+  }}, 'Salvar');
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '520px'}},
+    h('h2', {}, `${tipo === 'das' ? 'DAS' : 'Parcelamento'} · ${nomeMes(g.mes)}`),
+    tipo === 'das' ? h('p', {class: 'muted f'}, `Competência ${nomeMes(L.somaMesL(g.mes, -1)).toLowerCase()} (faturamento do mês anterior).`) : null,
+    h('div', {class: 'form'}, campo('valor', 'Valor da guia (R$)', 'number'), campo('vence', 'Vencimento', 'date'), campo('pago_em', 'Pago em (deixe vazio se ainda não pagou)', 'date')),
+    arquivo(g.anexo ? 'Trocar o PDF da guia' : 'PDF da guia (opcional)', (f) => (guia = f)),
+    arquivo(g.comprovante ? 'Trocar o comprovante' : 'Comprovante de pagamento (se já pagou)', (f) => (comp = f)),
+    h('div', {style: {display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px'}}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'), salvarB)));
+  document.body.append(m);
+}
+function celulaGuia(g, tipo) {
+  if (!g) return h('td', {class: 'muted'}, '—');
+  const st = g.vazio ? ['', 'Sem registro'] : g.situacao === 'pago' ? (g.comprovante ? ['ok', 'Paga'] : ['warn', 'Paga, sem comprovante']) : g.situacao === 'atrasado' ? ['bad', 'Atrasada'] : ['', g.valor_confirmado ? 'A pagar' : 'Estimada'];
+  return h('td', {class: 'gh-cel'},
+    h('div', {class: 'gh-top'}, h('b', {class: 'num'}, g.vazio ? '—' : brl(g.valor)), h('span', {class: 'tag ' + st[0]}, st[1])),
+    h('div', {class: 'muted f'}, g.vazio ? 'antes do Caixa' : [g.vence ? `vence ${L.fmtData(g.vence)}` : 'sem dia', g.situacao === 'pago' && g.pago_em ? ` · paga ${L.fmtData(g.pago_em)}` : '']),
+    h('div', {class: 'gh-acoes'},
+      g.anexo ? h('button', {class: 'link', onclick: () => abrirComprovante(g.anexo)}, 'Guia') : null,
+      g.comprovante ? h('button', {class: 'link', onclick: () => abrirComprovante(g.comprovante)}, 'Comprovante') : null,
+      h('button', {class: 'link', onclick: () => registrarGuia(g, tipo)}, g.vazio ? 'Registrar' : 'Editar'),
+      !g.vazio && g.situacao !== 'pago' ? h('button', {class: 'link', onclick: () => marcarPago(g, [])}, 'Paguei') : null));
+}
+function baixarGuias(ano, linhas) {
+  const L2 = [['Mês', 'Tipo', 'Competência', 'Vencimento', 'Valor', 'Situação', 'Pago em', 'Guia anexada', 'Comprovante'],
+    ...linhas.flatMap(({mes, das, parc}) => [[mes, 'DAS', L.somaMesL(mes, -1), das], [mes, 'Parcelamento', '', parc]].filter((x) => x[3] && !x[3].vazio)
+      .map(([m, t, c, g]) => [m, t, c, g.vence || '', String((+g.valor).toFixed(2)).replace('.', ','), g.situacao, g.pago_em || '', g.anexo ? 'sim' : 'não', g.comprovante ? 'sim' : 'não']))];
+  const a = h('a', {href: URL.createObjectURL(new Blob(['﻿' + csv(L2)], {type: 'text/csv'})), download: `mzen-guias-${ano}.csv`}); document.body.append(a); a.click(); a.remove();
+}
+function blocoHistoricoGuias() {
+  anoGuias ||= +estado.hoje.slice(0, 4);
+  const meses = Array.from({length: 12}, (_, i) => `${anoGuias}-${String(i + 1).padStart(2, '0')}`).filter((m) => m <= L.somaMesL(estado.hoje.slice(0, 7), 1));
+  const linhas = meses.map((mes) => ({mes, das: guiaDoMes(mes, 'das'), parc: guiaDoMes(mes, 'parc')})).reverse();
+  const todas = linhas.flatMap((l) => [l.das, l.parc]).filter((g) => g && !g.vazio);
+  const pagoAno = todas.filter((g) => g.situacao === 'pago').reduce((t, g) => t + g.valor, 0);
+  const atrasadas = todas.filter((g) => g.situacao === 'atrasado');
+  const semComp = todas.filter((g) => g.situacao === 'pago' && !g.comprovante);
+  const semReg = linhas.filter((l) => l.das?.vazio).length;
+  return h('div', {class: 'card sec'},
+    h('div', {class: 'gh-cab'}, h('div', {}, h('h2', {}, 'Histórico de guias'), h('div', {class: 'sub'}, 'Todas as guias do Simples e do parcelamento, com o PDF da guia e o comprovante de pagamento. É o que o Eduardo e a Receita pedem.')),
+      h('div', {class: 'mes-nav'}, h('button', {class: 'ic-btn', 'aria-label': 'Ano anterior', onclick: () => { anoGuias--; rotear(); }}, ic('chevron-left')), h('b', {}, String(anoGuias)),
+        h('button', {class: 'ic-btn', 'aria-label': 'Próximo ano', onclick: () => { anoGuias++; rotear(); }}, ic('chevron-right')))),
+    h('div', {class: 'gh-resumo'},
+      h('span', {}, 'Pago no ano: ', h('b', {class: 'num'}, brl(pagoAno))),
+      atrasadas.length ? h('span', {class: 'bad'}, `${atrasadas.length} atrasada${atrasadas.length > 1 ? 's' : ''}: pagar com multa e juros (peça a guia atualizada ao Eduardo)`) : h('span', {class: 'ok'}, 'Nenhuma guia atrasada'),
+      semComp.length ? h('span', {class: 'warn'}, `${semComp.length} paga${semComp.length > 1 ? 's' : ''} sem comprovante`) : null,
+      semReg ? h('span', {class: 'muted'}, `${semReg} ${semReg > 1 ? 'meses' : 'mês'} sem registro`) : null,
+      h('button', {class: 'btn sec pq', onclick: () => baixarGuias(anoGuias, linhas)}, ic('file-text', 13), 'Baixar histórico')),
+    h('div', {class: 'tabela', style: {maxHeight: 'none'}}, h('table', {class: 'gh-tbl'},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Mês do pagamento'), h('th', {}, 'Simples (DAS)'), h('th', {}, 'Parcelamento'))),
+      h('tbody', {}, linhas.map((l) => h('tr', {class: l.mes === estado.hoje.slice(0, 7) ? 'atual' : ''},
+        h('td', {}, h('b', {}, nomeMes(l.mes)), h('div', {class: 'muted f'}, `competência ${nomeMes(L.somaMesL(l.mes, -1)).split(' ')[0].toLowerCase()}`)),
+        celulaGuia(l.das, 'das'), celulaGuia(l.parc, 'parc')))))));
+}
+
 function telaContabil() {
   mesCt ||= estado.hoje.slice(0, 7);
   const contas = contasCt(mesCt), prox = contasCt(L.somaMesL(mesCt, 1)), comp = contasCt(L.somaMesL(mesCt, -1));
@@ -2357,6 +2440,7 @@ function telaContabil() {
       kpiX('Faturamento da MZen', brl(fat), {nota: das ? `base do DAS de ${nomeMes(L.somaMesL(mesCt, 1)).split(' ')[0].toLowerCase()}` : '', cor: 'var(--roxo)'}),
       kpiX('Pendências do fechamento', semComp.length + recebSemNota.length, {nota: `${semComp.length} sem comprovante · ${recebSemNota.length} recebidos sem nota`, cor: semComp.length + recebSemNota.length ? 'var(--warn)' : 'var(--ok)'})),
     blocoDas(mesCt, contas, comp, []),
+    blocoHistoricoGuias(),
     h('div', {class: 'card sec'}, h('h2', {}, 'Notas a emitir'), h('div', {class: 'sub'}, 'Pelo dia da nota de cada contrato. Registre o número quando emitir; o lembrete para.'),
       pend.length ? pend.map((n) => h('div', {class: 'cx-l ' + (n.atrasada ? 'atrasado' : '')},
         h('span', {class: 'cx-sinal entra'}, ic('file-text', 12)),
