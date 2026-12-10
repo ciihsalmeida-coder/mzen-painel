@@ -881,7 +881,8 @@ const somaM = (m, n) => { const d = new Date(m + '-01T12:00:00Z'); d.setUTCMonth
 
 function geradas({mes, contratos = [], fornecedores = [], despesas = [], parametros: p = {}, jobs = [], outras = [], adiant = {}, dasBase = null}) {
   const L = [];
-  const ativo = (c) => c.status !== 'encerrado' && (!c.inicio || String(c.inicio).slice(0, 7) <= mes);
+  // contrato cancelando/encerrando: para depois do mês do fim (renovacao)
+  const ativo = (c) => c.status !== 'encerrado' && (!c.inicio || String(c.inicio).slice(0, 7) <= mes) && !(['cancelando', 'aviso'].includes(c.status) && c.renovacao && String(c.renovacao).slice(0, 7) < mes);
   for (const c of contratos.filter(ativo)) {
     if (+c.valor_mes > 0) L.push({chave: `cliente:${c.cliente}:${mes}`, tipo: 'entra', categoria: 'cliente', descricao: c.cliente, pessoa: c.cliente, conta: c.conta || 'mzen', vence: diaNoMes(mes, c.dia_recebe), valor: +c.valor_mes,
       nota_dia: c.dia_nota ? diaNoMes(c.dia_recebe && +c.dia_nota > +c.dia_recebe ? somaM(mes, -1) : mes, c.dia_nota) : null});

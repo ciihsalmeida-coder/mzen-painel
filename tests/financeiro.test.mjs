@@ -117,3 +117,8 @@ test('caixa: DAS usa a base informada (faturamento do mês anterior)', () => {
   const cs = contasDoMes({...baseCaixa, parametros: {...baseCaixa.parametros, aliquota_simples: 5}, dasBase: 10000});
   assert.equal(cs.find((c) => c.categoria === 'imposto').valor, 500);
 });
+test('caixa: contrato cancelando para depois do mês do fim', () => {
+  const ct = [{cliente: 'MON', valor_mes: 950, dia_recebe: 25, status: 'cancelando', renovacao: '2026-12-31'}];
+  assert.equal(contasDoMes({mes: '2026-12', contratos: ct}).length, 1);
+  assert.equal(contasDoMes({mes: '2027-01', contratos: ct}).length, 0);
+});

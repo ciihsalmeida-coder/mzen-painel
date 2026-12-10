@@ -2138,8 +2138,12 @@ function telaCaixa() {
   const contas = historico ? cx.contas.filter((c) => c.id || c.situacao === 'pago') : cx.contas;
   const R = L.retiradasMes({mes: mesCx, contas, ...args, adiant});
   const lem = L.lembretesCaixa({contas, hoje: estado.hoje, dias: 2});
-  const abertoE = contas.filter((c) => c.tipo === 'entra' && c.situacao !== 'pago').reduce((t, c) => t + c.valor, 0);
-  const abertoS = contas.filter((c) => c.tipo === 'sai' && c.situacao !== 'pago').reduce((t, c) => t + c.valor, 0);
+  // o que vem pela frente (a partir do saldo informado) × o que ficou para trás sem comprovante (a confirmar)
+  const atras = (c) => fluxo && c.data && c.data < fluxo.de;
+  const frente = contas.filter((c) => c.situacao !== 'pago' && !atras(c)), aConf = contas.filter((c) => c.situacao !== 'pago' && atras(c));
+  const abertoE = frente.filter((c) => c.tipo === 'entra').reduce((t, c) => t + c.valor, 0);
+  const abertoS = frente.filter((c) => c.tipo === 'sai').reduce((t, c) => t + c.valor, 0);
+  const confE = aConf.filter((c) => c.tipo === 'entra').reduce((t, c) => t + c.valor, 0);
   const p = g.parametros || {};
   const reemb = g.lancamentos.filter((l) => l.categoria === 'reembolso' && l.status === 'pago').reduce((t, l) => t + (+l.valor_pago || +l.valor || 0), 0);
   const divida = Math.max(0, (+p.divida_cilene || 0) - reemb);
@@ -2186,8 +2190,8 @@ function telaCaixa() {
     h('div', {class: 'grid g4'},
       kpiX(fluxo ? 'Saldo previsto no fim do mês' : 'Saldo', fluxo ? brl(fluxo.final) : '—', {nota: fluxo ? `partindo de ${brl(fluxo.dias[0] ? fluxo.dias[0].saldo - fluxo.dias[0].entra + fluxo.dias[0].sai : 0)} em ${L.fmtData(fluxo.de)}` : 'mês antes do saldo informado', cor: fluxo && fluxo.final < 0 ? 'var(--bad)' : 'var(--ok)', cls: fluxo && fluxo.final < 0 ? 'bad' : ''}),
       kpiX('Menor saldo do mês', fluxo?.menor ? brl(fluxo.menor.saldo) : '—', {nota: fluxo?.menor ? `em ${L.fmtData(fluxo.menor.dia)}` : '', cor: fluxo?.menor?.saldo < 1500 ? 'var(--warn)' : 'var(--line)', cls: fluxo?.menor?.saldo < 0 ? 'bad' : ''}),
-      kpiX('Ainda vai entrar', brl(abertoE), {nota: `${contas.filter((c) => c.tipo === 'entra' && c.situacao !== 'pago').length} recebimentos`, cor: 'var(--azul)'}),
-      kpiX('Ainda vai sair', brl(abertoS), {nota: `${contas.filter((c) => c.tipo === 'sai' && c.situacao !== 'pago').length} pagamentos`, cor: 'var(--muted2)'})),
+      kpiX('Ainda vai entrar', brl(abertoE), {nota: `${frente.filter((c) => c.tipo === 'entra').length} recebimentos` + (confE ? ` · fora ${brl(confE)} a confirmar` : ''), cor: 'var(--azul)'}),
+      kpiX('Ainda vai sair', brl(abertoS), {nota: `${frente.filter((c) => c.tipo === 'sai').length} pagamentos`, cor: 'var(--muted2)'})),
     fluxo ? h('div', {class: 'card sec'}, h('h2', {}, 'Saldo dia a dia'), h('div', {class: 'sub'}, 'Barra vermelha: dia em que o caixa fica abaixo de R$ 1.500'),
       h('div', {class: 'cx-dias'}, fluxo.dias.map((d) => h('div', {class: 'cx-d' + (d.saldo < 1500 ? ' baixo' : '') + (d.dia === estado.hoje ? ' hoje' : ''), title: `${L.fmtData(d.dia)}: ${brl(d.saldo)}`},
         h('i', {style: {height: Math.max(3, Math.round((60 * Math.abs(d.saldo)) / max)) + 'px'}}), h('small', {}, d.dia.slice(8)))))) : null,
@@ -2204,7 +2208,7 @@ function telaCaixa() {
         semDia.length ? [h('div', {class: 'exec-sec'}, 'Contas sem dia de vencimento'), h('p', {class: 'muted f'}, `Estão contadas no último dia do mês (${brl(semDia.filter((c) => c.tipo === 'sai').reduce((t, c) => t + c.valor, 0))} de saída). Defina o dia para a previsão ficar certa.`),
           semDia.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao), h('div', {class: 'muted f'}, brl(c.valor))), h('button', {class: 'btn sec pq', onclick: () => definirDia(c)}, 'Definir dia')))] : null)),
     h('div', {class: 'card sec'}, h('h2', {}, 'Calendário do mês'), h('div', {class: 'sub'}, 'O que entra e o que sai, dia a dia, com o saldo previsto ao fim de cada dia'),
-      fluxo?.antes.length ? h('div', {class: 'cx-antes'}, h('b', {}, 'Antes do saldo informado, sem comprovante: '), 'confira se já entrou ou saiu.') : null,
+      fluxo?.antes.length ? h('div', {class: 'cx-antes'}, h('b', {}, 'Antes do saldo informado, sem comprovante: '), 'confira se já entrou ou saiu. Esses valores não estão na previsão; se ainda vão entrar, mude a data para frente (lápis).') : null,
       grupos.map((gr) => h('div', {class: 'cx-dia' + (gr.k === estado.hoje ? ' hoje' : '')},
         h('div', {class: 'cx-dcab'}, h('b', {}, gr.k === 'sem' ? 'Sem dia definido' : `${L.fmtData(gr.k)}${gr.k === estado.hoje ? ' · hoje' : ''}`),
           gr.k !== 'sem' && saldoNoDia(gr.k) != null ? h('span', {class: 'num ' + (saldoNoDia(gr.k) < 0 ? 'bad' : saldoNoDia(gr.k) < 1500 ? 'warn' : '')}, `saldo ${brl(saldoNoDia(gr.k))}`) : null),
