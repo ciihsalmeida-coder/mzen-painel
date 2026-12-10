@@ -2106,13 +2106,20 @@ function definirDia(item) {
   });
 }
 const diaDoMes = (mes, d) => `${mes}-${String(d).padStart(2, '0')}`;
+function anexarDepois(item) {
+  modalCaixa(`Comprovante: ${item.descricao}`, [], {aviso: item.observacoes || ''}, async (v, arq) => {
+    await gravarLanc(item, {comprovante: await subirComprovante(arq, item.mes || mesCx)}); toast('Comprovante anexado.');
+  });
+}
 async function desfazerPago(item) {
   if (!confirm(`Voltar "${item.descricao}" para não pago? O comprovante fica guardado.`)) return;
   try { await gravarLanc(item, {status: 'previsto', valor_pago: null, pago_em: null}); toast('Voltou para previsto.'); } catch (e) { toast(e.message); }
 }
 function telaCaixa() {
   const g = estado.g; mesCx ||= estado.hoje.slice(0, 7); g.lancamentos ||= [];
-  const {contas, fluxo, adiant, args, saldoData} = caixaDoMes(mesCx);
+  const cx = caixaDoMes(mesCx), {fluxo, adiant, args, saldoData} = cx;
+  const historico = saldoData && mesCx < saldoData.slice(0, 7);
+  const contas = historico ? cx.contas.filter((c) => c.id || c.situacao === 'pago') : cx.contas;
   const R = L.retiradasMes({mes: mesCx, contas, ...args, adiant});
   const lem = L.lembretesCaixa({contas, contratos: args.contratos, hoje: estado.hoje, dias: 2});
   const abertoE = contas.filter((c) => c.tipo === 'entra' && c.situacao !== 'pago').reduce((t, c) => t + c.valor, 0);
@@ -2140,12 +2147,13 @@ function telaCaixa() {
   const linha = (c) => h('div', {class: 'cx-l ' + c.situacao},
     h('span', {class: 'cx-sinal ' + c.tipo}, c.tipo === 'entra' ? '+' : '−'),
     h('div', {class: 'cx-desc'}, h('b', {}, c.categoria === 'cliente' ? nomeCliente(c.descricao) : c.descricao),
-      h('div', {class: 'muted f'}, CAT_CX[c.categoria] || c.categoria, c.conta === 'mei' ? ' · cai no MEI, transferir para a MZen' : '', c.situacao === 'pago' && c.pago_em ? ` · ${c.tipo === 'entra' ? 'recebido' : 'pago'} em ${L.fmtData(c.pago_em)}` : '')),
+      h('div', {class: 'muted f'}, CAT_CX[c.categoria] || c.categoria, c.situacao === 'pago' && !c.comprovante && c.id ? ' · sem comprovante' : '', c.conta === 'mei' ? ' · cai no MEI, transferir para a MZen' : '', c.situacao === 'pago' && c.pago_em ? ` · ${c.tipo === 'entra' ? 'recebido' : 'pago'} em ${L.fmtData(c.pago_em)}` : '')),
     h('b', {class: 'num cx-v ' + c.tipo}, brl(c.valor)),
     h('span', {class: 'tag ' + ST[c.situacao][0]}, ST[c.situacao][1]),
     h('div', {class: 'cx-acoes'},
       c.situacao === 'pago'
-        ? [c.comprovante ? h('button', {class: 'btn sec pq', onclick: () => abrirComprovante(c.comprovante)}, ic('file-text', 13), 'Comprovante') : null,
+        ? [c.comprovante ? h('button', {class: 'btn sec pq', onclick: () => abrirComprovante(c.comprovante)}, ic('file-text', 13), 'Comprovante')
+            : c.id ? h('button', {class: 'btn sec pq', title: 'Pago sem comprovante anexado', onclick: () => anexarDepois(c)}, ic('upload', 13), 'Anexar comprovante') : null,
           h('button', {class: 'link', onclick: () => desfazerPago(c)}, 'Desfazer')]
         : [h('button', {class: 'btn pq', onclick: () => marcarPago(c, R)}, ic('check', 13), c.tipo === 'entra' ? 'Recebi' : 'Paguei'),
           !c.data ? h('button', {class: 'btn sec pq', onclick: () => definirDia(c)}, 'Definir dia') : null,
@@ -2157,7 +2165,7 @@ function telaCaixa() {
     h('div', {class: 'vistas-linha'},
       h('div', {class: 'mes-nav'}, h('button', {class: 'ic-btn', 'aria-label': 'Mês anterior', onclick: () => { mesCx = L.somaMesL(mesCx, -1); rotear(); }}, ic('chevron-left')),
         h('b', {}, nomeMes(mesCx)), h('button', {class: 'ic-btn', 'aria-label': 'Próximo mês', onclick: () => { mesCx = L.somaMesL(mesCx, 1); rotear(); }}, ic('chevron-right'))),
-      h('span', {class: 'resumo'}, saldoData ? `Saldo informado: ${brl(p.saldo_inicial)} em ${L.fmtData(saldoData)}` : 'Informe o saldo da conta para ver a previsão')),
+      h('span', {class: 'resumo'}, historico ? 'Mês antes do Caixa: aparece só o que foi lançado' : saldoData ? `Saldo informado: ${brl(p.saldo_inicial)} em ${L.fmtData(saldoData)}` : 'Informe o saldo da conta para ver a previsão')),
     av.length ? h('div', {class: 'card cx-avisos'}, av.slice(0, 12).map(([t, x]) => h('div', {class: 'cx-av ' + t}, ic(t === 'bad' ? 'circle-alert' : 'bell', 15), h('span', {}, x)))) : null,
     h('div', {class: 'grid g4'},
       kpiX(fluxo ? 'Saldo previsto no fim do mês' : 'Saldo', fluxo ? brl(fluxo.final) : '—', {nota: fluxo ? `partindo de ${brl(fluxo.dias[0] ? fluxo.dias[0].saldo - fluxo.dias[0].entra + fluxo.dias[0].sai : 0)} em ${L.fmtData(fluxo.de)}` : 'mês antes do saldo informado', cor: fluxo && fluxo.final < 0 ? 'var(--bad)' : 'var(--ok)', cls: fluxo && fluxo.final < 0 ? 'bad' : ''}),
