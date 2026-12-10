@@ -887,7 +887,11 @@ function geradas({mes, contratos = [], fornecedores = [], despesas = [], paramet
     if (+c.custo_extra > 0) L.push({chave: `extra:${c.cliente}:${mes}`, tipo: 'sai', categoria: 'fixa', descricao: c.custo_extra_nome || `Ferramenta do cliente ${c.cliente}`, pessoa: c.cliente, conta: 'mzen', vence: diaNoMes(mes, c.dia_custo_extra), valor: +c.custo_extra});
   }
   for (const j of jobs.filter((j) => !['proposta', 'perdido'].includes(j.status) && String(j.recebe_em || j.data).slice(0, 7) === mes && +j.valor > 0))
+  {
     L.push({chave: `job:${j.id}`, tipo: 'entra', categoria: 'avulso', descricao: j.descricao, pessoa: j.cliente, conta: 'mzen', vence: String(j.recebe_em || j.data).slice(0, 10), valor: +j.valor, pagoAuto: j.status === 'recebido'});
+    // custo direto do job (fornecedor, impressão, freela): sai no mesmo mês, sem dia até ser definido
+    if (+j.custo > 0) L.push({chave: `jobcusto:${j.id}`, tipo: 'sai', categoria: 'avulso', descricao: `Custo do job: ${j.descricao}`, pessoa: j.cliente, conta: 'mzen', vence: null, valor: +j.custo});
+  }
   for (const o of outras) L.push({conta: 'mzen', categoria: 'avulso', ...o});
   for (const f of fornecedores.filter((f) => f.ativo !== false && +f.valor_mes > 0)) {
     if (SOCIO(f)) continue;

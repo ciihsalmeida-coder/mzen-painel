@@ -2126,7 +2126,7 @@ function telaCaixa() {
   if (ehMesAtual) {
     lem.cobrar.forEach((c) => av.push(['bad', `Cobrar ${nomeCliente(c.pessoa || c.descricao)}: ${brl(c.valor)} era para ter entrado em ${L.fmtData(c.data)}.`]));
     lem.pagar.forEach((c) => av.push(['bad', `Atrasado: ${c.descricao} · ${brl(c.valor)} venceu em ${L.fmtData(c.data)}.`]));
-    lem.vencendo.forEach((c) => av.push(['warn', `${c.data === estado.hoje ? 'Hoje' : L.fmtData(c.data)}: ${c.tipo === 'entra' ? 'entra' : 'pagar'} ${c.descricao} · ${brl(c.valor)}`]));
+    lem.vencendo.forEach((c) => av.push(['warn', `${c.data === estado.hoje ? 'Hoje' : L.fmtData(c.data)}: ${c.tipo === 'entra' ? 'entra' : 'pagar'} ${c.categoria === 'cliente' ? nomeCliente(c.descricao) : c.descricao} · ${brl(c.valor)}`]));
     lem.notas.forEach((n) => av.push(['warn', `Emitir nota de ${nomeCliente(n.cliente)} até ${L.fmtData(n.dia)}.`]));
   }
   if (fluxo && fluxo.menor && fluxo.menor.saldo < 0) av.unshift(['bad', `O caixa fica negativo: ${brl(fluxo.menor.saldo)} em ${L.fmtData(fluxo.menor.dia)}. Segure saídas até lá ou cobre antes.`]);
