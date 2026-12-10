@@ -2341,7 +2341,7 @@ function telaSaude() {
   const cel = (i) => h('div', {class: 'sd-ind ' + ST_SAUDE[i.s][0]}, h('div', {class: 'sd-top'}, h('small', {}, i.t), h('span', {class: 'sd-st'}, ic(ST_SAUDE[i.s][1], 13), ST_SAUDE[i.s][2])), h('b', {class: 'num'}, i.v), h('p', {}, i.d));
   return casca('Saúde financeira', 'O dinheiro da MZen como um todo: quanto tem, para onde vai e o que precisa de atenção. Os números vêm do Caixa.', [botaoOlho(), h('a', {class: 'btn sec', href: '#/caixa'}, ic('dollar', 14), 'Abrir o Caixa')],
     h('div', {class: 'card sd-geral ' + ST_SAUDE[geral][0]}, ic(ST_SAUDE[geral][1], 22),
-      h('div', {}, h('h2', {}, `Saúde do caixa: ${ST_SAUDE[geral][2].toLowerCase()}`), h('p', {}, `${nBom} de ${ind.length} indicadores no verde${nCrit ? `, ${nCrit} no vermelho` : ''}. Hoje a MZen tem ${brl((c0.fluxo ? inter[0] ?? 0 : 0) + guard)} (Inter ${brl(inter[0] ?? 0)} + guardado ${brl(guard)}).`))),
+      h('div', {}, h('h2', {}, `Saúde do caixa: ${ST_SAUDE[geral][2].toLowerCase()}`), h('p', {}, `${nBom} de ${ind.length} indicadores no verde${nCrit ? `, ${nCrit} no vermelho` : ''}. Hoje a MZen tem ${brl((+p.saldo_inicial || 0) + guard)} (Inter ${brl(+p.saldo_inicial || 0)} + guardado ${brl(guard)}), pelo saldo informado em ${L.fmtData(dataDoParam(p.saldo_data) || estado.hoje)}.`))),
     h('div', {class: 'sd-grid'}, ind.map(cel)),
     dias.length ? h('div', {class: 'card sec'}, h('h2', {}, `Saldo previsto dia a dia, até o fim de ${nomeMes(m2).split(' ')[0].toLowerCase()}`),
       h('div', {class: 'sub'}, 'Inter (conta do dia a dia) e o total com o guardado (BTG + porquinho). A faixa vermelha é saldo negativo. Passe o mouse para ver cada dia.'),
