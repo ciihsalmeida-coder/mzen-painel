@@ -31,7 +31,7 @@ export default async function handler(req, res) {
       const filtro = link.ids ? `id=in.(${link.ids.map(encodeURIComponent).join(',')})` : 'grupo=is.null';
       const posts = await db(`calendario?cliente=eq.${encodeURIComponent(link.cliente)}&${filtro}&status=in.(enviado,aprovado,ajuste)` +
         `&or=(status.in.(enviado,ajuste),decidido_em.gte.${corte})` +
-        `&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,observacoes,link_peca,status,comentario_cliente,aprovacao_auto&order=data.asc`);
+        `&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,observacoes,link_peca,status,comentario_cliente,aprovacao_auto,versao,ajuste_anterior&order=data.asc`);
       await comMidias(posts, t);
       // estratégia vai junto (sem o HTML das news, que vem só no portal)
       const est = cli?.estrategia ? {...cli.estrategia, email: cli.estrategia.email ? {...cli.estrategia.email, news: undefined, temNews: Object.keys(cli.estrategia.email.news || {})} : undefined} : null;

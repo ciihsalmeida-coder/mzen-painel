@@ -61,7 +61,7 @@ export default async function handler(req, res) {
       const b = await corpo(req);
       if (!b.cliente) return json(res, 400, {erro: 'Informe o cliente'});
       const ls = await db(`links_aprovacao?cliente=eq.${encodeURIComponent(b.cliente)}&ativo=eq.true&select=token,titulo,ids,criado_em&order=criado_em.desc`);
-      return json(res, 200, {links: ls.map((l) => ({token: l.token, titulo: l.titulo, ids: l.ids ? l.ids.length : 0, criado_em: l.criado_em, url: `${baseUrl(req)}/aprovar.html?t=${l.token}`}))});
+      return json(res, 200, {links: ls.map((l) => ({token: l.token, titulo: l.titulo, ids: l.ids ? l.ids.length : 0, idsLista: l.ids || null, criado_em: l.criado_em, url: `${baseUrl(req)}/aprovar.html?t=${l.token}`}))});
     }
     if (op === 'link-desativar') {
       const b = await corpo(req);

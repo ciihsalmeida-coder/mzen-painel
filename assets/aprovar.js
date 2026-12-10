@@ -93,10 +93,11 @@ function cartao(p) {
   };
   return h('article', {class: 'peca' + (env ? ' enviando' : ''), 'data-id': p.id},
     h('div', {class: 'p-cab'}, h('span', {class: 'd num'}, ic('calendar'), `${fmt(p.data)} · ${diaSem(p.data)}`),
-      h('span', {class: 'badge' + (env ? ' env' : '')}, env ? 'Enviando…' : reabertas.has(p.id) ? 'Mudando a resposta' : 'Aguardando você')),
+      h('span', {class: 'badge' + (env ? ' env' : '')}, env ? 'Enviando…' : reabertas.has(p.id) ? 'Mudando a resposta' : p.versao > 1 ? 'Nova versão' : 'Aguardando você')),
     blocoMidia(p),
     h('div', {class: 'p-corpo'},
       h('h3', {}, p.tema || 'Peça'), h('div', {class: 'p-meta'}, [p.formato, p.pilar, p.publico].filter(Boolean).join(' · ')),
+      p.versao > 1 && p.status === 'enviado' ? h('div', {class: 'nova-versao'}, ic('refresh'), h('div', {}, h('b', {}, 'Nova versão, com o ajuste que você pediu'), p.ajuste_anterior ? h('span', {}, '“' + p.ajuste_anterior + '”') : null)) : null,
       blocoPorque(p),
       p.texto ? [h('div', {class: 'lbl'}, /artigo/i.test(p.formato || '') ? 'Texto do artigo' : /roteiro/i.test(p.texto) ? 'Roteiro' : 'Texto da arte'), h('pre', {}, p.texto)] : null,
       p.legenda ? [h('div', {class: 'lbl'}, 'Legenda'), h('pre', {}, p.legenda + (p.hashtags ? '\n\n' + p.hashtags : ''))] : null,

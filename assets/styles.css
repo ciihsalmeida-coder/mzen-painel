@@ -981,3 +981,4 @@ body:not(.ver-valores) .fin-graf{filter:blur(7px);user-select:none;pointer-event
   .fin-abas{margin-left:-4px;margin-right:-4px}
   .dinh b{font-size:17px}
 }
+.campo{display:flex;flex-direction:column;gap:6px;margin:10px 0}.campo > span{font-size:13px;font-weight:600}

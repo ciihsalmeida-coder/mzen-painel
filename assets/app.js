@@ -1739,6 +1739,43 @@ function blocoAprovadosLink() {
         t ? h('button', {class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(t); toast('Texto copiado.'); } catch { toast('Não deu para copiar: selecione o texto.'); } }}, ic('copy', 14), 'Copiar texto') : null)));
     document.body.append(m);
   };
+  // Depois do ajuste: a Luana coloca o texto corrigido (e a arte nova, se mudou) e a peça volta para o cliente aprovar pelo mesmo link
+  const novaVersao = (p) => {
+    const texto = h('textarea', {rows: 14, style: {width: '100%', fontFamily: 'inherit', fontSize: '14px', lineHeight: '1.5'}}, p.texto || '');
+    const leg = p.legenda != null || !/artigo/i.test(p.formato || '') ? h('textarea', {rows: 4, style: {width: '100%', fontFamily: 'inherit'}}, p.legenda || '') : null;
+    const arte = h('input', {type: 'url', value: p.link_peca || '', placeholder: 'Link da arte nova (Drive, Canva...), se mudou', style: {width: '100%'}});
+    const salvarB = h('button', {class: 'btn', onclick: async () => {
+      if (!texto.value.trim()) return toast('O texto não pode ficar vazio.');
+      if (texto.value.trim() === (p.texto || '').trim() && arte.value.trim() === (p.link_peca || '') && (!leg || leg.value === (p.legenda || ''))) return toast('Nada mudou: cole o texto com o ajuste feito.');
+      if (DEMO) return toast('Modo demonstração: nada foi salvo.');
+      salvarB.disabled = true; salvarB.textContent = 'Enviando...';
+      const mud = {texto: texto.value.trim(), link_peca: arte.value.trim() || null, status: 'enviado', versao: (p.versao || 1) + 1, ajuste_anterior: p.comentario_cliente || null,
+        comentario_cliente: null, decidido_em: null, decidido_por: null};
+      if (leg) mud.legenda = leg.value.trim() || null;
+      const {error} = await sb.from('calendario').update(mud).eq('id', p.id);
+      if (error) { salvarB.disabled = false; salvarB.textContent = 'Enviar nova versão'; return toast('Não salvou: ' + error.message); }
+      Object.assign(p, mud); m.remove();
+      // acha o link em que esta peça está (link separado com ela, ou o link geral do cliente)
+      let url = null;
+      try { const j = await chamarApi('/api/diag?op=links', {cliente: p.cliente}); const l = j.links.find((x) => x.idsLista?.includes(p.id)) || (!p.grupo && j.links.find((x) => !x.idsLista)); url = l?.url || null; } catch {}
+      const msg = `Olá! Fiz o ajuste que você pediu em "${p.tema || 'sua peça'}". É só abrir o link abaixo para ver a nova versão e aprovar:\n\n${url || '(gere um link em Clientes → Gerar link)'}`;
+      const m2 = h('div', {class: 'modal', onclick: (e) => e.target === m2 && m2.remove()}, h('div', {class: 'caixa'},
+        h('h2', {}, 'Nova versão enviada'), h('p', {class: 'muted'}, url ? 'A peça já aparece de novo no link para o cliente aprovar, marcada como "Nova versão". Mande esta mensagem para ele:' : 'A peça voltou para aprovação, mas não achei um link ativo com ela. Gere um link para o cliente.'),
+        h('pre', {class: 'texto-peca', style: {whiteSpace: 'pre-wrap'}}, msg),
+        h('div', {class: 'linha'}, h('button', {class: 'btn sec', onclick: () => m2.remove()}, 'Fechar'),
+          h('button', {class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(msg); toast('Mensagem copiada.'); } catch { toast('Selecione e copie o texto.'); } }}, ic('copy', 14), 'Copiar mensagem'))));
+      document.body.append(m2); rotear();
+    }}, ic('send', 14), 'Enviar nova versão');
+    const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '760px'}},
+      h('h2', {}, `Nova versão: ${p.tema || 'peça'}`), h('p', {class: 'muted'}, `${nomeCliente(p.cliente)} · ${p.formato || ''}`),
+      p.comentario_cliente ? h('div', {class: 'alerta-aj'}, h('b', {}, 'O que o cliente pediu: '), p.comentario_cliente) : null,
+      h('label', {class: 'campo'}, h('span', {}, 'Texto com o ajuste feito'), texto),
+      leg ? h('label', {class: 'campo'}, h('span', {}, 'Legenda'), leg) : null,
+      h('label', {class: 'campo'}, h('span', {}, 'Arte (opcional)'), arte),
+      h('p', {class: 'muted f'}, 'Ao enviar, a peça volta para "Aguardando aprovação" no mesmo link, com o aviso de nova versão e o pedido do cliente.'),
+      h('div', {class: 'linha'}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'), salvarB)));
+    document.body.append(m);
+  };
   // marca ou desmarca como publicado; a peça continua na lista (só muda a etiqueta)
   const publicar = async (p, bt, novo) => {
     if (novo === 'publicado' && !confirm(`Marcar "${p.tema || 'esta peça'}" como publicada?`)) return;
@@ -1751,13 +1788,14 @@ function blocoAprovadosLink() {
   const pend = lista.filter((p) => p.status !== 'publicado').length;
   return h('div', {class: 'card sec aprov-link'},
     h('h2', {}, ic('check-check', 16), `Respostas dos clientes para dar andamento (${pend})`),
-    h('div', {class: 'sub'}, 'Aprovações e ajustes feitos pelo link que não estão no Trello. Abra o texto, publique ou ajuste, e marque como publicado.'),
+    h('div', {class: 'sub'}, 'Aprovações e ajustes feitos pelo link que não estão no Trello. Pediu ajuste: faça a correção e clique em "Enviar nova versão". Aprovado: publique e marque como publicado.'),
     h('div', {class: 'tabela-lista'}, h('table', {}, h('tbody', {}, lista.map((p) => h('tr', {},
       h('td', {}, h('span', {class: 'tag ' + (p.status === 'ajuste' ? 'warn' : p.status === 'publicado' ? 'cinza' : 'ok')}, p.status === 'ajuste' ? 'Pediu ajuste' : p.status === 'publicado' ? 'Publicado' : tacita(p) ? 'Aprovado (sem resposta)' : 'Aprovado')),
       h('td', {class: 'quebra'}, h('b', {}, p.tema || 'Peça'), h('small', {class: 'muted', style: {display: 'block'}},
         `${nomeCliente(p.cliente)} · ${p.decidido_por || ''} em ${new Date(p.decidido_em).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'})}`),
         p.status === 'ajuste' && p.comentario_cliente ? h('small', {class: 'aj', style: {display: 'block'}}, '“' + p.comentario_cliente + '”') : null),
       h('td', {class: 'r', style: {whiteSpace: 'nowrap'}}, h('button', {class: 'btn sec', onclick: () => verTexto(p)}, ic('eye', 14), 'Ver texto'), ' ',
+        p.status === 'ajuste' ? h('button', {class: 'btn', onclick: () => novaVersao(p)}, ic('send', 14), 'Enviar nova versão') :
         p.status === 'aprovado' ? h('button', {class: 'btn', onclick: (e) => publicar(p, e.currentTarget, 'publicado')}, ic('check', 14), 'Marcar publicado')
           : p.status === 'publicado' ? h('button', {class: 'btn sec', title: 'Voltar para aprovado', onclick: (e) => publicar(p, e.currentTarget, 'aprovado')}, ic('refresh', 14), 'Desfazer') : null)))))));
 }
