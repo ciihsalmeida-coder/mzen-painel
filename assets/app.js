@@ -132,12 +132,15 @@ const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada d
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
-const MENU_GESTAO = [['#/saude', 'Saúde financeira', 'heart'], ['#/caixa', 'Caixa', 'dollar'], ['#/contabil', 'Contábil', 'file-text'], ['#/banco', 'Conciliação bancária', 'check-check'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
+// Finanças: uma entrada no menu, com abas no topo (como no Conta Azul)
+const FIN_ABAS = [['#/saude', 'Visão geral', 'heart'], ['#/caixa', 'Fluxo de caixa', 'chart'], ['#/receber', 'Contas a receber', 'trending-up'], ['#/pagar', 'Contas a pagar', 'trending-down'], ['#/banco', 'Conciliação', 'check-check'], ['#/contabil', 'Contábil', 'file-text']];
+const ehFin = (r) => FIN_ABAS.some(([x]) => r.startsWith(x));
+const MENU_GESTAO = [['#/saude', 'Finanças', 'wallet'], ['#/caixa', 'Fluxo de caixa', 'trending-up'], ['#/receber', 'Contas a receber', 'arrow-up'], ['#/pagar', 'Contas a pagar', 'arrow-up'], ['#/contabil', 'Contábil', 'file-text'], ['#/banco', 'Conciliação bancária', 'check-check'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Resultado do mês', 'chart'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
 const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
-  '#/saude': 'Gestão', '#/caixa': 'Gestão', '#/contabil': 'Gestão', '#/banco': 'Gestão', '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
+  '#/saude': 'Gestão', '#/caixa': 'Gestão', '#/receber': 'Gestão', '#/pagar': 'Gestão', '#/contabil': 'Gestão', '#/banco': 'Gestão', '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 const avatar = (nome, cls = '') => h('span', {class: 'av ' + cls, title: nome}, iniciais(nome));
 const sideMini = () => localStorage.getItem('sideMini') === '1';
@@ -145,13 +148,16 @@ const sideMini = () => localStorage.getItem('sideMini') === '1';
 function casca(titulo, sub, acoes, ...conteudo) {
   const rota = decodeURIComponent(location.hash || '#/');
   const ativo = MENU.filter(([r]) => r === '#/' ? rota === '#/' : rota.startsWith(r)).map(([r]) => r)[0] ||
-    (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : MENU_GESTAO.find(([r]) => rota.startsWith(r))?.[0] || '#/');
+    (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : ehFin(rota) ? '#/saude' : MENU_GESTAO.find(([r]) => rota.startsWith(r))?.[0] || '#/');
   const item = [...MENU, ...MENU_GESTAO].find(([r]) => r === ativo) || MENU[0];
   const link = ([r, t, i]) => h('a', {href: r, class: 'nav-i' + (r === ativo ? ' on' : ''), title: t}, ic(i), h('span', {class: 'nav-t'}, t));
   const eu = estado.eu?.nome || (DEMO ? 'Cilene (demonstração)' : estado.eu?.email || 'Equipe');
   const trilha = [h('span', {class: 'bc-ws'}, 'Mzen Lab'), ic('chevron-right', 14), h('span', {}, GRUPO[ativo] || 'Operação'), ic('chevron-right', 14)];
   if (rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/')) trilha.push(h('a', {href: ativo}, item[1]), ic('chevron-right', 14));
-  trilha.push(h('b', {}, rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/') ? titulo.replace(/^Calendário · /, '') : item[1]));
+  if (ehFin(rota)) trilha.push(h('a', {href: '#/saude'}, 'Finanças'), ic('chevron-right', 14));
+  trilha.push(h('b', {}, rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/') ? titulo.replace(/^Calendário · /, '') : ehFin(rota) ? FIN_ABAS.find(([x]) => rota.startsWith(x))[1] : item[1]));
+  const abasFin = !ehFin(rota) ? null : (h('nav', {class: 'fin-abas', 'aria-label': 'Finanças'}, FIN_ABAS.map(([r, t, i]) => h('a', {href: r, class: rota.startsWith(r) ? 'on' : ''}, ic(i, 15), h('span', {}, t)))));
+
   const app = h('div', {class: 'app' + (sideMini() ? ' recolhida' : '')},
     h('nav', {class: 'side'},
       h('div', {class: 'ws'},
@@ -162,7 +168,7 @@ function casca(titulo, sub, acoes, ...conteudo) {
       h('div', {class: 'nav'},
         h('div', {class: 'nav-sec'}, 'Operação'), MENU.slice(0, 7).map(link),
         h('div', {class: 'nav-sec'}, 'Clientes'), MENU.slice(7, 11).map(link),
-        souGestao() ? [h('div', {class: 'nav-sec'}, 'Só você vê'), MENU_GESTAO.map(link)] : null,
+        souGestao() ? [h('div', {class: 'nav-sec'}, 'Só você vê'), MENU_GESTAO.filter(([r]) => r === '#/saude' || !ehFin(r)).map(link)] : null,
         h('div', {class: 'nav-sec'}, 'Sistema'), MENU.slice(11).map(link)),
       h('div', {class: 'side-pe'},
         h('div', {class: 'sinc num'}, ic('refresh', 13), h('span', {class: 'nav-t'}, estado.sinc ? `Trello lido ${new Date(estado.sinc.em).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'Trello ainda não lido')),
@@ -181,6 +187,7 @@ function casca(titulo, sub, acoes, ...conteudo) {
         avatar(eu, 'so-desk')),
       h('main', {class: 'main'},
         DEMO ? h('div', {class: 'demo-aviso'}, ic('circle-alert', 14), 'Modo demonstração com a foto do Trello de 02/12. Nada é salvo nem enviado.') : null,
+        abasFin,
         h('div', {class: 'topo'}, h('div', {}, h('h1', {}, titulo), sub ? h('div', {class: 'sub'}, sub) : null)),
         ...conteudo)));
   return app;
@@ -2196,7 +2203,7 @@ function telaCaixa() {
           !c.data ? h('button', {class: 'btn sec pq', onclick: () => definirDia(c)}, 'Definir dia') : null,
           h('button', {class: 'ic-btn', title: 'Editar valor ou data', 'aria-label': 'Editar', onclick: () => editarConta(c)}, ic('pencil', 14))]));
   const max = Math.max(1, ...(fluxo?.dias || []).map((d) => Math.abs(d.saldo)));
-  return casca('Caixa', 'Contas a pagar e a receber da MZen. Uma conta só fica paga com o comprovante anexado.', [botaoOlho(),
+  return casca('Fluxo de caixa', 'O que entra e o que sai, dia a dia, e quanto sobra. Uma conta só fica paga com o comprovante anexado.', [botaoOlho(),
       h('button', {class: 'btn sec', onclick: atualizarSaldo}, ic('wallet', 14), 'Atualizar saldo'),
       h('button', {class: 'btn', onclick: () => novoLanc({}, R)}, ic('plus', 14), 'Lançamento')],
     h('div', {class: 'vistas-linha'},
@@ -2226,9 +2233,8 @@ function telaCaixa() {
         h('h2', {}, q.guardar ? `Dá para guardar mais ${brl(q.guardar)} no fim do mês` : 'Este mês não dá para guardar mais'),
         guardado() ? h('div', {class: 'muted f', style: {marginBottom: '4px'}}, `Já guardado: ${brl(guardado())} (BTG + porquinho).` + (q.guardar ? ` Fica ${brl(guardado() + q.guardar)} guardado no total${falta ? `, já contando a volta dos ${brl(falta)}` : ""}.` : '')) : null,
         h('div', {class: 'sub'}, `Menor saldo do Inter no mês: ${brl(fluxo.menor.saldo)} em ${L.fmtData(fluxo.menor.dia)}. Previsão de ${brl(fluxo.final)} no último dia. Antes do dia 25 de ${prox} saem ${brl(q.sai)} e entram ${brl(q.entra)}; a conta precisa virar o mês com ${brl(q.colchao)} (isso mais ${brl(q.folga)} de folga). Guarde só no dia 30, depois que tudo entrar.`))); })(),
-    fluxo ? h('div', {class: 'card sec'}, h('h2', {}, 'Saldo dia a dia'), h('div', {class: 'sub'}, 'Barra vermelha: dia em que o caixa fica abaixo de R$ 1.500'),
-      h('div', {class: 'cx-dias'}, fluxo.dias.map((d) => h('div', {class: 'cx-d' + (d.saldo < 1500 ? ' baixo' : '') + (d.dia === estado.hoje ? ' hoje' : ''), title: `${L.fmtData(d.dia)}: ${brl(d.saldo)}`},
-        h('i', {style: {height: Math.max(3, Math.round((60 * Math.abs(d.saldo)) / max)) + 'px'}}), h('small', {}, d.dia.slice(8)))))) : null,
+    fluxo ? h('div', {class: 'card sec'}, h('h2', {}, 'Saldo dia a dia'), h('div', {class: 'sub'}, 'Inter (conta do dia a dia) e o total com o guardado. A faixa vermelha é saldo negativo.'),
+      graficoSaldo([{nome: 'Total', v: fluxo.dias.map((d) => d.saldo + guardado()), cor: cores.ciano}, {nome: 'Inter', v: fluxo.dias.map((d) => d.saldo), cor: cores.roxo}], fluxo.dias.map((d) => d.dia))) : null,
     h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
       h('div', {class: 'card'}, h('h2', {}, 'Retiradas dos sócios'), h('div', {class: 'sub'}, 'Combinado: metade no dia 10 e metade no dia 26. O que passar vira adiantamento do mês seguinte.'),
         R.map((s) => h('div', {class: 'cx-socio'},
@@ -2250,6 +2256,53 @@ function telaCaixa() {
       contas.length ? null : h('p', {class: 'vazio'}, 'Nenhuma conta neste mês.')));
 }
 
+// ---------- Contas a receber / a pagar (no estilo do Conta Azul): situação no topo, tabela limpa, cartões no celular ----------
+const filtroContas = {entra: {st: '', q: '', cat: ''}, sai: {st: '', q: '', cat: ''}};
+function telaContas(tipo) {
+  mesCx ||= estado.hoje.slice(0, 7);
+  const F = filtroContas[tipo], hoje = estado.hoje, rec = tipo === 'entra';
+  const {contas} = caixaDoMes(mesCx);
+  const R = L.retiradasMes({mes: mesCx, contas, ...argsCaixa(mesCx, adiantamentos(mesCx)), adiant: adiantamentos(mesCx)});
+  const base = contas.filter((c) => c.tipo === tipo);
+  const sit = (c) => (c.situacao === 'pago' ? 'pago' : c.situacao === 'atrasado' ? 'vencido' : c.data === hoje ? 'hoje' : 'avencer');
+  const soma = (xs) => xs.reduce((t, c) => t + c.valor, 0);
+  const grupos = [['vencido', 'Vencidos', 'bad'], ['hoje', 'Vencem hoje', 'warn'], ['avencer', 'A vencer', 'azul'], ['pago', rec ? 'Recebidos' : 'Pagos', 'ok'], ['', 'Total do mês', 'roxo']];
+  const nome = (c) => (c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao);
+  const cats = [...new Set(base.map((c) => c.categoria))];
+  const q = semAcentoApp(F.q);
+  const lista = base.filter((c) => (!F.st || sit(c) === F.st) && (!F.cat || c.categoria === F.cat) && (!q || semAcentoApp(`${nome(c)} ${c.pessoa || ''} ${c.descricao}`).includes(q)))
+    .sort((a, b) => String(a.data || '9999').localeCompare(String(b.data || '9999')));
+  const ST = {pago: ['ok', rec ? 'Recebido' : 'Pago'], vencido: ['bad', 'Vencido'], hoje: ['warn', 'Vence hoje'], avencer: ['', 'A vencer']};
+  const acoes = (c) => c.situacao === 'pago'
+    ? [c.comprovante ? h('button', {class: 'ic-btn', title: 'Ver comprovante', 'aria-label': 'Ver comprovante', onclick: () => abrirComprovante(c.comprovante)}, ic('file-text', 15)) : c.id ? h('button', {class: 'ic-btn', title: 'Anexar comprovante', 'aria-label': 'Anexar comprovante', onclick: () => anexarDepois(c)}, ic('upload', 15)) : null,
+      h('button', {class: 'ic-btn', title: 'Desfazer', 'aria-label': 'Desfazer', onclick: () => desfazerPago(c)}, ic('history', 15))]
+    : [h('button', {class: 'btn pq', onclick: () => marcarPago(c, R)}, ic('check', 13), rec ? 'Receber' : 'Pagar'),
+      !c.data ? h('button', {class: 'ic-btn', title: 'Definir dia', 'aria-label': 'Definir dia', onclick: () => definirDia(c)}, ic('calendar', 15)) : null,
+      h('button', {class: 'ic-btn', title: 'Editar', 'aria-label': 'Editar', onclick: () => editarConta(c)}, ic('pencil', 15))];
+  return casca(rec ? 'Contas a receber' : 'Contas a pagar', rec ? 'Tudo que a MZen tem para receber no mês. Receber pede o comprovante.' : 'Tudo que a MZen tem para pagar no mês. Pagar pede o comprovante.', [botaoOlho(),
+      h('button', {class: 'btn', onclick: () => novoLanc({tipo}, R)}, ic('plus', 14), rec ? 'Nova conta a receber' : 'Nova conta a pagar')],
+    h('div', {class: 'ct-barra'},
+      h('div', {class: 'mes-nav'}, h('button', {class: 'ic-btn', 'aria-label': 'Mês anterior', onclick: () => { mesCx = L.somaMesL(mesCx, -1); rotear(); }}, ic('chevron-left')),
+        h('b', {}, nomeMes(mesCx)), h('button', {class: 'ic-btn', 'aria-label': 'Próximo mês', onclick: () => { mesCx = L.somaMesL(mesCx, 1); rotear(); }}, ic('chevron-right'))),
+      h('label', {class: 'ct-busca'}, ic('search', 15), h('input', {type: 'search', placeholder: rec ? 'Buscar cliente ou descrição' : 'Buscar fornecedor ou descrição', value: F.q,
+        oninput: (e) => { F.q = e.target.value; clearTimeout(F.t); F.t = setTimeout(() => { const pos = e.target.selectionStart; rotear(); const i = document.querySelector('.ct-busca input'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } }, 250); }})),
+      h('select', {class: 'ct-sel', 'aria-label': 'Categoria', onchange: (e) => { F.cat = e.target.value; rotear(); }}, h('option', {value: ''}, 'Todas as categorias'), cats.map((k) => h('option', {value: k, selected: F.cat === k}, CAT_CX[k] || k)))),
+    h('div', {class: 'ct-status'}, grupos.map(([k, t, cor]) => { const xs = k ? base.filter((c) => sit(c) === k) : base;
+      return h('button', {class: `ct-st ${cor}` + (F.st === k ? ' on' : ''), onclick: () => { F.st = F.st === k ? '' : k; rotear(); }}, h('small', {}, t), h('b', {class: 'num'}, brl(soma(xs))), h('span', {}, `${xs.length} ${xs.length === 1 ? 'conta' : 'contas'}`)); })),
+    h('div', {class: 'card ct-tab'},
+      lista.length ? [h('div', {class: 'ct-cab'}, h('span', {}, 'Vencimento'), h('span', {}, 'Descrição'), h('span', {}, rec ? 'Cliente' : 'Fornecedor / pessoa'), h('span', {class: 'r'}, 'Valor'), h('span', {}, 'Situação'), h('span', {})),
+        lista.map((c) => h('div', {class: 'ct-l ' + sit(c)},
+          h('span', {class: 'ct-venc'}, c.data ? L.fmtData(c.data) : h('em', {}, 'sem dia'), c.situacao === 'pago' && c.pago_em ? h('small', {}, `${rec ? 'recebido' : 'pago'} ${L.fmtData(c.pago_em)}`) : null),
+          h('span', {class: 'ct-desc'}, h('b', {}, nome(c)), h('small', {}, CAT_CX[c.categoria] || c.categoria, c.conta === 'mei' ? ' · cai no MEI' : '', c.situacao === 'pago' && !c.comprovante ? ' · sem comprovante' : '')),
+          h('span', {class: 'ct-pes'}, c.pessoa ? nomeCliente(c.pessoa) : '—'),
+          h('b', {class: 'num ct-val r'}, brl(c.valor)),
+          h('span', {}, h('span', {class: 'tag ' + ST[sit(c)][0]}, ST[sit(c)][1])),
+          h('span', {class: 'ct-ac'}, acoes(c)))),
+        h('div', {class: 'ct-rod'}, h('span', {}, `${lista.length} ${lista.length === 1 ? 'conta' : 'contas'}${F.st || F.cat || F.q ? ' (filtradas)' : ''}`), h('b', {class: 'num'}, brl(soma(lista))))]
+      : h('p', {class: 'vazio'}, F.st || F.cat || F.q ? 'Nada com esse filtro.' : 'Nenhuma conta neste mês.')));
+}
+const semAcentoApp = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
 // ---------- Saúde financeira: o caixa como um todo, com semáforo e gráficos ----------
 const ST_SAUDE = {bom: ['ok', 'circle-check', 'Saudável'], atencao: ['warn', 'alert', 'Atenção'], critico: ['bad', 'circle-alert', 'Crítico']};
 // Linha do saldo dia a dia (um eixo só, em R$). Rótulo direto no fim de cada linha; dica ao passar o mouse.
@@ -2257,7 +2310,8 @@ const ST_SAUDE = {bom: ['ok', 'circle-check', 'Saudável'], atencao: ['warn', 'a
 const reais = (v) => `${Math.round(v).toLocaleString('pt-BR')} reais`;
 const milR = (v) => `${(v / 1000).toLocaleString('pt-BR', {maximumFractionDigits: 1})} mil`;
 function graficoSaldo(series, dias) {
-  const W = 760, H = 240, m = {t: 16, r: 120, b: 28, l: 56};
+  const estreito = window.innerWidth < 640; // no celular o desenho é mais estreito, para o texto não ficar minúsculo
+  const W = estreito ? 420 : 760, H = estreito ? 250 : 240, m = {t: 16, r: estreito ? 96 : 120, b: 28, l: 48};
   const vals = series.flatMap((s) => s.v), min = Math.min(0, ...vals), max = Math.max(1, ...vals);
   const x = (i) => m.l + (W - m.l - m.r) * i / Math.max(1, dias.length - 1), y = (v) => m.t + (H - m.t - m.b) * (max - v) / (max - min || 1);
   const passo = Math.pow(10, Math.floor(Math.log10((max - min) / 3 || 1))) * (((max - min) / 3) / Math.pow(10, Math.floor(Math.log10((max - min) / 3 || 1))) > 5 ? 5 : 2);
@@ -2278,7 +2332,7 @@ function graficoSaldo(series, dias) {
 }
 // Barras agrupadas entradas × saídas por mês, com o valor escrito em cada barra
 function graficoMeses(linhas) {
-  const W = 640, H = 230, m = {t: 24, r: 8, b: 40, l: 8}, max = Math.max(1, ...linhas.flatMap((l) => [l.entra, l.sai]));
+  const W = window.innerWidth < 640 ? 420 : 640, H = 230, m = {t: 24, r: 8, b: 40, l: 8}, max = Math.max(1, ...linhas.flatMap((l) => [l.entra, l.sai]));
   const gw = (W - m.l - m.r) / linhas.length, bw = Math.min(56, gw * 0.32), cs = [cores.roxo, cores.ciano];
   let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="entradas e saídas por mês"><line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="#CBD5E1"/>`;
   linhas.forEach((l, i) => {
@@ -3351,7 +3405,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/saude': telaSaude, '#/caixa': telaCaixa, '#/contabil': telaContabil, '#/banco': telaBanco, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/saude': telaSaude, '#/caixa': telaCaixa, '#/receber': () => telaContas('entra'), '#/pagar': () => telaContas('sai'), '#/contabil': telaContabil, '#/banco': telaBanco, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);

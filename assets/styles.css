@@ -931,3 +931,53 @@ pre.texto-peca{white-space:pre-wrap;font-family:inherit;font-size:14px;line-heig
 
 body:not(.ver-valores) .fin-graf{filter:blur(7px);user-select:none;pointer-events:none}
 .din-leg{flex-direction:row!important;flex-wrap:wrap} .din-leg span{display:inline-flex;align-items:center;gap:6px}
+
+/* ---------- Finanças: abas e contas (estilo Conta Azul) ---------- */
+.fin-abas{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:0 0 18px;overflow-x:auto;scrollbar-width:none}
+.fin-abas::-webkit-scrollbar{display:none}
+.fin-abas a{display:inline-flex;align-items:center;gap:7px;padding:10px 14px;color:var(--muted);text-decoration:none;font-size:14px;font-weight:500;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px}
+.fin-abas a:hover{color:var(--ink,#17151F)}
+.fin-abas a.on{color:var(--roxo);border-bottom-color:var(--roxo);font-weight:600}
+.ct-barra{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.ct-busca{flex:1;min-width:220px;display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 12px;height:40px;color:var(--muted)}
+.ct-busca input{border:0;outline:0;background:transparent;flex:1;font:inherit;color:inherit;min-width:0;height:100%}
+.ct-busca:focus-within{border-color:var(--roxo)}
+.ct-sel{height:40px;border-radius:10px}
+.ct-status{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.ct-st{text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px 12px;cursor:pointer;position:relative;overflow:hidden;font:inherit;color:inherit}
+.ct-st::after{content:'';position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--c,var(--roxo))}
+.ct-st.bad{--c:var(--bad)} .ct-st.warn{--c:#E8A317} .ct-st.azul{--c:var(--azul)} .ct-st.ok{--c:var(--ok)} .ct-st.roxo{--c:var(--roxo)}
+.ct-st small{display:block;font-size:12.5px;color:var(--muted)}
+.ct-st b{display:block;font-size:19px;margin:4px 0 2px}
+.ct-st span{font-size:12px;color:var(--muted)}
+.ct-st:hover{border-color:var(--c)}
+.ct-st.on{border-color:var(--c);box-shadow:0 0 0 1px var(--c) inset;background:color-mix(in srgb,var(--c) 5%,var(--panel))}
+.ct-tab{padding:0;overflow:hidden}
+.ct-cab,.ct-l{display:grid;grid-template-columns:96px minmax(0,2.2fr) minmax(0,1.3fr) 120px 110px 150px;gap:12px;align-items:center;padding:10px 16px}
+.ct-cab{background:var(--sub);font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;border-bottom:1px solid var(--line)}
+.ct-l{border-bottom:1px solid var(--line2);font-size:14px}
+.ct-l:hover{background:var(--hover)}
+.ct-l .r,.ct-cab .r{text-align:right}
+.ct-venc{display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.ct-venc small,.ct-desc small{font-size:12px;color:var(--muted)}
+.ct-venc em{color:var(--muted);font-style:normal}
+.ct-l.vencido .ct-venc{color:var(--bad);font-weight:600}
+.ct-desc{display:flex;flex-direction:column;min-width:0}
+.ct-desc b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.ct-pes{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-l.pago .ct-desc b,.ct-l.pago .ct-val{color:var(--muted)}
+.ct-ac{display:flex;gap:4px;justify-content:flex-end;align-items:center}
+.ct-rod{display:flex;justify-content:space-between;padding:12px 16px;background:var(--sub);font-size:14px}
+@media (max-width:1100px){.ct-status{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:860px){
+  .ct-status{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;margin-left:-2px;padding:2px;scrollbar-width:none}
+  .ct-status::-webkit-scrollbar{display:none}
+  .ct-st{flex:0 0 46%;scroll-snap-align:start}
+  .ct-cab{display:none}
+  .ct-l{grid-template-columns:auto 1fr auto;grid-template-areas:"desc desc val" "venc tag ac";row-gap:8px;column-gap:10px;padding:12px 14px}
+  .ct-desc{grid-area:desc} .ct-val{grid-area:val;align-self:start} .ct-venc{grid-area:venc;flex-direction:row;gap:6px;font-size:13px;align-items:center}
+  .ct-l > span:nth-child(5){grid-area:tag} .ct-pes{display:none} .ct-ac{grid-area:ac}
+  .ct-busca{min-width:100%}
+  .fin-abas{margin-left:-4px;margin-right:-4px}
+  .dinh b{font-size:17px}
+}
