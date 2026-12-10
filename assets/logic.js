@@ -879,11 +879,12 @@ export const diaNoMes = (mes, d) => (d ? `${mes}-${String(Math.min(+d, ultimoDia
 const SOCIO = (f) => /s[óo]cio|retirada/i.test(f.funcao || '');
 const somaM = (m, n) => { const d = new Date(m + '-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
 
-function geradas({mes, contratos = [], fornecedores = [], despesas = [], parametros: p = {}, jobs = [], outras = [], adiant = {}}) {
+function geradas({mes, contratos = [], fornecedores = [], despesas = [], parametros: p = {}, jobs = [], outras = [], adiant = {}, dasBase = null}) {
   const L = [];
   const ativo = (c) => c.status !== 'encerrado' && (!c.inicio || String(c.inicio).slice(0, 7) <= mes);
   for (const c of contratos.filter(ativo)) {
-    if (+c.valor_mes > 0) L.push({chave: `cliente:${c.cliente}:${mes}`, tipo: 'entra', categoria: 'cliente', descricao: c.cliente, pessoa: c.cliente, conta: c.conta || 'mzen', vence: diaNoMes(mes, c.dia_recebe), valor: +c.valor_mes});
+    if (+c.valor_mes > 0) L.push({chave: `cliente:${c.cliente}:${mes}`, tipo: 'entra', categoria: 'cliente', descricao: c.cliente, pessoa: c.cliente, conta: c.conta || 'mzen', vence: diaNoMes(mes, c.dia_recebe), valor: +c.valor_mes,
+      nota_dia: c.dia_nota ? diaNoMes(c.dia_recebe && +c.dia_nota > +c.dia_recebe ? somaM(mes, -1) : mes, c.dia_nota) : null});
     if (+c.custo_extra > 0) L.push({chave: `extra:${c.cliente}:${mes}`, tipo: 'sai', categoria: 'fixa', descricao: c.custo_extra_nome || `Ferramenta do cliente ${c.cliente}`, pessoa: c.cliente, conta: 'mzen', vence: diaNoMes(mes, c.dia_custo_extra), valor: +c.custo_extra});
   }
   for (const j of jobs.filter((j) => !['proposta', 'perdido'].includes(j.status) && String(j.recebe_em || j.data).slice(0, 7) === mes && +j.valor > 0))
@@ -901,7 +902,9 @@ function geradas({mes, contratos = [], fornecedores = [], despesas = [], paramet
     L.push({chave: `fixa:${d.nome}:${mes}`, tipo: 'sai', categoria: 'fixa', descricao: d.nome, conta: 'mzen', vence: diaNoMes(mes, d.dia_vence), valor: +d.valor});
   // DAS: alíquota efetiva sobre o que entra na conta da MZen no mês (estimativa; o valor da guia pode ser corrigido no lançamento)
   const recMzen = L.filter((x) => x.tipo === 'entra' && x.conta === 'mzen').reduce((s, x) => s + x.valor, 0);
-  if (+p.aliquota_simples) L.push({chave: `imposto:das:${mes}`, tipo: 'sai', categoria: 'imposto', descricao: 'Simples Nacional (DAS)', conta: 'mzen', vence: diaNoMes(mes, p.das_dia || 20), valor: Math.round(recMzen * p.aliquota_simples / 100)});
+  // o DAS do dia 20 é sobre o faturamento do mês anterior (dasBase); sem ele, estima pelo mês corrente
+  const baseDas = dasBase != null ? dasBase : recMzen;
+  if (+p.aliquota_simples) L.push({chave: `imposto:das:${mes}`, tipo: 'sai', categoria: 'imposto', descricao: 'Simples Nacional (DAS)', conta: 'mzen', vence: diaNoMes(mes, p.das_dia || 20), valor: Math.round(baseDas * p.aliquota_simples / 100)});
   if (+p.parcela_tributaria) L.push({chave: `parcelamento:${mes}`, tipo: 'sai', categoria: 'parcelamento', descricao: 'Parcelamento tributário', conta: 'mzen', vence: diaNoMes(mes, p.parcelamento_dia), valor: +p.parcela_tributaria});
   // Retiradas combinadas: metade no dia 10 e metade no dia 26 (depois das entradas); o que passou no mês anterior é descontado
   for (const s of socios({fornecedores, parametros: p})) {
@@ -929,7 +932,7 @@ export function contasDoMes(args) {
     const pago = x.status === 'pago' || (x.pagoAuto && !x.id);
     const valor = pago && x.valor_pago != null ? +x.valor_pago : +x.valor || 0;
     const situacao = pago ? 'pago' : x.vence && hoje && x.vence < hoje ? 'atrasado' : 'previsto';
-    return {...x, valor, situacao, data: pago ? x.pago_em || x.vence : x.vence};
+    return {...x, mes: x.mes || mes, valor, situacao, data: pago ? x.pago_em || x.vence : x.vence};
   }).sort((a, b) => String(a.data || '9999').localeCompare(String(b.data || '9999')) || (a.tipo === 'entra' ? -1 : 1));
   // Retirada avulsa já feita conta como parte do combinado: abate das parcelas previstas que ainda não saíram
   const res = [];
@@ -944,6 +947,8 @@ export function contasDoMes(args) {
   }
   return res.filter((c) => !c.oculto);
 }
+// Faturamento da MZen no mês (o que vira a base do DAS do mês seguinte). O que cai no MEI fica de fora.
+export const faturamentoMzen = (contas) => contas.filter((c) => c.tipo === 'entra' && c.conta !== 'mei' && ['cliente', 'avulso'].includes(c.categoria)).reduce((t, c) => t + (+c.valor || 0), 0);
 // Quanto cada sócio já tirou, quanto falta e quanto passou do combinado
 export function retiradasMes({mes, contas, fornecedores, parametros, adiant = {}}) {
   return socios({fornecedores, parametros}).map((s) => {
@@ -972,11 +977,16 @@ export function fluxoCaixa({mes, contas, saldoInicial = 0, saldoData, inicioMes}
   return {de, fim, dias, final: saldo, menor, antes, semDia};
 }
 // Lembretes: vence em até N dias, atrasados (cobrar/pagar) e notas a emitir
-export function lembretesCaixa({contas, contratos = [], hoje, dias = 2}) {
+// Notas a emitir: entradas de cliente com dia de nota e ainda sem número registrado
+export function notasPendentes(contas, hoje) {
+  return contas.filter((c) => c.tipo === 'entra' && c.nota_dia && !c.nota_numero && !c.sem_nota)
+    .map((c) => ({cliente: c.pessoa || c.descricao, dia: c.nota_dia, valor: c.valor, chave: c.chave, atrasada: c.nota_dia < hoje, item: c}))
+    .sort((a, b) => a.dia.localeCompare(b.dia));
+}
+export function lembretesCaixa({contas, proximas = [], hoje, dias = 2}) {
   const ate = mais(hoje, dias), mes = hoje.slice(0, 7);
   const aberto = contas.filter((c) => c.situacao !== 'pago');
-  const notas = contratos.filter((c) => c.status !== 'encerrado' && +c.valor_mes > 0 && c.dia_nota)
-    .flatMap((c) => [mes, somaM(mes, 1)].map((m) => ({cliente: c.cliente, dia: diaNoMes(m, c.dia_nota)}))).filter((n) => n.dia >= hoje && n.dia <= ate);
+  const notas = notasPendentes([...contas, ...proximas], hoje).filter((n) => n.dia <= ate);
   return {
     vencendo: aberto.filter((c) => c.data && c.data >= hoje && c.data <= ate),
     cobrar: aberto.filter((c) => c.tipo === 'entra' && c.situacao === 'atrasado'),

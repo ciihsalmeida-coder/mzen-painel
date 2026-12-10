@@ -98,11 +98,22 @@ test('caixa: retirada acima do combinado aparece como passou', () => {
   const cs = contasDoMes({...baseCaixa, lancamentos: [{id: 9, mes: '2026-12', tipo: 'sai', categoria: 'retirada', pessoa: 'Rafael', valor: 4000, status: 'pago', pago_em: '2026-12-05', descricao: 'extra'}]});
   const r = retiradasMes({mes: '2026-12', contas: cs, ...baseCaixa}).find((s) => s.nome === 'Rafael');
   assert.equal(r.passou, 500);
-  const L2 = lembretesCaixa({contas: cs, contratos: baseCaixa.contratos, hoje: '2026-12-08'});
+  const L2 = lembretesCaixa({contas: cs, hoje: '2026-12-08'});
   assert.ok(L2.vencendo.some((c) => c.pessoa === 'Tom'));
 });
 test('caixa: retirada avulsa abate as parcelas previstas do sócio (não conta duas vezes)', () => {
   const cs = contasDoMes({...baseCaixa, lancamentos: [{id: 9, mes: '2026-12', tipo: 'sai', categoria: 'retirada', pessoa: 'Rafael', valor: 2000, status: 'pago', pago_em: '2026-12-05', descricao: 'extra'}]});
   const prev = cs.filter((c) => c.pessoa === 'Rafael' && c.situacao !== 'pago').reduce((t, c) => t + c.valor, 0);
   assert.equal(prev, 1500);
+});
+import {notasPendentes} from '../assets/logic.js';
+test('contábil: nota com dia depois do recebimento é do mês anterior; nota com número sai da lista', () => {
+  const ct = [{cliente: 'LEV', valor_mes: 833, dia_recebe: 5, dia_nota: 30, status: 'ativo'}, {cliente: 'OC', valor_mes: 2500, dia_recebe: 10, dia_nota: 5, status: 'ativo'}];
+  const cs = contasDoMes({mes: '2027-01', hoje: '2026-12-20', contratos: ct, lancamentos: [{id: 1, chave: 'cliente:OC:2027-01', mes: '2027-01', nota_numero: '123'}]});
+  const ns = notasPendentes(cs, '2026-12-20');
+  assert.deepEqual(ns.map((n) => [n.cliente, n.dia]), [['LEV', '2026-12-30']]);
+});
+test('caixa: DAS usa a base informada (faturamento do mês anterior)', () => {
+  const cs = contasDoMes({...baseCaixa, parametros: {...baseCaixa.parametros, aliquota_simples: 5}, dasBase: 10000});
+  assert.equal(cs.find((c) => c.categoria === 'imposto').valor, 500);
 });

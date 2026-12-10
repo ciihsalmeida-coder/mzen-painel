@@ -132,12 +132,12 @@ const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada d
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
-const MENU_GESTAO = [['#/caixa', 'Caixa', 'dollar'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
+const MENU_GESTAO = [['#/caixa', 'Caixa', 'dollar'], ['#/contabil', 'Contábil', 'file-text'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
 const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
-  '#/caixa': 'Gestão', '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
+  '#/caixa': 'Gestão', '#/contabil': 'Gestão', '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 const avatar = (nome, cls = '') => h('span', {class: 'av ' + cls, title: nome}, iniciais(nome));
 const sideMini = () => localStorage.getItem('sideMini') === '1';
@@ -1962,11 +1962,27 @@ function telaFinanceiro() {
 let mesCx = null;
 const CAT_CX = {cliente: 'Cliente', avulso: 'Avulso', equipe: 'Equipe', fixa: 'Despesa fixa', imposto: 'Imposto', parcelamento: 'Parcelamento', retirada: 'Retirada', reembolso: 'Reembolso à Cilene', outro: 'Outro'};
 const dataDoParam = (n) => (n ? String(Math.round(n)).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : null);
-function argsCaixa(mes, adiant = {}) {
-  const g = estado.g;
-  // Clientes por vídeo (HCX): entra o valor da nota que o cliente paga naquele mês
-  const contratos = contratosDoMes(mes).map((c) => ({...c, conta: c.conta || ((g.contratos || []).find((x) => x.cliente === c.cliente) || {}).conta}));
-  return {mes, hoje: estado.hoje, contratos, fornecedores: g.fornecedores, despesas: g.despesas, parametros: g.parametros, jobs: g.jobs || [], lancamentos: g.lancamentos || [], adiant};
+function argsCaixa(mes, adiant = {}, comDas = true) {
+  const g = estado.g, pv = porVideo();
+  const conta = (cl) => ((g.contratos || []).find((x) => x.cliente === cl) || {}).conta || 'mzen';
+  // Clientes por vídeo (HCX) entram nota por nota, não como contrato
+  const contratos = (g.contratos || []).filter((c) => !pv.includes(c.cliente));
+  const outras = pv.flatMap((cl) => partesVideo(cl, mes, conta(cl)));
+  const a = {mes, hoje: estado.hoje, contratos, outras, fornecedores: g.fornecedores, despesas: g.despesas, parametros: g.parametros, jobs: g.jobs || [], lancamentos: g.lancamentos || [], adiant};
+  if (comDas) a.dasBase = L.faturamentoMzen(L.contasDoMes(argsCaixa(L.somaMesL(mes, -1), {}, false)));
+  return a;
+}
+// O que o cliente por vídeo paga no mês, separado por nota: notas marcadas para este mês, a nota do mês anterior e a previsão da nota aberta
+function partesVideo(cl, mes, conta) {
+  const trab = somaMes(mes, -1), atual = estado.hoje.slice(0, 7), ls = linhasNota(cl), out = [];
+  const grupo = (xs, chave, descricao, vence) => { const v = xs.reduce((t, l) => t + l.total, 0); if (v) out.push({chave, tipo: 'entra', categoria: 'cliente', descricao, pessoa: cl, conta, vence, valor: v}); };
+  const marcadas = ls.filter((l) => l.nota && l.nota !== 'anterior' && l.recebe_em === mes);
+  for (const n of [...new Set(marcadas.map((l) => l.nota))]) { const xs = marcadas.filter((l) => l.nota === n); grupo(xs, `video:${cl}:${n}:${mes}`, `${nomeCliente(cl)} · nota de ${nomeMes(n).toLowerCase()} (recebe neste mês)`, xs.every((l) => l.avulso) ? xs.map((l) => l.data).sort().pop() || null : null); }
+  if (trab >= inicioVideo(cl) && trab <= atual) {
+    grupo(ls.filter((l) => l.nota === trab && !l.recebe_em), `video:${cl}:${trab}:${mes}`, `${nomeCliente(cl)} · nota de ${nomeMes(trab).toLowerCase()}`, null);
+    if (trab === atual) grupo(ls.filter((l) => !l.nota), `video:${cl}:prev:${mes}`, `${nomeCliente(cl)} · previsão da nota de ${nomeMes(trab).toLowerCase()} (ainda aberta)`, null);
+  }
+  return out;
 }
 function adiantamentos(mes) {
   const ant = L.somaMesL(mes, -1), a = argsCaixa(ant);
@@ -2121,7 +2137,7 @@ function telaCaixa() {
   const historico = saldoData && mesCx < saldoData.slice(0, 7);
   const contas = historico ? cx.contas.filter((c) => c.id || c.situacao === 'pago') : cx.contas;
   const R = L.retiradasMes({mes: mesCx, contas, ...args, adiant});
-  const lem = L.lembretesCaixa({contas, contratos: args.contratos, hoje: estado.hoje, dias: 2});
+  const lem = L.lembretesCaixa({contas, hoje: estado.hoje, dias: 2});
   const abertoE = contas.filter((c) => c.tipo === 'entra' && c.situacao !== 'pago').reduce((t, c) => t + c.valor, 0);
   const abertoS = contas.filter((c) => c.tipo === 'sai' && c.situacao !== 'pago').reduce((t, c) => t + c.valor, 0);
   const p = g.parametros || {};
@@ -2133,8 +2149,8 @@ function telaCaixa() {
   if (ehMesAtual) {
     lem.cobrar.forEach((c) => av.push(['bad', `Cobrar ${nomeCliente(c.pessoa || c.descricao)}: ${brl(c.valor)} era para ter entrado em ${L.fmtData(c.data)}.`]));
     lem.pagar.forEach((c) => av.push(['bad', `Atrasado: ${c.descricao} · ${brl(c.valor)} venceu em ${L.fmtData(c.data)}.`]));
-    lem.vencendo.forEach((c) => av.push(['warn', `${c.data === estado.hoje ? 'Hoje' : L.fmtData(c.data)}: ${c.tipo === 'entra' ? 'entra' : 'pagar'} ${c.categoria === 'cliente' ? nomeCliente(c.descricao) : c.descricao} · ${brl(c.valor)}`]));
-    lem.notas.forEach((n) => av.push(['warn', `Emitir nota de ${nomeCliente(n.cliente)} até ${L.fmtData(n.dia)}.`]));
+    lem.vencendo.forEach((c) => av.push(['warn', `${c.data === estado.hoje ? 'Hoje' : L.fmtData(c.data)}: ${c.tipo === 'entra' ? 'entra' : 'pagar'} ${c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao} · ${brl(c.valor)}`]));
+    if (lem.notas.length) av.push(['warn', `${lem.notas.length} ${lem.notas.length === 1 ? 'nota a emitir' : 'notas a emitir'} nos próximos dias. Veja em Contábil.`]);
   }
   if (fluxo && fluxo.menor && fluxo.menor.saldo < 0) av.unshift(['bad', `O caixa fica negativo: ${brl(fluxo.menor.saldo)} em ${L.fmtData(fluxo.menor.dia)}. Segure saídas até lá ou cobre antes.`]);
   else if (fluxo && fluxo.menor && fluxo.menor.saldo < 1500) av.unshift(['warn', `Ponto de aperto: o saldo cai para ${brl(fluxo.menor.saldo)} em ${L.fmtData(fluxo.menor.dia)}.`]);
@@ -2146,7 +2162,7 @@ function telaCaixa() {
   const ST = {pago: ['ok', 'Pago'], atrasado: ['bad', 'Atrasado'], previsto: ['', 'Previsto']};
   const linha = (c) => h('div', {class: 'cx-l ' + c.situacao},
     h('span', {class: 'cx-sinal ' + c.tipo}, c.tipo === 'entra' ? '+' : '−'),
-    h('div', {class: 'cx-desc'}, h('b', {}, c.categoria === 'cliente' ? nomeCliente(c.descricao) : c.descricao),
+    h('div', {class: 'cx-desc'}, h('b', {}, c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao),
       h('div', {class: 'muted f'}, CAT_CX[c.categoria] || c.categoria, c.situacao === 'pago' && !c.comprovante && c.id ? ' · sem comprovante' : '', c.conta === 'mei' ? ' · cai no MEI, transferir para a MZen' : '', c.situacao === 'pago' && c.pago_em ? ` · ${c.tipo === 'entra' ? 'recebido' : 'pago'} em ${L.fmtData(c.pago_em)}` : '')),
     h('b', {class: 'num cx-v ' + c.tipo}, brl(c.valor)),
     h('span', {class: 'tag ' + ST[c.situacao][0]}, ST[c.situacao][1]),
@@ -2186,7 +2202,7 @@ function telaCaixa() {
         h('div', {class: 'cx-divida'}, h('b', {class: 'num'}, brl(divida)), h('span', {class: 'muted f'}, `de ${brl(p.divida_cilene)}${reemb ? ` · já devolvido ${brl(reemb)}` : ''}`)),
         divida ? h('button', {class: 'btn sec pq', onclick: () => novoLanc({categoria: 'reembolso'}, R)}, ic('plus', 13), 'Registrar reembolso') : h('p', {class: 'ok'}, 'Quitado.'),
         semDia.length ? [h('div', {class: 'exec-sec'}, 'Contas sem dia de vencimento'), h('p', {class: 'muted f'}, `Estão contadas no último dia do mês (${brl(semDia.filter((c) => c.tipo === 'sai').reduce((t, c) => t + c.valor, 0))} de saída). Defina o dia para a previsão ficar certa.`),
-          semDia.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.categoria === 'cliente' ? nomeCliente(c.descricao) : c.descricao), h('div', {class: 'muted f'}, brl(c.valor))), h('button', {class: 'btn sec pq', onclick: () => definirDia(c)}, 'Definir dia')))] : null)),
+          semDia.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao), h('div', {class: 'muted f'}, brl(c.valor))), h('button', {class: 'btn sec pq', onclick: () => definirDia(c)}, 'Definir dia')))] : null)),
     h('div', {class: 'card sec'}, h('h2', {}, 'Calendário do mês'), h('div', {class: 'sub'}, 'O que entra e o que sai, dia a dia, com o saldo previsto ao fim de cada dia'),
       fluxo?.antes.length ? h('div', {class: 'cx-antes'}, h('b', {}, 'Antes do saldo informado, sem comprovante: '), 'confira se já entrou ou saiu.') : null,
       grupos.map((gr) => h('div', {class: 'cx-dia' + (gr.k === estado.hoje ? ' hoje' : '')},
@@ -2195,6 +2211,74 @@ function telaCaixa() {
         gr.itens.map(linha))),
       contas.length ? null : h('p', {class: 'vazio'}, 'Nenhuma conta neste mês.')));
 }
+
+// ---------- Contábil: notas fiscais e fechamento do mês para o contador (separado do Caixa) ----------
+let mesCt = null;
+const contasCt = (mes) => caixaDoMes(mes).contas;
+function registrarNota(n) {
+  modalForm(`Nota de ${nomeCliente(n.cliente)}`, [
+    {k: 'numero', t: 'Número da nota', v: '', ph: 'ex.: 1234'},
+    {k: 'em', t: 'Emitida em', v: estado.hoje, tipo: 'date'}],
+    async (v) => { if (!v.numero) throw new Error('Coloque o número da nota.'); await gravarLanc(n.item, {nota_numero: v.numero, nota_em: v.em || estado.hoje}); toast('Nota registrada.'); });
+}
+async function semNota(n) {
+  if (!confirm(`${nomeCliente(n.cliente)} não recebe nota neste mês (ex.: invoice em dólar)?`)) return;
+  try { await gravarLanc(n.item, {nota_numero: 'sem nota', nota_em: estado.hoje}); } catch (e) { toast(e.message); }
+}
+const csv = (linhas) => linhas.map((l) => l.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+function baixarFechamento(mes, contas) {
+  const pagos = contas.filter((c) => c.situacao === 'pago');
+  const linhas = [['Data', 'Tipo', 'Categoria', 'Descrição', 'Cliente/Pessoa', 'Valor', 'Nota fiscal', 'Comprovante', 'Conta'],
+    ...pagos.map((c) => [L.fmtData(c.data) + '/' + String(c.data).slice(0, 4), c.tipo === 'entra' ? 'Entrada' : 'Saída', CAT_CX[c.categoria] || c.categoria, c.descricao, c.pessoa || '',
+      String(c.valor.toFixed(2)).replace('.', ','), c.nota_numero || '', c.comprovante ? 'sim' : 'falta', c.conta === 'mei' ? 'MEI' : 'MZen'])];
+  const a = h('a', {href: URL.createObjectURL(new Blob(['﻿' + csv(linhas)], {type: 'text/csv'})), download: `mzen-fechamento-${mes}.csv`}); document.body.append(a); a.click(); a.remove();
+}
+function telaContabil() {
+  mesCt ||= estado.hoje.slice(0, 7);
+  const contas = contasCt(mesCt), prox = contasCt(L.somaMesL(mesCt, 1));
+  const fim = mesCt + '-31';
+  const pend = L.notasPendentes([...contas, ...prox], estado.hoje).filter((n) => n.dia <= fim && (n.dia >= mesCt + '-01' || n.atrasada));
+  const emitidas = [...contas, ...prox].filter((c) => c.nota_numero && String(c.nota_em || '').slice(0, 7) === mesCt);
+  const pagos = contas.filter((c) => c.situacao === 'pago');
+  const semComp = pagos.filter((c) => !c.comprovante);
+  const recebSemNota = pagos.filter((c) => c.tipo === 'entra' && c.conta !== 'mei' && ['cliente', 'avulso'].includes(c.categoria) && !c.nota_numero);
+  const das = contas.find((c) => c.categoria === 'imposto');
+  const fat = L.faturamentoMzen(contas);
+  return casca('Contábil', 'Notas fiscais e o fechamento do mês para o Eduardo. O dinheiro do dia a dia fica no Caixa.', [botaoOlho(),
+      h('button', {class: 'btn', onclick: () => baixarFechamento(mesCt, contas)}, ic('file-text', 14), 'Baixar fechamento (planilha)')],
+    h('div', {class: 'vistas-linha'},
+      h('div', {class: 'mes-nav'}, h('button', {class: 'ic-btn', 'aria-label': 'Mês anterior', onclick: () => { mesCt = L.somaMesL(mesCt, -1); rotear(); }}, ic('chevron-left')),
+        h('b', {}, nomeMes(mesCt)), h('button', {class: 'ic-btn', 'aria-label': 'Próximo mês', onclick: () => { mesCt = L.somaMesL(mesCt, 1); rotear(); }}, ic('chevron-right'))),
+      h('span', {class: 'resumo'}, 'Regra: a nota sai antes do pagamento do cliente')),
+    h('div', {class: 'grid g4'},
+      kpiX('Notas a emitir', pend.length, {nota: pend.filter((n) => n.atrasada).length ? `${pend.filter((n) => n.atrasada).length} atrasadas` : 'no mês', cor: pend.some((n) => n.atrasada) ? 'var(--bad)' : 'var(--azul)', cls: pend.some((n) => n.atrasada) ? 'bad' : ''}),
+      kpiX('Notas emitidas', emitidas.filter((c) => c.nota_numero !== 'sem nota').length, {nota: 'com data de emissão no mês', cor: 'var(--ok)'}),
+      kpiX('Faturamento da MZen', brl(fat), {nota: das ? `base do DAS de ${nomeMes(L.somaMesL(mesCt, 1)).split(' ')[0].toLowerCase()}` : '', cor: 'var(--roxo)'}),
+      kpiX('Pendências do fechamento', semComp.length + recebSemNota.length, {nota: `${semComp.length} sem comprovante · ${recebSemNota.length} recebidos sem nota`, cor: semComp.length + recebSemNota.length ? 'var(--warn)' : 'var(--ok)'})),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Notas a emitir'), h('div', {class: 'sub'}, 'Pelo dia da nota de cada contrato. Registre o número quando emitir; o lembrete para.'),
+      pend.length ? pend.map((n) => h('div', {class: 'cx-l ' + (n.atrasada ? 'atrasado' : '')},
+        h('span', {class: 'cx-sinal entra'}, ic('file-text', 12)),
+        h('div', {class: 'cx-desc'}, h('b', {}, nomeCliente(n.cliente)), h('div', {class: 'muted f'}, `emitir até ${L.fmtData(n.dia)} · o cliente paga em ${L.fmtData(n.item.vence)}`)),
+        h('b', {class: 'num'}, brl(n.valor)),
+        h('span', {class: 'tag ' + (n.atrasada ? 'bad' : n.dia === estado.hoje ? 'warn' : '')}, n.atrasada ? 'Atrasada' : n.dia === estado.hoje ? 'Hoje' : 'A emitir'),
+        h('div', {class: 'cx-acoes'}, h('button', {class: 'btn pq', onclick: () => registrarNota(n)}, ic('check', 13), 'Emiti'), h('button', {class: 'link', onclick: () => semNota(n)}, 'Sem nota')))) : h('p', {class: 'vazio'}, 'Nenhuma nota a emitir neste mês.')),
+    h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('h2', {}, 'Notas emitidas'),
+        emitidas.length ? emitidas.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao),
+          h('div', {class: 'muted f'}, c.nota_numero === 'sem nota' ? 'sem nota (invoice/recibo)' : `nº ${c.nota_numero} · ${L.fmtData(c.nota_em)} · ${c.situacao === 'pago' ? 'já recebido' : 'aguardando pagamento'}`)),
+          h('b', {class: 'num'}, brl(c.valor)))) : h('p', {class: 'muted'}, 'Nenhuma nota registrada neste mês.')),
+      h('div', {class: 'card'}, h('h2', {}, 'Fechamento para o Eduardo'), h('div', {class: 'sub'}, 'Tudo que entrou e saiu no mês, com nota e comprovante. Baixe a planilha e mande junto com os comprovantes.'),
+        h('div', {class: 'fluxo-fin'},
+          h('div', {class: 'fl ent'}, h('span', {}, 'Entradas recebidas', h('small', {}, `${pagos.filter((c) => c.tipo === 'entra').length} lançamentos`)), h('b', {class: 'num'}, brl(pagos.filter((c) => c.tipo === 'entra').reduce((t, c) => t + c.valor, 0)))),
+          h('div', {class: 'fl sai'}, h('span', {}, 'Saídas pagas', h('small', {}, `${pagos.filter((c) => c.tipo === 'sai').length} lançamentos`)), h('b', {class: 'num'}, brl(pagos.filter((c) => c.tipo === 'sai').reduce((t, c) => t + c.valor, 0)))),
+          das ? h('div', {class: 'fl sai'}, h('span', {}, 'Guia do Simples (DAS)', h('small', {}, das.situacao === 'pago' ? 'paga' : `estimada · ${g_aliq()}% sobre o faturamento do mês anterior`)), h('b', {class: 'num'}, brl(das.valor))) : null),
+        das && das.situacao !== 'pago' ? h('button', {class: 'btn sec pq', style: {marginTop: '8px'}, onclick: () => editarConta(das)}, ic('pencil', 13), 'Colocar o valor da guia que o Eduardo mandar') : null,
+        semComp.length || recebSemNota.length ? [h('div', {class: 'exec-sec'}, 'Falta para fechar'),
+          ...semComp.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.descricao), h('div', {class: 'muted f'}, `${L.fmtData(c.data)} · ${brl(c.valor)} · sem comprovante`)), h('button', {class: 'btn sec pq', onclick: () => anexarDepois(c)}, ic('upload', 13), 'Anexar'))),
+          ...recebSemNota.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao), h('div', {class: 'muted f'}, `${L.fmtData(c.data)} · ${brl(c.valor)} · recebido sem número de nota`)),
+            h('button', {class: 'btn sec pq', onclick: () => registrarNota({cliente: c.pessoa || c.descricao, item: c})}, 'Registrar nota')))] : h('p', {class: 'ok', style: {marginTop: '8px'}}, 'Nada pendente para o fechamento.'))));
+}
+const g_aliq = () => String(estado.g.parametros?.aliquota_simples ?? 0).replace('.', ',');
 
 // ---------- Vídeos: previsão da nota da HCX (cobrada por vídeo) e andamento dos vídeos de todos os clientes ----------
 // Clientes avulsos/freela que pagam por vídeo entregue: marcados em clientes.por_video (HCX vem marcado)
@@ -2801,7 +2885,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/caixa': telaCaixa, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/caixa': telaCaixa, '#/contabil': telaContabil, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);

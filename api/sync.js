@@ -4,7 +4,7 @@ import {avisar} from './_push.js';
 // Roda sozinho pela Vercel (vercel.json → crons) e pelo botão "Atualizar agora" do app.
 import {montarDiario} from './_diario.js';
 import {db, upsert, usuarioDaEquipe, enviarEmail, enviarWhatsapp, hojeSP, esc, json, precisa} from './_util.js';
-import {transformarTrello, transformarChecklists, comPrazo, indicadores, alertas, pessoas, fmtData, tiraData, contasDoMes, lembretesCaixa, retiradasMes} from '../assets/logic.js';
+import {transformarTrello, transformarChecklists, comPrazo, indicadores, alertas, pessoas, fmtData, tiraData, contasDoMes, lembretesCaixa, retiradasMes, faturamentoMzen, somaMesL} from '../assets/logic.js';
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
@@ -266,17 +266,19 @@ async function avisoCaixa(hoje) {
     t('parametros?select=chave,valor'), t('jobs?select=*'), t('lancamentos?select=*')]);
   const parametros = Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]));
   const mes = hoje.slice(0, 7);
-  const args = {mes, hoje, contratos, fornecedores, despesas, parametros, jobs, lancamentos};
-  const contas = contasDoMes(args);
+  const base = {hoje, contratos, fornecedores, despesas, parametros, jobs, lancamentos};
+  const dasBase = faturamentoMzen(contasDoMes({...base, mes: somaMesL(mes, -1)}));
+  const contas = contasDoMes({...base, mes, dasBase});
+  const proximas = contasDoMes({...base, mes: somaMesL(mes, 1), dasBase: faturamentoMzen(contas)});
   // na sexta, olha o fim de semana e a segunda
   const dias = new Date(hoje + 'T12:00:00Z').getUTCDay() === 5 ? 4 : 2;
-  const L = lembretesCaixa({contas, contratos, hoje, dias});
+  const L = lembretesCaixa({contas, proximas, hoje, dias});
   const R = retiradasMes({mes, contas, fornecedores, parametros}).filter((s) => s.passou);
   const linhas = [
     ...L.cobrar.map((c) => ['#B42318', `Cobrar ${c.pessoa || c.descricao}: ${brl(c.valor)} era para ter entrado em ${fmtData(c.data)}`]),
     ...L.pagar.map((c) => ['#B42318', `Atrasado: ${c.descricao} · ${brl(c.valor)} (venceu ${fmtData(c.data)})`]),
     ...L.vencendo.map((c) => ['#333', `${c.data === hoje ? 'Hoje' : fmtData(c.data)}: ${c.tipo === 'entra' ? 'entra' : 'pagar'} ${c.descricao} · ${brl(c.valor)}`]),
-    ...L.notas.map((n) => ['#9A5B05', `Emitir nota de ${n.cliente} até ${fmtData(n.dia)}`]),
+    ...L.notas.map((n) => ['#9A5B05', `${n.atrasada ? 'Nota atrasada' : 'Emitir nota'}: ${n.cliente} até ${fmtData(n.dia)}`]),
     ...R.map((s) => ['#B42318', `${s.nome} já tirou ${brl(s.tirou)} no mês, ${brl(s.passou)} acima do combinado`])];
   if (!linhas.length) return ' · caixa em dia';
   const resumo = [L.vencendo.length && `${L.vencendo.length} vencendo`, L.cobrar.length && `${L.cobrar.length} para cobrar`, L.pagar.length && `${L.pagar.length} atrasadas`, L.notas.length && `${L.notas.length} notas a emitir`, R.length && 'retirada acima do combinado'].filter(Boolean).join(' · ');
