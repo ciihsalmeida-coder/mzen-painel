@@ -4,7 +4,7 @@ import {avisar} from './_push.js';
 // Roda sozinho pela Vercel (vercel.json → crons) e pelo botão "Atualizar agora" do app.
 import {montarDiario} from './_diario.js';
 import {db, upsert, usuarioDaEquipe, enviarEmail, enviarWhatsapp, hojeSP, esc, json, precisa} from './_util.js';
-import {transformarTrello, transformarChecklists, comPrazo, indicadores, alertas, pessoas, fmtData, tiraData} from '../assets/logic.js';
+import {transformarTrello, transformarChecklists, comPrazo, indicadores, alertas, pessoas, fmtData, tiraData, contasDoMes, lembretesCaixa, retiradasMes} from '../assets/logic.js';
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
@@ -202,6 +202,8 @@ export default async function handler(req, res) {
       email = 'leitura de hora em hora (sem e-mail)';
       // 9h e 15h (12h e 18h UTC): o que já foi aprovado e tem data de hoje ou já passou (últimos 30 dias) e ainda não saiu
       if ([12, 18].includes(new Date().getUTCHours())) email += await avisoFaltaPostar(r.hoje).catch((e) => ' · falta postar falhou: ' + e.message);
+      // 9h: contas que vencem em 2 dias, recebimentos atrasados, notas a emitir e retirada acima do combinado
+      if (new Date().getUTCHours() === 12) email += await avisoCaixa(r.hoje).catch((e) => ' · caixa falhou: ' + e.message);
       // 17h (20h UTC): lembrete no celular da Luana se o dia ainda não foi fechado
       if (new Date().getUTCHours() === 20) {
         const fech = await db(`fechamentos?data=eq.${r.hoje}&select=data`).catch(() => []);
@@ -254,4 +256,37 @@ async function avisoFaltaPostar(hoje) {
     await enviarEmail({para, assunto: `Falta postar · ${texto}`, html}).catch(() => {});
   }
   return ` · falta postar: ${lista.length}${n ? ' (celular)' : ''}${para.length ? ' (e-mail)' : ''}`;
+}
+
+// ---------- Caixa: lembretes para a gestão (celular + e-mail) ----------
+const brl = (v) => Number(v || 0).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL', maximumFractionDigits: 0});
+async function avisoCaixa(hoje) {
+  const t = (n) => db(n).catch(() => []);
+  const [contratos, fornecedores, despesas, params, jobs, lancamentos] = await Promise.all([t('contratos?select=*'), t('fornecedores?select=*'), t('despesas_fixas?select=*'),
+    t('parametros?select=chave,valor'), t('jobs?select=*'), t('lancamentos?select=*')]);
+  const parametros = Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]));
+  const mes = hoje.slice(0, 7);
+  const args = {mes, hoje, contratos, fornecedores, despesas, parametros, jobs, lancamentos};
+  const contas = contasDoMes(args);
+  // na sexta, olha o fim de semana e a segunda
+  const dias = new Date(hoje + 'T12:00:00Z').getUTCDay() === 5 ? 4 : 2;
+  const L = lembretesCaixa({contas, contratos, hoje, dias});
+  const R = retiradasMes({mes, contas, fornecedores, parametros}).filter((s) => s.passou);
+  const linhas = [
+    ...L.cobrar.map((c) => ['#B42318', `Cobrar ${c.pessoa || c.descricao}: ${brl(c.valor)} era para ter entrado em ${fmtData(c.data)}`]),
+    ...L.pagar.map((c) => ['#B42318', `Atrasado: ${c.descricao} · ${brl(c.valor)} (venceu ${fmtData(c.data)})`]),
+    ...L.vencendo.map((c) => ['#333', `${c.data === hoje ? 'Hoje' : fmtData(c.data)}: ${c.tipo === 'entra' ? 'entra' : 'pagar'} ${c.descricao} · ${brl(c.valor)}`]),
+    ...L.notas.map((n) => ['#9A5B05', `Emitir nota de ${n.cliente} até ${fmtData(n.dia)}`]),
+    ...R.map((s) => ['#B42318', `${s.nome} já tirou ${brl(s.tirou)} no mês, ${brl(s.passou)} acima do combinado`])];
+  if (!linhas.length) return ' · caixa em dia';
+  const resumo = [L.vencendo.length && `${L.vencendo.length} vencendo`, L.cobrar.length && `${L.cobrar.length} para cobrar`, L.pagar.length && `${L.pagar.length} atrasadas`, L.notas.length && `${L.notas.length} notas a emitir`, R.length && 'retirada acima do combinado'].filter(Boolean).join(' · ');
+  const n = await avisar({gestao: true}, {titulo: 'Caixa da MZen', texto: resumo, url: '/#/caixa', tag: 'caixa'}).catch(() => 0);
+  if (process.env.EMAIL_AVISOS) {
+    const html = `<div style="font-family:Arial,sans-serif;max-width:600px"><div style="height:5px;background:#7B2BE9"></div>
+      <h2 style="margin:16px 0 4px">Caixa da MZen · ${fmtData(hoje)}</h2><p style="color:#555;margin:0 0 12px">Uma conta só fica paga depois que o comprovante é anexado no painel.</p>
+      <ul style="padding-left:18px;font-size:14px;line-height:1.6">${linhas.map(([cor, x]) => `<li style="color:${cor}">${esc(x)}</li>`).join('')}</ul>
+      ${process.env.APP_URL ? `<p><a href="${process.env.APP_URL}#/caixa">Abrir o Caixa</a></p>` : ''}</div>`;
+    await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((x) => x.trim()), assunto: `Caixa · ${resumo}`, html}).catch(() => {});
+  }
+  return ` · caixa: ${resumo}${n ? ' (celular)' : ''}`;
 }

@@ -793,7 +793,8 @@ export function financeiroMes({mes, contratos = [], jobs = [], eventos = [], for
   const equipe = fornecedores.filter((f) => f.ativo !== false).reduce((a, f) => a + (+f.valor_mes || 0), 0);
   const fixas = despesas.reduce((a, d) => a + (+d.valor || 0), 0) + (+parametros.parcela_tributaria || 0);
   const extras = contratos.filter((c) => ATIVO_MES(c, mes)).reduce((a, c) => a + (+c.custo_extra || 0), 0);
-  const impostos = receita * aliq / 100;
+  const rMei = ct.filter((x) => (contratos.find((c) => c.cliente === x.cliente) || {}).conta === 'mei').reduce((a, x) => a + x.valor, 0);
+  const impostos = (receita - rMei) * aliq / 100; // o que é faturado pelo MEI (HCX) não paga o Simples da MZen
   const custoJobs = js.reduce((a, x) => a + x.custo, 0), custoEventos = evs.reduce((a, x) => a + x.custo, 0);
   const bonusMes = bonus.filter((b) => b.mes === mes && b.status !== 'sugerido');
   const bonusTotal = bonusMes.reduce((a, b) => a + (+b.valor || 0), 0);
@@ -869,3 +870,113 @@ export function insightsCliente({nome, cards = [], posts = [], metricas = [], ca
   return {insights: out.sort((a, b) => ordem[a.tipo] - ordem[b.tipo]).slice(0, 8), melhores, porFormato, porDia,
     numeros: {posts: ps.length, mInter, mInterAnt, seg, ent, entAnt, horasAprov: horas.length ? media(horas) : null}};
 }
+
+// ---------- Caixa: contas a pagar e a receber do mês, saldo projetado e retiradas dos sócios ----------
+// As contas fixas nascem sozinhas de contratos, equipe, despesas fixas, imposto, parcelamento e retiradas.
+// O que a Cilene muda (valor, data, pago com comprovante) fica em `lancamentos`, ligado pela mesma `chave`.
+const ultimoDia = (mes) => { const [a, m] = mes.split('-').map(Number); return new Date(Date.UTC(a, m, 0)).getUTCDate(); };
+export const diaNoMes = (mes, d) => (d ? `${mes}-${String(Math.min(+d, ultimoDia(mes))).padStart(2, '0')}` : null);
+const SOCIO = (f) => /s[óo]cio|retirada/i.test(f.funcao || '');
+const somaM = (m, n) => { const d = new Date(m + '-01T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+
+function geradas({mes, contratos = [], fornecedores = [], despesas = [], parametros: p = {}, jobs = [], outras = [], adiant = {}}) {
+  const L = [];
+  const ativo = (c) => c.status !== 'encerrado' && (!c.inicio || String(c.inicio).slice(0, 7) <= mes);
+  for (const c of contratos.filter(ativo)) {
+    if (+c.valor_mes > 0) L.push({chave: `cliente:${c.cliente}:${mes}`, tipo: 'entra', categoria: 'cliente', descricao: c.cliente, pessoa: c.cliente, conta: c.conta || 'mzen', vence: diaNoMes(mes, c.dia_recebe), valor: +c.valor_mes});
+    if (+c.custo_extra > 0) L.push({chave: `extra:${c.cliente}:${mes}`, tipo: 'sai', categoria: 'fixa', descricao: c.custo_extra_nome || `Ferramenta do cliente ${c.cliente}`, pessoa: c.cliente, conta: 'mzen', vence: diaNoMes(mes, c.dia_custo_extra), valor: +c.custo_extra});
+  }
+  for (const j of jobs.filter((j) => !['proposta', 'perdido'].includes(j.status) && String(j.recebe_em || j.data).slice(0, 7) === mes && +j.valor > 0))
+    L.push({chave: `job:${j.id}`, tipo: 'entra', categoria: 'avulso', descricao: j.descricao, pessoa: j.cliente, conta: 'mzen', vence: String(j.recebe_em || j.data).slice(0, 10), valor: +j.valor, pagoAuto: j.status === 'recebido'});
+  for (const o of outras) L.push({conta: 'mzen', categoria: 'avulso', ...o});
+  for (const f of fornecedores.filter((f) => f.ativo !== false && +f.valor_mes > 0)) {
+    if (SOCIO(f)) continue;
+    L.push({chave: `equipe:${f.nome}:${mes}`, tipo: 'sai', categoria: 'equipe', descricao: f.nome + (f.funcao && f.funcao !== '—' ? ` · ${f.funcao}` : ''), pessoa: f.nome, conta: 'mzen', vence: diaNoMes(mes, f.dia_paga), valor: +f.valor_mes});
+  }
+  for (const d of despesas.filter((d) => +d.valor > 0))
+    L.push({chave: `fixa:${d.nome}:${mes}`, tipo: 'sai', categoria: 'fixa', descricao: d.nome, conta: 'mzen', vence: diaNoMes(mes, d.dia_vence), valor: +d.valor});
+  // DAS: alíquota efetiva sobre o que entra na conta da MZen no mês (estimativa; o valor da guia pode ser corrigido no lançamento)
+  const recMzen = L.filter((x) => x.tipo === 'entra' && x.conta === 'mzen').reduce((s, x) => s + x.valor, 0);
+  if (+p.aliquota_simples) L.push({chave: `imposto:das:${mes}`, tipo: 'sai', categoria: 'imposto', descricao: 'Simples Nacional (DAS)', conta: 'mzen', vence: diaNoMes(mes, p.das_dia || 20), valor: Math.round(recMzen * p.aliquota_simples / 100)});
+  if (+p.parcela_tributaria) L.push({chave: `parcelamento:${mes}`, tipo: 'sai', categoria: 'parcelamento', descricao: 'Parcelamento tributário', conta: 'mzen', vence: diaNoMes(mes, p.parcelamento_dia), valor: +p.parcela_tributaria});
+  // Retiradas combinadas: metade no dia 10 e metade no dia 26 (depois das entradas); o que passou no mês anterior é descontado
+  for (const s of socios({fornecedores, parametros: p})) {
+    const comb = Math.max(0, s.combinado - (adiant[s.nome] || 0));
+    const d1 = p[`retirada_${s.chave}_dia1`] || 10, d2 = p[`retirada_${s.chave}_dia2`] || 26;
+    const a = Math.round(comb / 2), b = comb - a;
+    if (a) L.push({chave: `retirada:${s.nome}:${mes}:1`, tipo: 'sai', categoria: 'retirada', descricao: `Retirada ${s.nome} (1ª metade)`, pessoa: s.nome, conta: 'mzen', vence: diaNoMes(mes, d1), valor: a});
+    if (b) L.push({chave: `retirada:${s.nome}:${mes}:2`, tipo: 'sai', categoria: 'retirada', descricao: `Retirada ${s.nome} (2ª metade)`, pessoa: s.nome, conta: 'mzen', vence: diaNoMes(mes, d2), valor: b});
+  }
+  return L;
+}
+export function socios({fornecedores = [], parametros: p = {}}) {
+  const xs = fornecedores.filter((f) => f.ativo !== false && SOCIO(f)).map((f) => ({nome: f.nome, chave: f.nome.toLowerCase(), combinado: +f.valor_mes || 0}));
+  if (+p.retirada_cilene) xs.push({nome: 'Cilene', chave: 'cilene', combinado: +p.retirada_cilene});
+  return xs;
+}
+// Junta o que nasce sozinho com o que foi lançado/alterado. Situação: pago (só com comprovante) · atrasado · previsto.
+export function contasDoMes(args) {
+  const {mes, lancamentos = [], hoje} = args;
+  const doMes = lancamentos.filter((l) => l.mes === mes);
+  const porChave = new Map(doMes.filter((l) => l.chave).map((l) => [l.chave, l]));
+  const base = geradas(args).map((g) => { const l = porChave.get(g.chave); porChave.delete(g.chave); return l ? {...g, ...Object.fromEntries(Object.entries(l).filter(([, v]) => v != null)), auto: true} : {...g, auto: true}; });
+  const manuais = doMes.filter((l) => !l.chave || porChave.has(l.chave));
+  const todas = [...base, ...manuais].filter((x) => x.status !== 'cancelado').map((x) => {
+    const pago = x.status === 'pago' || (x.pagoAuto && !x.id);
+    const valor = pago && x.valor_pago != null ? +x.valor_pago : +x.valor || 0;
+    const situacao = pago ? 'pago' : x.vence && hoje && x.vence < hoje ? 'atrasado' : 'previsto';
+    return {...x, valor, situacao, data: pago ? x.pago_em || x.vence : x.vence};
+  }).sort((a, b) => String(a.data || '9999').localeCompare(String(b.data || '9999')) || (a.tipo === 'entra' ? -1 : 1));
+  // Retirada avulsa já feita conta como parte do combinado: abate das parcelas previstas que ainda não saíram
+  const res = [];
+  for (const c of todas) {
+    if (c.categoria === 'retirada' && c.auto && c.situacao !== 'pago') {
+      const avulsa = todas.filter((x) => x.categoria === 'retirada' && !x.auto && x.pessoa === c.pessoa && x.situacao === 'pago').reduce((t, x) => t + x.valor, 0);
+      const usado = res.filter((x) => x.categoria === 'retirada' && x.auto && x.pessoa === c.pessoa && x.situacao !== 'pago').reduce((t, x) => t + (x.abatido || 0), 0);
+      const abate = Math.min(c.valor, Math.max(0, avulsa - usado));
+      if (abate) { if (abate === c.valor) { res.push({...c, abatido: abate, valor: 0, oculto: true}); continue; } res.push({...c, abatido: abate, valor: c.valor - abate}); continue; }
+    }
+    res.push(c);
+  }
+  return res.filter((c) => !c.oculto);
+}
+// Quanto cada sócio já tirou, quanto falta e quanto passou do combinado
+export function retiradasMes({mes, contas, fornecedores, parametros, adiant = {}}) {
+  return socios({fornecedores, parametros}).map((s) => {
+    const combinado = Math.max(0, s.combinado - (adiant[s.nome] || 0));
+    const tirou = contas.filter((c) => c.categoria === 'retirada' && c.pessoa === s.nome && c.situacao === 'pago').reduce((t, c) => t + c.valor, 0);
+    return {...s, combinadoMes: combinado, desconto: adiant[s.nome] || 0, tirou, falta: Math.max(0, combinado - tirou), passou: Math.max(0, tirou - combinado)};
+  });
+}
+// Saldo do caixa dia a dia, a partir do saldo informado (saldo_inicial na data saldo_data, AAAAMMDD)
+export function fluxoCaixa({mes, contas, saldoInicial = 0, saldoData, inicioMes}) {
+  const fim = `${mes}-${String(ultimoDia(mes)).padStart(2, '0')}`;
+  const de = saldoData && saldoData.slice(0, 7) === mes ? saldoData : `${mes}-01`;
+  let saldo = saldoData && saldoData.slice(0, 7) === mes ? saldoInicial : inicioMes ?? saldoInicial;
+  const conta = contas; // o que cai no MEI (HCX) é transferido para a MZen, então entra no caixa
+  const antes = conta.filter((c) => c.situacao !== 'pago' && c.data && c.data < de);
+  const semDia = conta.filter((c) => c.situacao !== 'pago' && !c.data);
+  const dias = [];
+  const sinal = (c) => (c.tipo === 'entra' ? c.valor : -c.valor);
+  for (let d = de; d <= fim; d = mais(d, 1)) {
+    const doDia = conta.filter((c) => c.data === d && !(c.situacao === 'pago' && saldoData && c.data < saldoData));
+    if (d === fim) doDia.push(...semDia);
+    saldo += doDia.reduce((t, c) => t + sinal(c), 0);
+    dias.push({dia: d, saldo, entra: doDia.filter((c) => c.tipo === 'entra').reduce((t, c) => t + c.valor, 0), sai: doDia.filter((c) => c.tipo === 'sai').reduce((t, c) => t + c.valor, 0), itens: doDia});
+  }
+  const menor = dias.reduce((m, x) => (x.saldo < m.saldo ? x : m), dias[0] || {saldo, dia: de});
+  return {de, fim, dias, final: saldo, menor, antes, semDia};
+}
+// Lembretes: vence em até N dias, atrasados (cobrar/pagar) e notas a emitir
+export function lembretesCaixa({contas, contratos = [], hoje, dias = 2}) {
+  const ate = mais(hoje, dias), mes = hoje.slice(0, 7);
+  const aberto = contas.filter((c) => c.situacao !== 'pago');
+  const notas = contratos.filter((c) => c.status !== 'encerrado' && +c.valor_mes > 0 && c.dia_nota)
+    .flatMap((c) => [mes, somaM(mes, 1)].map((m) => ({cliente: c.cliente, dia: diaNoMes(m, c.dia_nota)}))).filter((n) => n.dia >= hoje && n.dia <= ate);
+  return {
+    vencendo: aberto.filter((c) => c.data && c.data >= hoje && c.data <= ate),
+    cobrar: aberto.filter((c) => c.tipo === 'entra' && c.situacao === 'atrasado'),
+    pagar: aberto.filter((c) => c.tipo === 'sai' && c.situacao === 'atrasado'),
+    notas, semDia: aberto.filter((c) => !c.data)};
+}
+export {somaM as somaMesL};

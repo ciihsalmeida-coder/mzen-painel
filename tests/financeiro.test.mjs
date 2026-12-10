@@ -64,3 +64,45 @@ test('insights: compara formatos só com 3 posts ou mais de cada', () => {
   const bastante = insightsCliente({nome: 'C', hoje: '2026-12-09', posts: [...posts('Reels', 3, 100), ...posts('Imagem', 5, 10)]});
   assert.ok(bastante.insights.some((x) => /Reels é o formato que mais engaja/.test(x.titulo)));
 });
+
+// ---------- Caixa ----------
+import {contasDoMes, fluxoCaixa, retiradasMes, lembretesCaixa} from '../assets/logic.js';
+const baseCaixa = {
+  mes: '2026-12', hoje: '2026-12-10',
+  contratos: [{cliente: 'FEAD', valor_mes: 6500, dia_recebe: 10, dia_nota: 5, custo_extra: 1108, dia_custo_extra: 10, status: 'ativo'},
+    {cliente: 'HCX', valor_mes: 6750, conta: 'mei', status: 'ativo'}, {cliente: 'TAURI', valor_mes: 5200, dia_recebe: 30, dia_nota: 25, status: 'ativo'}],
+  fornecedores: [{nome: 'Tom', valor_mes: 2500, dia_paga: 10}, {nome: 'Rafael', funcao: 'Sócio · Films (retirada)', valor_mes: 3500}],
+  despesas: [{nome: 'Coworking', valor: 700}], parametros: {parcela_tributaria: 336.31, parcelamento_dia: 20, retirada_cilene: 1500},
+};
+test('caixa: contas nascem dos contratos, equipe, parcelamento e retiradas; HCX fica na conta MEI', () => {
+  const cs = contasDoMes(baseCaixa);
+  assert.equal(cs.find((c) => c.pessoa === 'HCX').conta, 'mei');
+  assert.equal(cs.find((c) => c.categoria === 'parcelamento').valor, 336.31);
+  assert.equal(cs.filter((c) => c.categoria === 'retirada' && c.pessoa === 'Rafael').reduce((t, c) => t + c.valor, 0), 3500);
+  assert.equal(cs.filter((c) => c.pessoa === 'Rafael' && c.categoria === 'equipe').length, 0);
+  assert.equal(cs.find((c) => c.descricao === 'Coworking').data, null);
+});
+test('caixa: só pago com lançamento marcado; atrasado quando a data passou', () => {
+  const cs = contasDoMes({...baseCaixa, hoje: '2026-12-11', lancamentos: [{id: 1, chave: 'equipe:Tom:2026-12', mes: '2026-12', status: 'pago', valor_pago: 2500, pago_em: '2026-12-10', comprovante: 'x.pdf'}]});
+  assert.equal(cs.find((c) => c.pessoa === 'Tom').situacao, 'pago');
+  assert.equal(cs.find((c) => c.pessoa === 'FEAD' && c.tipo === 'entra').situacao, 'atrasado');
+});
+test('caixa: saldo projetado parte do saldo do dia; HCX sem dia entra no fim do mês', () => {
+  const cs = contasDoMes(baseCaixa);
+  const f = fluxoCaixa({mes: '2026-12', contas: cs, saldoInicial: 7600, saldoData: '2026-12-10'});
+  // 7600 + 6500 + 5200 − 1108 − 2500 − 336,31 − 700 − 3500 − 1500
+  assert.equal(Math.round(f.final * 100) / 100, 16405.69);
+  assert.ok(f.semDia.some((c) => c.descricao === 'Coworking'));
+});
+test('caixa: retirada acima do combinado aparece como passou', () => {
+  const cs = contasDoMes({...baseCaixa, lancamentos: [{id: 9, mes: '2026-12', tipo: 'sai', categoria: 'retirada', pessoa: 'Rafael', valor: 4000, status: 'pago', pago_em: '2026-12-05', descricao: 'extra'}]});
+  const r = retiradasMes({mes: '2026-12', contas: cs, ...baseCaixa}).find((s) => s.nome === 'Rafael');
+  assert.equal(r.passou, 500);
+  const L2 = lembretesCaixa({contas: cs, contratos: baseCaixa.contratos, hoje: '2026-12-08'});
+  assert.ok(L2.vencendo.some((c) => c.pessoa === 'Tom'));
+});
+test('caixa: retirada avulsa abate as parcelas previstas do sócio (não conta duas vezes)', () => {
+  const cs = contasDoMes({...baseCaixa, lancamentos: [{id: 9, mes: '2026-12', tipo: 'sai', categoria: 'retirada', pessoa: 'Rafael', valor: 2000, status: 'pago', pago_em: '2026-12-05', descricao: 'extra'}]});
+  const prev = cs.filter((c) => c.pessoa === 'Rafael' && c.situacao !== 'pago').reduce((t, c) => t + c.valor, 0);
+  assert.equal(prev, 1500);
+});

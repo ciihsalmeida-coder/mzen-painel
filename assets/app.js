@@ -27,7 +27,7 @@ function toast(msg) { const t = h('div', {class: 'toast'}, msg); trocarEmojis(t)
 // ---------------- dados ----------------
 let sb = null, sessao = null;
 const estado = {cards: [], acoes: [], itens: [], clientes: [], redes: [], notas: [], calendario: [], recados: [], equipe: [], posts: [], fechamentos: [], checkins: [], envios: [], eu: null, sinc: null, hoje: null,
-  g: {contratos: [], fornecedores: [], alocacao: [], despesas: [], parametros: {}, reunioes: [], eventos: [], envios: [], jobs: [], bonus: [], videos: []}};
+  g: {contratos: [], fornecedores: [], alocacao: [], despesas: [], parametros: {}, reunioes: [], eventos: [], envios: [], jobs: [], bonus: [], videos: [], lancamentos: []}};
 
 async function carregarSupabase() {
   const {SUPABASE_URL, SUPABASE_ANON_KEY} = await import('/api/config');
@@ -70,9 +70,9 @@ async function carregarDados() {
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
     if (souGestao()) {
       const t = (n, q) => tudo(n, q).catch(() => []);
-      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus, videos, precos] = await Promise.all([
-        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus'), t('videos_nota'), t('precos_cliente')]);
-      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, videos, precos: Object.fromEntries(precos.map((x) => [x.cliente, x.precos_video || {}])), parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
+      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus, videos, precos, lancamentos] = await Promise.all([
+        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus'), t('videos_nota'), t('precos_cliente'), t('lancamentos')]);
+      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, videos, lancamentos, precos: Object.fromEntries(precos.map((x) => [x.cliente, x.precos_video || {}])), parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
     }
   }
   estado.cp = L.comPrazo(estado.cards);
@@ -132,12 +132,12 @@ const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada d
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
-const MENU_GESTAO = [['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
+const MENU_GESTAO = [['#/caixa', 'Caixa', 'dollar'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
 const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
-  '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
+  '#/caixa': 'Gestão', '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 const avatar = (nome, cls = '') => h('span', {class: 'av ' + cls, title: nome}, iniciais(nome));
 const sideMini = () => localStorage.getItem('sideMini') === '1';
@@ -1958,6 +1958,236 @@ function telaFinanceiro() {
       h('p', {class: 'muted f', style: {marginTop: '8px'}}, 'Lucro do job = valor − custo direto − imposto. A equipe fixa já está nas saídas do mês, por isso não entra de novo aqui.')));
 }
 
+// ---------- Caixa: contas a pagar e a receber, comprovante, saldo projetado e retiradas ----------
+let mesCx = null;
+const CAT_CX = {cliente: 'Cliente', avulso: 'Avulso', equipe: 'Equipe', fixa: 'Despesa fixa', imposto: 'Imposto', parcelamento: 'Parcelamento', retirada: 'Retirada', reembolso: 'Reembolso à Cilene', outro: 'Outro'};
+const dataDoParam = (n) => (n ? String(Math.round(n)).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : null);
+function argsCaixa(mes, adiant = {}) {
+  const g = estado.g;
+  // Clientes por vídeo (HCX): entra o valor da nota que o cliente paga naquele mês
+  const contratos = contratosDoMes(mes).map((c) => ({...c, conta: c.conta || ((g.contratos || []).find((x) => x.cliente === c.cliente) || {}).conta}));
+  return {mes, hoje: estado.hoje, contratos, fornecedores: g.fornecedores, despesas: g.despesas, parametros: g.parametros, jobs: g.jobs || [], lancamentos: g.lancamentos || [], adiant};
+}
+function adiantamentos(mes) {
+  const ant = L.somaMesL(mes, -1), a = argsCaixa(ant);
+  const cs = L.contasDoMes(a);
+  return Object.fromEntries(L.retiradasMes({mes: ant, contas: cs, ...a}).filter((s) => s.passou).map((s) => [s.nome, s.passou]));
+}
+function caixaDoMes(mes, nivel = 0) {
+  const p = estado.g.parametros || {}, sd = dataDoParam(p.saldo_data);
+  const adiant = adiantamentos(mes), a = argsCaixa(mes, adiant), contas = L.contasDoMes(a);
+  let inicioMes = null;
+  if (sd && mes > sd.slice(0, 7) && nivel < 12) inicioMes = caixaDoMes(L.somaMesL(mes, -1), nivel + 1).fluxo.final;
+  const fluxo = sd && mes >= sd.slice(0, 7) ? L.fluxoCaixa({mes, contas, saldoInicial: +p.saldo_inicial || 0, saldoData: sd, inicioMes}) : null;
+  return {contas, fluxo, adiant, args: a, saldoData: sd};
+}
+async function abrirComprovante(caminho) {
+  if (DEMO) return toast('No modo demonstração não há arquivo.');
+  const {data, error} = await sb.storage.from('comprovantes').createSignedUrl(caminho, 300);
+  if (error) return toast('Não abriu: ' + error.message);
+  window.open(data.signedUrl, '_blank', 'noopener');
+}
+async function subirComprovante(arquivo, mes) {
+  if (DEMO) return 'demo/' + arquivo.name;
+  if (arquivo.size > 10 * 1024 * 1024) throw new Error('Arquivo maior que 10 MB.');
+  const limpo = arquivo.name.normalize('NFD').replace(/[^\w.-]+/g, '_').slice(-60);
+  const caminho = `${mes}/${Date.now()}-${limpo}`;
+  const {error} = await sb.storage.from('comprovantes').upload(caminho, arquivo, {contentType: arquivo.type || undefined});
+  if (error) throw new Error('O comprovante não subiu: ' + error.message);
+  return caminho;
+}
+// Grava a conta: a que nasce sozinha vai pela chave; a lançada à mão, pelo id
+async function gravarLanc(item, mudancas) {
+  const linha = {mes: item.mes || mesCx, tipo: item.tipo, categoria: item.categoria || 'outro', descricao: item.descricao, pessoa: item.pessoa || null, conta: item.conta || 'mzen',
+    vence: item.vence || null, valor: +item.valor || 0, ...mudancas};
+  const g = estado.g; g.lancamentos ||= [];
+  if (DEMO) { const ex = g.lancamentos.find((l) => (item.id && l.id === item.id) || (item.chave && l.chave === item.chave)); if (ex) Object.assign(ex, linha); else g.lancamentos.push({id: Date.now(), chave: item.chave || null, ...linha}); return rotear(); }
+  if (item.id) { const {error} = await sb.from('lancamentos').update(linha).eq('id', item.id); if (error) throw error; }
+  else if (item.chave) await salvar('lancamentos', [{chave: item.chave, ...linha}], 'chave');
+  else await salvar('lancamentos', [linha]);
+  await recarregar();
+}
+// Modal com campo de arquivo: pagar/receber exige comprovante
+function modalCaixa(titulo, campos, {arquivo = true, obrigatorio = true, aviso} = {}, aoSalvar) {
+  const vals = {}; let arq = null;
+  const nomeArq = h('span', {class: 'muted f'}, 'Nenhum arquivo escolhido');
+  const inp = h('input', {type: 'file', accept: 'image/*,application/pdf', style: {display: 'none'}, onchange: (e) => { arq = e.target.files[0] || null; nomeArq.textContent = arq ? arq.name : 'Nenhum arquivo escolhido'; zona.classList.toggle('ok', !!arq); }});
+  const zona = h('label', {class: 'cx-anexo'}, inp, ic('upload', 16), h('div', {}, h('b', {}, obrigatorio ? 'Anexar comprovante (obrigatório)' : 'Anexar comprovante'), h('div', {}, nomeArq)), h('span', {class: 'muted f'}, 'foto ou PDF'));
+  const msg = h('div', {class: 'cx-aviso-modal'}, aviso || '');
+  const salvarBtn = h('button', {class: 'btn', onclick: async () => {
+    if (arquivo && obrigatorio && !arq) return toast('Anexe o comprovante: a conta só fica paga com ele.');
+    salvarBtn.disabled = true; salvarBtn.textContent = 'Salvando...';
+    try { await aoSalvar(vals, arq); m.remove(); } catch (e) { toast(e.message); salvarBtn.disabled = false; salvarBtn.textContent = 'Salvar'; }
+  }}, 'Salvar');
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '520px'}}, h('h2', {}, titulo),
+    h('div', {class: 'form'}, campos.map((c) => {
+      vals[c.k] = c.v ?? '';
+      const el = c.opcoes ? h('select', {onchange: (e) => { vals[c.k] = e.target.value; c.muda?.(vals, msg); }}, c.opcoes.map(([v, t]) => h('option', {value: v, selected: String(v) === String(c.v ?? '')}, t)))
+        : h('input', {type: c.tipo || 'text', value: c.v ?? '', step: c.tipo === 'number' ? '0.01' : null, inputmode: c.tipo === 'number' ? 'decimal' : null, placeholder: c.ph || '', oninput: (e) => { vals[c.k] = e.target.value; c.muda?.(vals, msg); }});
+      return h('label', {}, h('span', {}, c.t), el);
+    })),
+    arquivo ? zona : null, msg,
+    h('div', {class: 'linha', style: {display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '12px'}}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Cancelar'), salvarBtn)));
+  document.body.append(m);
+}
+const avisoRetirada = (data, valor, r) => {
+  const d = +String(data || '').slice(8, 10), xs = [];
+  if (d >= 15 && d <= 25) xs.push('Atenção: entre os dias 15 e 25 o caixa fica apertado (antes das entradas do dia 25).');
+  if (r && +valor > r.falta) xs.push(`Passa ${brl(+valor - r.falta)} do combinado de ${r.nome} no mês. O excesso vira adiantamento e sai da retirada do mês que vem.`);
+  return xs.join(' ');
+};
+function marcarPago(item, R) {
+  const r = item.categoria === 'retirada' ? R.find((s) => s.nome === item.pessoa) : null;
+  modalCaixa(item.tipo === 'entra' ? `Recebido: ${item.descricao}` : `Pago: ${item.descricao}`, [
+    {k: 'valor_pago', t: item.tipo === 'entra' ? 'Valor que entrou (R$)' : 'Valor pago (R$)', v: item.valor, tipo: 'number'},
+    {k: 'pago_em', t: 'Data', v: estado.hoje, tipo: 'date', muda: (v, msg) => r && (msg.textContent = avisoRetirada(v.pago_em, v.valor_pago, r))}],
+    {aviso: r ? avisoRetirada(estado.hoje, item.valor, r) : item.pessoa === 'TAURI' ? 'A Tauri paga em dólar: coloque o valor que caiu em reais.' : ''},
+    async (v, arq) => {
+      const comprovante = await subirComprovante(arq, item.mes || mesCx);
+      await gravarLanc(item, {status: 'pago', valor_pago: num(v.valor_pago) ?? item.valor, pago_em: v.pago_em || estado.hoje, comprovante});
+      toast(item.tipo === 'entra' ? 'Recebimento registrado.' : 'Pagamento registrado.');
+    });
+}
+function editarConta(item) {
+  modalForm(`Editar: ${item.descricao}`, [
+    {k: 'valor', t: 'Valor previsto (R$)', v: item.valor, tipo: 'number'},
+    {k: 'vence', t: item.tipo === 'entra' ? 'Dia que deve entrar' : 'Vencimento', v: item.vence || '', tipo: 'date'},
+    {k: 'descricao', t: 'Descrição', v: item.descricao}],
+    async (v) => { await gravarLanc(item, {valor: num(v.valor) || 0, vence: v.vence || null, descricao: v.descricao || item.descricao}); toast('Conta atualizada.'); });
+}
+function novoLanc(pre = {}, R = []) {
+  const socs = R.map((s) => [s.nome, s.nome]);
+  const ehRet = pre.categoria === 'retirada', ehReemb = pre.categoria === 'reembolso';
+  const campos = [
+    ehRet || ehReemb ? null : {k: 'tipo', t: 'É uma entrada ou uma saída?', v: pre.tipo || 'sai', opcoes: [['sai', 'Saída (pagar)'], ['entra', 'Entrada (receber)']]},
+    ehRet ? {k: 'pessoa', t: 'Sócio', v: pre.pessoa || socs[0]?.[0], opcoes: socs, muda: (v, msg) => (msg.textContent = avisoRetirada(v.data, v.valor, R.find((s) => s.nome === v.pessoa)))} : null,
+    ehRet || ehReemb ? null : {k: 'descricao', t: 'O que é', v: '', ph: 'ex.: impressão dos calendários, Uber do evento'},
+    ehRet || ehReemb ? null : {k: 'categoria', t: 'Tipo', v: 'outro', opcoes: Object.entries(CAT_CX).filter(([k]) => !['retirada', 'reembolso'].includes(k))},
+    {k: 'valor', t: 'Valor (R$)', v: '', tipo: 'number', muda: (v, msg) => ehRet && (msg.textContent = avisoRetirada(v.data, v.valor, R.find((s) => s.nome === (v.pessoa || pre.pessoa || socs[0]?.[0]))))},
+    {k: 'data', t: ehRet || ehReemb ? 'Data' : 'Data (vencimento ou dia em que aconteceu)', v: estado.hoje, tipo: 'date', muda: (v, msg) => ehRet && (msg.textContent = avisoRetirada(v.data, v.valor, R.find((s) => s.nome === (v.pessoa || pre.pessoa || socs[0]?.[0]))))},
+    ehRet || ehReemb ? null : {k: 'ja', t: 'Já foi pago/recebido?', v: 'nao', opcoes: [['nao', 'Ainda não (fica previsto)'], ['sim', 'Sim, tenho o comprovante']]}].filter(Boolean);
+  const titulo = ehRet ? 'Registrar retirada' : ehReemb ? 'Reembolso à Cilene' : 'Novo lançamento';
+  const aviso = ehRet ? 'Toda saída para um sócio entra aqui, inclusive conta pessoal paga com dinheiro da empresa.' : ehReemb ? 'Abate da dívida da MZen com você (despesas que você pagou do seu bolso).' : 'Para gastos e entradas fora do fixo do mês. Previsto não precisa de comprovante; pago precisa.';
+  modalCaixa(titulo, campos, {obrigatorio: ehRet || ehReemb, aviso}, async (v, arq) => {
+    const valor = num(v.valor); if (!valor) throw new Error('Coloque o valor.');
+    const pago = ehRet || ehReemb || v.ja === 'sim';
+    if (pago && !arq) throw new Error('Anexe o comprovante: a conta só fica paga com ele.');
+    const data = v.data || estado.hoje, mes = data.slice(0, 7);
+    const item = {mes, tipo: ehRet || ehReemb ? 'sai' : v.tipo || 'sai', categoria: ehRet ? 'retirada' : ehReemb ? 'reembolso' : v.categoria || 'outro',
+      descricao: ehRet ? `Retirada ${v.pessoa || pre.pessoa || socs[0]?.[0]} (avulsa)` : ehReemb ? 'Reembolso à Cilene' : v.descricao || 'Lançamento',
+      pessoa: ehRet ? v.pessoa || pre.pessoa || socs[0]?.[0] : ehReemb ? 'Cilene' : null, vence: data, valor};
+    if (!ehRet && !ehReemb && !v.descricao) throw new Error('Diga o que é.');
+    const extra = pago ? {status: 'pago', valor_pago: valor, pago_em: data, comprovante: await subirComprovante(arq, mes)} : {status: 'previsto'};
+    mesCx = mes; await gravarLanc(item, extra); toast(pago ? 'Lançado como pago.' : 'Lançado como previsto.');
+  });
+}
+function atualizarSaldo() {
+  const p = estado.g.parametros;
+  modalForm('Saldo da conta da MZen (Inter)', [
+    {k: 'saldo', t: 'Quanto tem na conta agora (R$)', v: p.saldo_inicial, tipo: 'number'},
+    {k: 'data', t: 'Em que dia', v: estado.hoje, tipo: 'date'}],
+    async (v) => {
+      const linhas = [{chave: 'saldo_inicial', valor: num(v.saldo) || 0}, {chave: 'saldo_data', valor: +(v.data || estado.hoje).replace(/-/g, '')}];
+      if (DEMO) { linhas.forEach((l) => (p[l.chave] = l.valor)); return rotear(); }
+      await salvar('parametros', linhas, 'chave'); await recarregar('Saldo atualizado. A previsão recomeça a partir dele.');
+    });
+}
+function definirDia(item) {
+  const fonte = item.chave?.split(':')[0];
+  modalForm(`Em que dia vence: ${item.descricao}?`, [{k: 'dia', t: 'Dia do mês (1 a 31), vale para todos os meses', v: '', tipo: 'number'}], async (v) => {
+    const d = Math.round(num(v.dia)); if (!(d >= 1 && d <= 31)) throw new Error('Dia de 1 a 31.');
+    const g = estado.g, nome = item.chave.split(':')[1];
+    const alvo = fonte === 'fixa' ? ['despesas_fixas', {nome, dia_vence: d}, 'nome'] : fonte === 'equipe' ? ['fornecedores', {nome, dia_paga: d}, 'nome']
+      : fonte === 'cliente' ? ['contratos', {cliente: nome, dia_recebe: d}, 'cliente'] : fonte === 'parcelamento' ? ['parametros', {chave: 'parcelamento_dia', valor: d}, 'chave'] : null;
+    if (!alvo) return gravarLanc(item, {vence: diaDoMes(item.mes || mesCx, d)});
+    if (DEMO) { const t = {despesas_fixas: g.despesas, fornecedores: g.fornecedores, contratos: g.contratos}[alvo[0]]; if (t) Object.assign(t.find((x) => x[alvo[2]] === alvo[1][alvo[2]]) || {}, alvo[1]); else g.parametros.parcelamento_dia = d; return rotear(); }
+    const {error} = await sb.from(alvo[0]).update(alvo[1]).eq(alvo[2], alvo[1][alvo[2]]); if (error) throw error;
+    await recarregar('Dia salvo para os próximos meses.');
+  });
+}
+const diaDoMes = (mes, d) => `${mes}-${String(d).padStart(2, '0')}`;
+async function desfazerPago(item) {
+  if (!confirm(`Voltar "${item.descricao}" para não pago? O comprovante fica guardado.`)) return;
+  try { await gravarLanc(item, {status: 'previsto', valor_pago: null, pago_em: null}); toast('Voltou para previsto.'); } catch (e) { toast(e.message); }
+}
+function telaCaixa() {
+  const g = estado.g; mesCx ||= estado.hoje.slice(0, 7); g.lancamentos ||= [];
+  const {contas, fluxo, adiant, args, saldoData} = caixaDoMes(mesCx);
+  const R = L.retiradasMes({mes: mesCx, contas, ...args, adiant});
+  const lem = L.lembretesCaixa({contas, contratos: args.contratos, hoje: estado.hoje, dias: 2});
+  const abertoE = contas.filter((c) => c.tipo === 'entra' && c.situacao !== 'pago').reduce((t, c) => t + c.valor, 0);
+  const abertoS = contas.filter((c) => c.tipo === 'sai' && c.situacao !== 'pago').reduce((t, c) => t + c.valor, 0);
+  const p = g.parametros || {};
+  const reemb = g.lancamentos.filter((l) => l.categoria === 'reembolso' && l.status === 'pago').reduce((t, l) => t + (+l.valor_pago || +l.valor || 0), 0);
+  const divida = Math.max(0, (+p.divida_cilene || 0) - reemb);
+  const ehMesAtual = mesCx === estado.hoje.slice(0, 7);
+  // Avisos do topo
+  const av = [];
+  if (ehMesAtual) {
+    lem.cobrar.forEach((c) => av.push(['bad', `Cobrar ${nomeCliente(c.pessoa || c.descricao)}: ${brl(c.valor)} era para ter entrado em ${L.fmtData(c.data)}.`]));
+    lem.pagar.forEach((c) => av.push(['bad', `Atrasado: ${c.descricao} · ${brl(c.valor)} venceu em ${L.fmtData(c.data)}.`]));
+    lem.vencendo.forEach((c) => av.push(['warn', `${c.data === estado.hoje ? 'Hoje' : L.fmtData(c.data)}: ${c.tipo === 'entra' ? 'entra' : 'pagar'} ${c.descricao} · ${brl(c.valor)}`]));
+    lem.notas.forEach((n) => av.push(['warn', `Emitir nota de ${nomeCliente(n.cliente)} até ${L.fmtData(n.dia)}.`]));
+  }
+  if (fluxo && fluxo.menor && fluxo.menor.saldo < 0) av.unshift(['bad', `O caixa fica negativo: ${brl(fluxo.menor.saldo)} em ${L.fmtData(fluxo.menor.dia)}. Segure saídas até lá ou cobre antes.`]);
+  else if (fluxo && fluxo.menor && fluxo.menor.saldo < 1500) av.unshift(['warn', `Ponto de aperto: o saldo cai para ${brl(fluxo.menor.saldo)} em ${L.fmtData(fluxo.menor.dia)}.`]);
+  R.filter((s) => s.passou).forEach((s) => av.push(['bad', `${s.nome} já tirou ${brl(s.tirou)} este mês, ${brl(s.passou)} acima do combinado. Vira adiantamento no mês que vem.`]));
+  const semDia = contas.filter((c) => !c.data && c.situacao !== 'pago');
+  // Linhas por dia
+  const grupos = []; for (const c of contas) { const k = c.data || 'sem'; let gr = grupos.find((x) => x.k === k); if (!gr) grupos.push(gr = {k, itens: []}); gr.itens.push(c); }
+  const saldoNoDia = (d) => fluxo?.dias.find((x) => x.dia === d)?.saldo;
+  const ST = {pago: ['ok', 'Pago'], atrasado: ['bad', 'Atrasado'], previsto: ['', 'Previsto']};
+  const linha = (c) => h('div', {class: 'cx-l ' + c.situacao},
+    h('span', {class: 'cx-sinal ' + c.tipo}, c.tipo === 'entra' ? '+' : '−'),
+    h('div', {class: 'cx-desc'}, h('b', {}, c.categoria === 'cliente' ? nomeCliente(c.descricao) : c.descricao),
+      h('div', {class: 'muted f'}, CAT_CX[c.categoria] || c.categoria, c.conta === 'mei' ? ' · cai no MEI, transferir para a MZen' : '', c.situacao === 'pago' && c.pago_em ? ` · ${c.tipo === 'entra' ? 'recebido' : 'pago'} em ${L.fmtData(c.pago_em)}` : '')),
+    h('b', {class: 'num cx-v ' + c.tipo}, brl(c.valor)),
+    h('span', {class: 'tag ' + ST[c.situacao][0]}, ST[c.situacao][1]),
+    h('div', {class: 'cx-acoes'},
+      c.situacao === 'pago'
+        ? [c.comprovante ? h('button', {class: 'btn sec pq', onclick: () => abrirComprovante(c.comprovante)}, ic('file-text', 13), 'Comprovante') : null,
+          h('button', {class: 'link', onclick: () => desfazerPago(c)}, 'Desfazer')]
+        : [h('button', {class: 'btn pq', onclick: () => marcarPago(c, R)}, ic('check', 13), c.tipo === 'entra' ? 'Recebi' : 'Paguei'),
+          !c.data ? h('button', {class: 'btn sec pq', onclick: () => definirDia(c)}, 'Definir dia') : null,
+          h('button', {class: 'ic-btn', title: 'Editar valor ou data', 'aria-label': 'Editar', onclick: () => editarConta(c)}, ic('pencil', 14))]));
+  const max = Math.max(1, ...(fluxo?.dias || []).map((d) => Math.abs(d.saldo)));
+  return casca('Caixa', 'Contas a pagar e a receber da MZen. Uma conta só fica paga com o comprovante anexado.', [botaoOlho(),
+      h('button', {class: 'btn sec', onclick: atualizarSaldo}, ic('wallet', 14), 'Atualizar saldo'),
+      h('button', {class: 'btn', onclick: () => novoLanc({}, R)}, ic('plus', 14), 'Lançamento')],
+    h('div', {class: 'vistas-linha'},
+      h('div', {class: 'mes-nav'}, h('button', {class: 'ic-btn', 'aria-label': 'Mês anterior', onclick: () => { mesCx = L.somaMesL(mesCx, -1); rotear(); }}, ic('chevron-left')),
+        h('b', {}, nomeMes(mesCx)), h('button', {class: 'ic-btn', 'aria-label': 'Próximo mês', onclick: () => { mesCx = L.somaMesL(mesCx, 1); rotear(); }}, ic('chevron-right'))),
+      h('span', {class: 'resumo'}, saldoData ? `Saldo informado: ${brl(p.saldo_inicial)} em ${L.fmtData(saldoData)}` : 'Informe o saldo da conta para ver a previsão')),
+    av.length ? h('div', {class: 'card cx-avisos'}, av.slice(0, 12).map(([t, x]) => h('div', {class: 'cx-av ' + t}, ic(t === 'bad' ? 'circle-alert' : 'bell', 15), h('span', {}, x)))) : null,
+    h('div', {class: 'grid g4'},
+      kpiX(fluxo ? 'Saldo previsto no fim do mês' : 'Saldo', fluxo ? brl(fluxo.final) : '—', {nota: fluxo ? `partindo de ${brl(fluxo.dias[0] ? fluxo.dias[0].saldo - fluxo.dias[0].entra + fluxo.dias[0].sai : 0)} em ${L.fmtData(fluxo.de)}` : 'mês antes do saldo informado', cor: fluxo && fluxo.final < 0 ? 'var(--bad)' : 'var(--ok)', cls: fluxo && fluxo.final < 0 ? 'bad' : ''}),
+      kpiX('Menor saldo do mês', fluxo?.menor ? brl(fluxo.menor.saldo) : '—', {nota: fluxo?.menor ? `em ${L.fmtData(fluxo.menor.dia)}` : '', cor: fluxo?.menor?.saldo < 1500 ? 'var(--warn)' : 'var(--line)', cls: fluxo?.menor?.saldo < 0 ? 'bad' : ''}),
+      kpiX('Ainda vai entrar', brl(abertoE), {nota: `${contas.filter((c) => c.tipo === 'entra' && c.situacao !== 'pago').length} recebimentos`, cor: 'var(--azul)'}),
+      kpiX('Ainda vai sair', brl(abertoS), {nota: `${contas.filter((c) => c.tipo === 'sai' && c.situacao !== 'pago').length} pagamentos`, cor: 'var(--muted2)'})),
+    fluxo ? h('div', {class: 'card sec'}, h('h2', {}, 'Saldo dia a dia'), h('div', {class: 'sub'}, 'Barra vermelha: dia em que o caixa fica abaixo de R$ 1.500'),
+      h('div', {class: 'cx-dias'}, fluxo.dias.map((d) => h('div', {class: 'cx-d' + (d.saldo < 1500 ? ' baixo' : '') + (d.dia === estado.hoje ? ' hoje' : ''), title: `${L.fmtData(d.dia)}: ${brl(d.saldo)}`},
+        h('i', {style: {height: Math.max(3, Math.round((60 * Math.abs(d.saldo)) / max)) + 'px'}}), h('small', {}, d.dia.slice(8)))))) : null,
+    h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('h2', {}, 'Retiradas dos sócios'), h('div', {class: 'sub'}, 'Combinado: metade no dia 10 e metade no dia 26. O que passar vira adiantamento do mês seguinte.'),
+        R.map((s) => h('div', {class: 'cx-socio'},
+          h('div', {class: 'cx-sl'}, h('b', {}, s.nome), h('span', {class: 'num'}, `${brl(s.tirou)} de ${brl(s.combinadoMes)}`)),
+          h('div', {class: 'cx-sbar'}, h('i', {class: s.passou ? 'bad' : '', style: {width: Math.min(100, s.combinadoMes ? (100 * s.tirou) / s.combinadoMes : 0) + '%'}})),
+          h('div', {class: 'muted f'}, s.passou ? h('span', {class: 'bad'}, `Passou ${brl(s.passou)} do combinado`) : `Falta ${brl(s.falta)}`, s.desconto ? ` · ${brl(s.desconto)} descontado do adiantamento do mês passado` : ''),
+          h('button', {class: 'btn sec pq', onclick: () => novoLanc({categoria: 'retirada', pessoa: s.nome}, R)}, ic('plus', 13), 'Registrar retirada')))),
+      h('div', {class: 'card'}, h('h2', {}, 'A MZen deve à Cilene'), h('div', {class: 'sub'}, 'Despesas que você pagou do seu bolso'),
+        h('div', {class: 'cx-divida'}, h('b', {class: 'num'}, brl(divida)), h('span', {class: 'muted f'}, `de ${brl(p.divida_cilene)}${reemb ? ` · já devolvido ${brl(reemb)}` : ''}`)),
+        divida ? h('button', {class: 'btn sec pq', onclick: () => novoLanc({categoria: 'reembolso'}, R)}, ic('plus', 13), 'Registrar reembolso') : h('p', {class: 'ok'}, 'Quitado.'),
+        semDia.length ? [h('div', {class: 'exec-sec'}, 'Contas sem dia de vencimento'), h('p', {class: 'muted f'}, `Estão contadas no último dia do mês (${brl(semDia.filter((c) => c.tipo === 'sai').reduce((t, c) => t + c.valor, 0))} de saída). Defina o dia para a previsão ficar certa.`),
+          semDia.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.categoria === 'cliente' ? nomeCliente(c.descricao) : c.descricao), h('div', {class: 'muted f'}, brl(c.valor))), h('button', {class: 'btn sec pq', onclick: () => definirDia(c)}, 'Definir dia')))] : null)),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Calendário do mês'), h('div', {class: 'sub'}, 'O que entra e o que sai, dia a dia, com o saldo previsto ao fim de cada dia'),
+      fluxo?.antes.length ? h('div', {class: 'cx-antes'}, h('b', {}, 'Antes do saldo informado, sem comprovante: '), 'confira se já entrou ou saiu.') : null,
+      grupos.map((gr) => h('div', {class: 'cx-dia' + (gr.k === estado.hoje ? ' hoje' : '')},
+        h('div', {class: 'cx-dcab'}, h('b', {}, gr.k === 'sem' ? 'Sem dia definido' : `${L.fmtData(gr.k)}${gr.k === estado.hoje ? ' · hoje' : ''}`),
+          gr.k !== 'sem' && saldoNoDia(gr.k) != null ? h('span', {class: 'num ' + (saldoNoDia(gr.k) < 0 ? 'bad' : saldoNoDia(gr.k) < 1500 ? 'warn' : '')}, `saldo ${brl(saldoNoDia(gr.k))}`) : null),
+        gr.itens.map(linha))),
+      contas.length ? null : h('p', {class: 'vazio'}, 'Nenhuma conta neste mês.')));
+}
+
 // ---------- Vídeos: previsão da nota da HCX (cobrada por vídeo) e andamento dos vídeos de todos os clientes ----------
 // Clientes avulsos/freela que pagam por vídeo entregue: marcados em clientes.por_video (HCX vem marcado)
 const porVideo = () => { const xs = estado.clientes.filter((c) => c.por_video).map((c) => c.nome); return xs.length || estado.clientes.some((c) => 'por_video' in c) ? xs : ['HCX']; };
@@ -2563,7 +2793,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/caixa': telaCaixa, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);

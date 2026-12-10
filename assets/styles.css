@@ -819,3 +819,44 @@ pre.texto-peca{white-space:pre-wrap;font-family:inherit;font-size:14px;line-heig
 /* arrastar no calendário */
 .sw-card[draggable],.mc-chip[draggable]{cursor:grab} .arrastando{opacity:.45}
 .sw-dia.drop,.mc-dia.drop{outline:2px dashed var(--roxo);outline-offset:-2px;background:#F7F2FF}
+
+/* ---------- Caixa: contas a pagar e a receber ---------- */
+.cx-avisos{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.cx-av{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:1.4}
+.cx-av.bad{color:var(--bad)} .cx-av.warn{color:#8A5A00}
+.cx-av svg{flex:none;margin-top:2px}
+.cx-dias{display:flex;align-items:flex-end;gap:3px;height:86px;margin-top:10px;overflow-x:auto}
+.cx-d{flex:1;min-width:14px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px}
+.cx-d i{display:block;width:100%;background:var(--azul);border-radius:3px 3px 0 0}
+.cx-d.baixo i{background:var(--bad)} .cx-d.hoje small{color:var(--roxo);font-weight:700}
+.cx-d small{font-size:10px;color:var(--muted)}
+.cx-socio{padding:12px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.cx-socio:first-of-type{border-top:0}
+.cx-socio .btn{align-self:flex-start}
+.cx-sl{display:flex;justify-content:space-between;gap:10px}
+.cx-sbar{height:8px;background:var(--line);border-radius:6px;overflow:hidden}
+.cx-sbar i{display:block;height:100%;background:var(--ok)} .cx-sbar i.bad{background:var(--bad)}
+.cx-socio .bad,.cx-dcab .bad{color:var(--bad)}
+.cx-divida{display:flex;align-items:baseline;gap:10px;margin:8px 0 10px}
+.cx-divida b{font-size:26px}
+.cx-dia{border-top:1px solid var(--line);padding:10px 0}
+.cx-dia.hoje{background:color-mix(in srgb,var(--roxo) 5%,transparent);border-radius:8px;padding:10px 8px}
+.cx-dcab{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px}
+.cx-dcab .warn{color:#8A5A00}
+.cx-l{display:grid;grid-template-columns:20px minmax(0,1fr) auto auto auto;gap:10px;align-items:center;padding:6px 0}
+.cx-l.pago .cx-desc b{color:var(--muted)}
+.cx-sinal{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px}
+.cx-sinal.entra{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.cx-sinal.sai{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)}
+.cx-v.entra{color:var(--ok)}
+.cx-acoes{display:flex;gap:6px;align-items:center;justify-content:flex-end;min-width:150px}
+.btn.pq{padding:5px 10px;font-size:13px;min-height:0;display:inline-flex;gap:6px;align-items:center}
+.cx-anexo{display:flex;gap:10px;align-items:center;border:1.5px dashed var(--line);border-radius:10px;padding:12px;margin-top:12px;cursor:pointer}
+.cx-anexo.ok{border-color:var(--ok);border-style:solid}
+.cx-aviso-modal{color:#8A5A00;font-size:13px;margin-top:10px;line-height:1.4}
+.cx-aviso-modal:empty{display:none}
+.cx-antes{font-size:13px;color:#8A5A00;margin:6px 0}
+@media (max-width:860px){
+  .cx-l{grid-template-columns:20px minmax(0,1fr) auto;row-gap:4px}
+  .cx-l .tag{grid-column:2;justify-self:start} .cx-acoes{grid-column:2 / 4;justify-content:flex-start;min-width:0}
+}
