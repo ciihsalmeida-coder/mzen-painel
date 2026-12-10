@@ -1462,7 +1462,7 @@ async function gerarLinkReal(cliente, corpo) {
     if (corpo.ids) { const ids = new Set(corpo.ids); for (const p of estado.calendario) if (ids.has(p.id)) { p.grupo = corpo.titulo || 'Link separado'; if (p.status === 'rascunho') p.status = 'enviado'; } }
     if (!j.pecas) return toast(`Nenhuma peça da ${nomeCliente(cliente)} esperando aprovação.`);
     const cli = estado.clientes.find((x) => x.nome === cliente);
-    const texto = `Olá! Tem ${j.pecas} ${j.pecas === 1 ? 'peça' : 'peças'} da ${nomeCliente(cliente)} esperando a sua aprovação. É só abrir este link, ver as artes e aprovar ou pedir ajuste:\n${j.url}\n(Sem resposta em 48h úteis, seguem aprovadas.)`;
+    const texto = `Olá! Tem ${j.pecas} ${j.pecas === 1 ? 'peça' : 'peças'} da ${nomeCliente(cliente)} esperando a sua aprovação.${corpo.automatica !== false ? ' Sem resposta em 48h úteis, seguem aprovadas.' : ''}\n\nÉ só abrir o link abaixo, ver as artes e aprovar ou pedir ajuste:\n\n${j.url}`;
     const zap = String(cli?.whatsapp || '').replace(/\D/g, '');
     modalTexto(`Link de aprovação · ${nomeCliente(cliente)}`, `${j.pecas} ${j.pecas === 1 ? 'peça' : 'peças'} no link.${j.semLink ? ` Atenção: ${j.semLink} sem arte para o cliente ver.` : ''} Revise a mensagem e envie.`, texto,
       zap ? h('a', {class: 'btn sec', href: `https://wa.me/${zap.length <= 11 ? '55' + zap : zap}?text=${encodeURIComponent(texto)}`, target: '_blank', rel: 'noopener'}, ic('message', 14), 'Abrir no WhatsApp') : null);
@@ -1775,7 +1775,7 @@ function telaSemana() {
             if (DEMO) return toast('Modo demonstração.');
             try { const r = await chamarApi('/api/link-aprovacao', {cliente: c.nome, periodo: `Semana de ${L.fmtData(p.ini)}`});
               if (!r.pecas) return toast(`Nenhuma peça da ${nomeCliente(c.nome)} esperando aprovação. No Trello, mova os cards para "Aprovação do Cliente" e gere de novo.`);
-              txt.value = txt.value.replace(/\n\nPara aprovar as peças[\s\S]*$/, '') + `\n\nPara aprovar as peças, é só abrir este link: ${r.url}\n(Sem resposta em 48h úteis, seguem aprovadas.)`;
+              txt.value = txt.value.replace(/\n\nPara aprovar as peças[\s\S]*$/, '') + `\n\nPara aprovar as peças (sem resposta em 48h úteis, seguem aprovadas), é só abrir o link abaixo:\n\n${r.url}`;
               toast(`Link incluído: ${r.pecas} ${r.pecas === 1 ? 'peça' : 'peças'} para aprovar.` + (r.semLink ? ` Atenção: ${r.semLink} sem arte para o cliente ver (anexe a imagem no card ou cole o link do Drive).` : '')); } catch (e) { toast(e.message); }
           }}, '🔗 Incluir link de aprovação')));
     })),

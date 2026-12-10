@@ -19,7 +19,8 @@ async function comMidias(posts, token) {
 export default async function handler(req, res) {
   try {
     if (req.method === 'GET') {
-      const t = new URL(req.url, 'http://x').searchParams.get('t');
+      const t0 = new URL(req.url, 'http://x').searchParams.get('t') || '';
+      const t = (t0.match(/[A-Za-z0-9_-]{20,}/) || [t0])[0];
       const link = await linkValido(t);
       if (!link) return json(res, 404, {erro: 'Link inválido ou desativado.'});
       const [cli] = await db(`clientes?nome=eq.${encodeURIComponent(link.cliente)}&select=nome,nome_exibicao,estrategia`);

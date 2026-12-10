@@ -1,7 +1,7 @@
 // Página de aprovação do calendário pelo cliente (sem login, pelo link com token)
 import {icone} from './icones.js';
 const q = new URLSearchParams(location.search);
-const DEMO = q.has('demo'), TOKEN = q.get('t');
+const DEMO = q.has('demo'), TOKEN = ((q.get('t') || '').match(/[A-Za-z0-9_-]{20,}/) || [q.get('t')])[0];
 const h = (tag, attrs = {}, ...filhos) => {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {

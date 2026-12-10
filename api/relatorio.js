@@ -4,7 +4,8 @@ import {montarRelatorio} from './_relatorio.js';
 
 export default async function handler(req, res) {
   try {
-    const t = new URL(req.url, 'http://x').searchParams.get('t');
+    const t0 = new URL(req.url, 'http://x').searchParams.get('t') || '';
+    const t = (t0.match(/[A-Za-z0-9_-]{20,}/) || [t0])[0];
     if (!t || !/^[A-Za-z0-9_-]{20,80}$/.test(t)) return json(res, 404, {erro: 'Link inválido'});
     const [link] = await db(`links_aprovacao?token=eq.${t}&ativo=eq.true&select=cliente`);
     if (!link) return json(res, 404, {erro: 'Link inválido ou desativado'});
