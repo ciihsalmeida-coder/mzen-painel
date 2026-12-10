@@ -2238,10 +2238,16 @@ function telaCaixa() {
 let mesCt = null;
 const contasCt = (mes) => caixaDoMes(mes).contas;
 function registrarNota(n) {
-  modalForm(`Nota de ${nomeCliente(n.cliente)}`, [
+  modalCaixa(`Nota de ${nomeCliente(n.cliente)}`, [
     {k: 'numero', t: 'Número da nota', v: '', ph: 'ex.: 1234'},
     {k: 'em', t: 'Emitida em', v: estado.hoje, tipo: 'date'}],
-    async (v) => { if (!v.numero) throw new Error('Coloque o número da nota.'); await gravarLanc(n.item, {nota_numero: v.numero, nota_em: v.em || estado.hoje}); toast('Nota registrada.'); });
+    {obrigatorio: false, aviso: 'Anexe o PDF da nota se quiser (opcional). Ele vai junto no fechamento do Eduardo.'},
+    async (v, arq) => {
+      if (!v.numero) throw new Error('Coloque o número da nota.');
+      const extra = {nota_numero: v.numero, nota_em: v.em || estado.hoje};
+      if (arq) extra.anexo = await subirComprovante(arq, n.item.mes || mesCt);
+      await gravarLanc(n.item, extra); toast('Nota registrada.');
+    });
 }
 async function semNota(n) {
   if (!confirm(`${nomeCliente(n.cliente)} não recebe nota neste mês (ex.: invoice em dólar)?`)) return;
@@ -2250,14 +2256,87 @@ async function semNota(n) {
 const csv = (linhas) => linhas.map((l) => l.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
 function baixarFechamento(mes, contas) {
   const pagos = contas.filter((c) => c.situacao === 'pago');
-  const linhas = [['Data', 'Tipo', 'Categoria', 'Descrição', 'Cliente/Pessoa', 'Valor', 'Nota fiscal', 'Comprovante', 'Conta'],
+  const linhas = [['Data', 'Tipo', 'Categoria', 'Descrição', 'Cliente/Pessoa', 'Valor', 'Nota fiscal', 'Comprovante', 'Conta', 'Guia/PDF da nota'],
     ...pagos.map((c) => [L.fmtData(c.data) + '/' + String(c.data).slice(0, 4), c.tipo === 'entra' ? 'Entrada' : 'Saída', CAT_CX[c.categoria] || c.categoria, c.descricao, c.pessoa || '',
-      String(c.valor.toFixed(2)).replace('.', ','), c.nota_numero || '', c.comprovante ? 'sim' : 'falta', c.conta === 'mei' ? 'MEI' : 'MZen'])];
+      String(c.valor.toFixed(2)).replace('.', ','), c.nota_numero || '', c.comprovante ? 'sim' : 'falta', c.conta === 'mei' ? 'MEI' : 'MZen', c.anexo ? 'sim' : ''])];
   const a = h('a', {href: URL.createObjectURL(new Blob(['﻿' + csv(linhas)], {type: 'text/csv'})), download: `mzen-fechamento-${mes}.csv`}); document.body.append(a); a.click(); a.remove();
 }
+// DAS: o valor estimado vem da alíquota sobre o faturamento do mês anterior; quando o Eduardo manda a guia, o valor dela manda
+function lancarGuia(das) {
+  modalCaixa(`Guia do Simples (DAS) · vence ${L.fmtData(das.vence)}`, [
+    {k: 'valor', t: 'Valor da guia (R$)', v: das.valor_confirmado ? das.valor : '', tipo: 'number', ph: `estimado ${brl(das.valor)}`},
+    {k: 'vence', t: 'Vencimento', v: das.vence || '', tipo: 'date'}],
+    {obrigatorio: false, aviso: 'Anexe o PDF da guia que o Eduardo mandar (opcional). O pagamento continua pedindo o comprovante.'},
+    async (v, arq) => {
+      const valor = num(v.valor); if (!valor) throw new Error('Coloque o valor da guia.');
+      const extra = {valor, vence: v.vence || das.vence, valor_confirmado: true};
+      if (arq) extra.anexo = await subirComprovante(arq, das.mes);
+      await gravarLanc(das, extra); toast('Guia registrada.');
+    });
+}
+function alterarAliquota() {
+  const p = estado.g.parametros;
+  modalForm('Alíquota efetiva do Simples', [{k: 'a', t: 'Alíquota efetiva (%) que o Eduardo informou', v: p.aliquota_simples, tipo: 'number'}], async (v) => {
+    const a = num(v.a); if (!(a > 0 && a < 30)) throw new Error('Alíquota entre 0 e 30%.');
+    if (DEMO) { p.aliquota_simples = a; return rotear(); }
+    await salvar('parametros', [{chave: 'aliquota_simples', valor: a}], 'chave'); await recarregar('Alíquota atualizada. As estimativas da DAS foram recalculadas.');
+  });
+}
+async function marcarEnviado(mes, enviado) {
+  const chave = 'fechamento_' + mes.replace('-', ''), valor = enviado ? +estado.hoje.replace(/-/g, '') : null;
+  if (DEMO) { estado.g.parametros[chave] = valor; return rotear(); }
+  await salvar('parametros', [{chave, valor}], 'chave'); await recarregar(enviado ? 'Fechamento marcado como enviado.' : 'Desmarcado.');
+}
+function blocoDas(mes, contas, contasComp, R) {
+  const das = contas.find((c) => c.categoria === 'imposto'), parc = contas.find((c) => c.categoria === 'parcelamento');
+  const p = estado.g.parametros, comp = L.somaMesL(mes, -1);
+  const fatComp = L.faturamentoMzen(contasComp);
+  const itensComp = contasComp.filter((c) => c.tipo === 'entra' && c.conta !== 'mei' && ['cliente', 'avulso'].includes(c.categoria));
+  const comNota = itensComp.filter((c) => c.nota_numero && c.nota_numero !== 'sem nota');
+  const fatAtual = L.faturamentoMzen(contas), estProx = Math.round(fatAtual * (+p.aliquota_simples || 0) / 100);
+  const ST = (c) => (c.situacao === 'pago' ? ['ok', 'Paga'] : c.situacao === 'atrasado' ? ['bad', 'Atrasada'] : ['', 'A pagar']);
+  const acoes = (c, guia) => h('div', {class: 'cx-acoes'},
+    c.situacao === 'pago' ? [c.comprovante ? h('button', {class: 'btn sec pq', onclick: () => abrirComprovante(c.comprovante)}, ic('file-text', 13), 'Comprovante') : null]
+      : [guia ? h('button', {class: 'btn sec pq', onclick: () => lancarGuia(c)}, ic('upload', 13), c.valor_confirmado ? 'Corrigir guia' : 'Lançar a guia') : null,
+        !c.data ? h('button', {class: 'btn sec pq', onclick: () => definirDia(c)}, 'Definir dia') : null,
+        h('button', {class: 'btn pq', onclick: () => marcarPago(c, R)}, ic('check', 13), 'Paguei')],
+    c.anexo ? h('button', {class: 'link', onclick: () => abrirComprovante(c.anexo)}, 'Ver guia') : null);
+  return h('div', {class: 'card sec'}, h('h2', {}, 'Impostos do mês'),
+    h('div', {class: 'sub'}, `Simples Nacional (DAS) e parcelamento. Alíquota efetiva: ${g_aliq()}% `, h('button', {class: 'link', onclick: alterarAliquota}, 'alterar')),
+    das ? h('div', {class: 'das-box'},
+      h('div', {class: 'cx-l ' + das.situacao}, h('span', {class: 'cx-sinal sai'}, '−'),
+        h('div', {class: 'cx-desc'}, h('b', {}, `DAS de ${nomeMes(mes).split(' ')[0].toLowerCase()} · competência ${nomeMes(comp).toLowerCase()}`),
+          h('div', {class: 'muted f'}, `vence ${L.fmtData(das.vence)} · ${das.valor_confirmado ? 'valor da guia' : 'estimado'}${das.situacao === 'pago' && das.pago_em ? ` · paga em ${L.fmtData(das.pago_em)}` : ''}`)),
+        h('b', {class: 'num'}, brl(das.valor)), h('span', {class: 'tag ' + ST(das)[0]}, ST(das)[1]), acoes(das, true)),
+      h('div', {class: 'das-calc'},
+        h('div', {}, h('small', {}, `Faturamento de ${nomeMes(comp).split(' ')[0].toLowerCase()}`), h('b', {class: 'num'}, brl(fatComp))),
+        h('div', {}, h('small', {}, 'Alíquota efetiva'), h('b', {}, g_aliq() + '%')),
+        h('div', {}, h('small', {}, 'Estimativa'), h('b', {class: 'num'}, brl(Math.round(fatComp * (+p.aliquota_simples || 0) / 100)))),
+        h('div', {}, h('small', {}, 'Notas registradas'), h('b', {}, `${comNota.length} de ${itensComp.length}`))),
+      !das.valor_confirmado && das.situacao !== 'pago' ? h('p', {class: 'muted f'}, 'O valor certo é o da guia que o Eduardo calcula. Quando ela chegar, clique em "Lançar a guia".') : null) : h('p', {class: 'muted'}, 'Sem alíquota cadastrada: clique em alterar.'),
+    parc ? h('div', {class: 'cx-l ' + parc.situacao}, h('span', {class: 'cx-sinal sai'}, '−'),
+      h('div', {class: 'cx-desc'}, h('b', {}, 'Parcelamento tributário'), h('div', {class: 'muted f'}, `${parc.vence ? 'vence ' + L.fmtData(parc.vence) : 'sem dia de vencimento'} · 60 parcelas, até 2031`)),
+      h('b', {class: 'num'}, brl(parc.valor)), h('span', {class: 'tag ' + ST(parc)[0]}, ST(parc)[1]), acoes(parc, false)) : null,
+    h('div', {class: 'das-prox'}, ic('calendar', 14), h('span', {}, `Próxima DAS (${nomeMes(L.somaMesL(mes, 1)).split(' ')[0].toLowerCase()}, sobre ${nomeMes(mes).split(' ')[0].toLowerCase()}): faturamento previsto ${brl(fatAtual)}, estimativa `, h('b', {class: 'num'}, brl(estProx)))));
+}
+function blocoFechamentoCt(mes, contas, pend) {
+  const p = estado.g.parametros, enviado = p['fechamento_' + mes.replace('-', '')];
+  const pagos = contas.filter((c) => c.situacao === 'pago');
+  const das = contas.find((c) => c.categoria === 'imposto');
+  const itens = [
+    ['Notas do mês registradas', !pend.length, pend.length ? `${pend.length} sem número` : 'tudo certo'],
+    ['DAS paga com comprovante', das && das.situacao === 'pago' && !!das.comprovante, das ? (das.situacao === 'pago' ? (das.comprovante ? 'paga' : 'falta o comprovante') : `vence ${L.fmtData(das.vence)}`) : '—'],
+    ['Comprovantes de tudo que foi pago', pagos.every((c) => c.comprovante), `${pagos.filter((c) => !c.comprovante).length} faltando`],
+    ['Planilha enviada ao Eduardo', !!enviado, enviado ? `em ${L.fmtData(String(enviado).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'))}` : 'ainda não']];
+  return h('div', {class: 'checklist-fech'}, itens.map(([t, ok, sub]) => h('div', {class: 'chk ' + (ok ? 'ok' : '')}, ic(ok ? 'circle-check' : 'clock', 14), h('span', {}, t), h('small', {}, sub))),
+    h('div', {style: {display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px'}},
+      h('button', {class: 'btn sec pq', onclick: () => baixarFechamento(mes, contas)}, ic('file-text', 13), 'Baixar planilha'),
+      h('button', {class: 'btn sec pq', onclick: () => marcarEnviado(mes, !enviado)}, enviado ? 'Desmarcar envio' : 'Marquei como enviado')));
+}
+
 function telaContabil() {
   mesCt ||= estado.hoje.slice(0, 7);
-  const contas = contasCt(mesCt), prox = contasCt(L.somaMesL(mesCt, 1));
+  const contas = contasCt(mesCt), prox = contasCt(L.somaMesL(mesCt, 1)), comp = contasCt(L.somaMesL(mesCt, -1));
   const fim = mesCt + '-31';
   const pend = L.notasPendentes([...contas, ...prox], estado.hoje).filter((n) => n.dia <= fim && (n.dia >= mesCt + '-01' || n.atrasada));
   const emitidas = [...contas, ...prox].filter((c) => c.nota_numero && String(c.nota_em || '').slice(0, 7) === mesCt);
@@ -2277,6 +2356,7 @@ function telaContabil() {
       kpiX('Notas emitidas', emitidas.filter((c) => c.nota_numero !== 'sem nota').length, {nota: 'com data de emissão no mês', cor: 'var(--ok)'}),
       kpiX('Faturamento da MZen', brl(fat), {nota: das ? `base do DAS de ${nomeMes(L.somaMesL(mesCt, 1)).split(' ')[0].toLowerCase()}` : '', cor: 'var(--roxo)'}),
       kpiX('Pendências do fechamento', semComp.length + recebSemNota.length, {nota: `${semComp.length} sem comprovante · ${recebSemNota.length} recebidos sem nota`, cor: semComp.length + recebSemNota.length ? 'var(--warn)' : 'var(--ok)'})),
+    blocoDas(mesCt, contas, comp, []),
     h('div', {class: 'card sec'}, h('h2', {}, 'Notas a emitir'), h('div', {class: 'sub'}, 'Pelo dia da nota de cada contrato. Registre o número quando emitir; o lembrete para.'),
       pend.length ? pend.map((n) => h('div', {class: 'cx-l ' + (n.atrasada ? 'atrasado' : '')},
         h('span', {class: 'cx-sinal entra'}, ic('file-text', 12)),
@@ -2290,11 +2370,11 @@ function telaContabil() {
           h('div', {class: 'muted f'}, c.nota_numero === 'sem nota' ? 'sem nota (invoice/recibo)' : `nº ${c.nota_numero} · ${L.fmtData(c.nota_em)} · ${c.situacao === 'pago' ? 'já recebido' : 'aguardando pagamento'}`)),
           h('b', {class: 'num'}, brl(c.valor)))) : h('p', {class: 'muted'}, 'Nenhuma nota registrada neste mês.')),
       h('div', {class: 'card'}, h('h2', {}, 'Fechamento para o Eduardo'), h('div', {class: 'sub'}, 'Tudo que entrou e saiu no mês, com nota e comprovante. Baixe a planilha e mande junto com os comprovantes.'),
+        blocoFechamentoCt(mesCt, contas, pend.filter((n) => n.dia <= fim && n.dia >= mesCt + '-01' || n.atrasada)),
         h('div', {class: 'fluxo-fin'},
           h('div', {class: 'fl ent'}, h('span', {}, 'Entradas recebidas', h('small', {}, `${pagos.filter((c) => c.tipo === 'entra').length} lançamentos`)), h('b', {class: 'num'}, brl(pagos.filter((c) => c.tipo === 'entra').reduce((t, c) => t + c.valor, 0)))),
           h('div', {class: 'fl sai'}, h('span', {}, 'Saídas pagas', h('small', {}, `${pagos.filter((c) => c.tipo === 'sai').length} lançamentos`)), h('b', {class: 'num'}, brl(pagos.filter((c) => c.tipo === 'sai').reduce((t, c) => t + c.valor, 0)))),
-          das ? h('div', {class: 'fl sai'}, h('span', {}, 'Guia do Simples (DAS)', h('small', {}, das.situacao === 'pago' ? 'paga' : `estimada · ${g_aliq()}% sobre o faturamento do mês anterior`)), h('b', {class: 'num'}, brl(das.valor))) : null),
-        das && das.situacao !== 'pago' ? h('button', {class: 'btn sec pq', style: {marginTop: '8px'}, onclick: () => editarConta(das)}, ic('pencil', 13), 'Colocar o valor da guia que o Eduardo mandar') : null,
+          null),
         semComp.length || recebSemNota.length ? [h('div', {class: 'exec-sec'}, 'Falta para fechar'),
           ...semComp.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.descricao), h('div', {class: 'muted f'}, `${L.fmtData(c.data)} · ${brl(c.valor)} · sem comprovante`)), h('button', {class: 'btn sec pq', onclick: () => anexarDepois(c)}, ic('upload', 13), 'Anexar'))),
           ...recebSemNota.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao), h('div', {class: 'muted f'}, `${L.fmtData(c.data)} · ${brl(c.valor)} · recebido sem número de nota`)),
