@@ -122,3 +122,43 @@ test('caixa: contrato cancelando para depois do mês do fim', () => {
   assert.equal(contasDoMes({mes: '2026-12', contratos: ct}).length, 1);
   assert.equal(contasDoMes({mes: '2027-01', contratos: ct}).length, 0);
 });
+
+// ---------- Conciliação bancária ----------
+import {lerExtrato, sugerirConciliacao, chaveLinha} from '../assets/logic.js';
+const CSV_INTER = ` Extrato Conta Corrente 
+Conta ;450647692
+Período ;02/12/2026 a 06/12/2026
+Saldo ;2.814,14
+
+Data Lançamento;Histórico;Descrição;Valor;Saldo
+06/12/2026;Pix enviado ;Rafael Octavio De Almeida;-50,00;13.474,57
+04/12/2026;Pix recebido;Brachmann Worldwide Logistics Ltda;9.450,00;14.304,57
+03/12/2026;Pagamento de Título;CENTRAL INTERC VIAGENS LTDA;-1.116,46;5.135,57
+`;
+test('extrato: lê o CSV do Inter com valores em real', () => {
+  const e = lerExtrato(CSV_INTER, 'Extrato.csv');
+  assert.equal(e.banco, 'Inter');
+  assert.equal(e.linhas.length, 3);
+  assert.deepEqual(e.linhas[1], {data: '2026-12-04', historico: 'Pix recebido', descricao: 'Brachmann Worldwide Logistics Ltda', valor: 9450, saldo: 14304.57});
+  assert.equal(e.saldoFinal, 13474.57);
+  assert.notEqual(chaveLinha('Inter', e.linhas[0]), chaveLinha('Inter', e.linhas[2]));
+});
+test('extrato: lê OFX', () => {
+  const ofx = '<OFX><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261208120000<TRNAMT>-2500.00<MEMO>PIX TOM EDITOR</STMTTRN></BANKTRANLIST><LEDGERBAL><BALAMT>7600.00</LEDGERBAL></OFX>';
+  const e = lerExtrato(ofx, 'btg.ofx');
+  assert.equal(e.banco, 'BTG'); assert.equal(e.linhas[0].valor, -2500); assert.equal(e.linhas[0].data, '2026-12-08'); assert.equal(e.saldoFinal, 7600);
+});
+test('extrato: acha o lançamento pelo valor e data; palpita retirada de sócio e transferência', () => {
+  const contas = [{chave: 'job:1', tipo: 'entra', valor: 9450, data: '2026-12-03', pessoa: 'BRACHMANN', situacao: 'atrasado'}, {chave: 'x', tipo: 'entra', valor: 9450, data: '2026-12-20', situacao: 'previsto'}];
+  assert.equal(sugerirConciliacao({data: '2026-12-04', valor: 9450, descricao: 'Brachmann Worldwide'}, contas).par.chave, 'job:1');
+  assert.deepEqual(sugerirConciliacao({data: '2026-12-06', valor: -50, descricao: 'Rafael Octavio De Almeida'}, [], {socios: ['Rafael', 'Cilene']}).palpite, {acao: 'criar', categoria: 'retirada', pessoa: 'Rafael'});
+  assert.equal(sugerirConciliacao({data: '2026-12-06', valor: -3000, descricao: 'Aplicação porquinho'}, []).palpite.acao, 'ignorar');
+});
+test('extrato: pix que já estão somados num lançamento único se juntam a ele (não duplica a retirada)', () => {
+  const viagem = {id: 7, tipo: 'sai', categoria: 'retirada', pessoa: 'Rafael', valor: 1321.84, valor_pago: 1321.84, data: '2026-12-06', situacao: 'pago', descricao: 'Viagem a Goiânia', observacoes: 'Pagos direto pelo Inter à Igreja Videira'};
+  const s1 = sugerirConciliacao({data: '2026-12-04', valor: -250, descricao: 'Rafael Octavio De Almeida'}, [viagem], {socios: ['Rafael']});
+  assert.equal(s1.par.id, 7); assert.equal(s1.par.juntar, true);
+  assert.equal(sugerirConciliacao({data: '2026-12-05', valor: -80, descricao: 'Igreja Videira Sao Paulo'}, [viagem]).par.id, 7);
+  // sem saldo livre no lançamento: volta a sugerir criar a retirada
+  assert.equal(sugerirConciliacao({data: '2026-12-04', valor: -250, descricao: 'Rafael Octavio'}, [viagem], {socios: ['Rafael'], ligados: {7: 1200}}).par, null);
+});

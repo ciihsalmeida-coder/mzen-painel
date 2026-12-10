@@ -70,9 +70,9 @@ async function carregarDados() {
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
     if (souGestao()) {
       const t = (n, q) => tudo(n, q).catch(() => []);
-      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus, videos, precos, lancamentos] = await Promise.all([
-        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus'), t('videos_nota'), t('precos_cliente'), t('lancamentos')]);
-      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, videos, lancamentos, precos: Object.fromEntries(precos.map((x) => [x.cliente, x.precos_video || {}])), parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
+      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus, videos, precos, lancamentos, extrato] = await Promise.all([
+        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus'), t('videos_nota'), t('precos_cliente'), t('lancamentos'), t('extrato_linhas')]);
+      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, videos, lancamentos, extrato, precos: Object.fromEntries(precos.map((x) => [x.cliente, x.precos_video || {}])), parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
     }
   }
   estado.cp = L.comPrazo(estado.cards);
@@ -132,12 +132,12 @@ const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada d
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
-const MENU_GESTAO = [['#/caixa', 'Caixa', 'dollar'], ['#/contabil', 'Contábil', 'file-text'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
+const MENU_GESTAO = [['#/saude', 'Saúde financeira', 'heart'], ['#/caixa', 'Caixa', 'dollar'], ['#/contabil', 'Contábil', 'file-text'], ['#/banco', 'Conciliação bancária', 'check-check'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Financeiro', 'wallet'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
 const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
-  '#/caixa': 'Gestão', '#/contabil': 'Gestão', '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
+  '#/saude': 'Gestão', '#/caixa': 'Gestão', '#/contabil': 'Gestão', '#/banco': 'Gestão', '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 const avatar = (nome, cls = '') => h('span', {class: 'av ' + cls, title: nome}, iniciais(nome));
 const sideMini = () => localStorage.getItem('sideMini') === '1';
@@ -2203,12 +2203,20 @@ function telaCaixa() {
       h('div', {class: 'mes-nav'}, h('button', {class: 'ic-btn', 'aria-label': 'Mês anterior', onclick: () => { mesCx = L.somaMesL(mesCx, -1); rotear(); }}, ic('chevron-left')),
         h('b', {}, nomeMes(mesCx)), h('button', {class: 'ic-btn', 'aria-label': 'Próximo mês', onclick: () => { mesCx = L.somaMesL(mesCx, 1); rotear(); }}, ic('chevron-right'))),
       h('span', {class: 'resumo'}, historico ? 'Mês antes do Caixa: aparece só o que foi lançado' : saldoData ? `Saldo informado em ${L.fmtData(saldoData)}: ${brl(p.saldo_inicial)}` + (p.saldo_btg != null ? ` no Inter (dia a dia) · guardado ${brl(guardado())} (BTG ${brl(p.saldo_btg)} + porquinho ${brl(p.saldo_porquinho || 0)})` : '') : 'Informe o saldo da conta para ver a previsão')),
+    (() => { // o dinheiro todo da MZen: Inter + guardado, até o fim do mês
+      if (!fluxo || historico) return null;
+      const q = quantoGuardar(mesCx, fluxo), tem = (fluxo.dias[0] ? fluxo.dias[0].saldo - fluxo.dias[0].entra + fluxo.dias[0].sai : 0) + guardado();
+      const fica = fluxo.final + guardado(), prox = nomeMes(L.somaMesL(mesCx, 1)).split(' ')[0].toLowerCase();
+      const pode = Math.max(0, Math.floor((fica - q.colchao) / 100) * 100);
+      return h('div', {class: 'card dinh'},
+        h('div', {}, h('small', {}, `Tem ${ehMesAtual ? 'hoje' : 'no início'}`), h('b', {class: 'num'}, brl(tem)), h('div', {class: 'op'}, 'Inter + guardado')),
+        h('div', {}, h('small', {}, 'Ainda entra'), h('b', {class: 'num'}, '+ ' + brl(abertoE)), h('div', {class: 'op'}, `${frente.filter((c) => c.tipo === 'entra').length} recebimentos`)),
+        h('div', {}, h('small', {}, 'Ainda sai'), h('b', {class: 'num'}, '− ' + brl(abertoS)), h('div', {class: 'op'}, `${frente.filter((c) => c.tipo === 'sai').length} pagamentos`)),
+        h('div', {class: 'fim' + (fica < 0 ? ' neg' : '')}, h('small', {}, 'Fica no fim do mês'), h('b', {class: 'num'}, brl(fica)), h('div', {class: 'op'}, 'Inter + guardado')),
+        h('div', {}, h('small', {}, `${prox.charAt(0).toUpperCase() + prox.slice(1)} precisa no Inter`), h('b', {class: 'num'}, brl(q.colchao)), h('div', {class: 'op'}, 'até as entradas do dia 25')),
+        h('div', {class: 'fim' + (pode ? '' : ' neg')}, h('small', {}, 'Pode ficar guardado'), h('b', {class: 'num'}, brl(pode)), h('div', {class: 'op'}, 'depois de garantir o mês que vem')));
+    })(),
     av.length ? h('div', {class: 'card cx-avisos'}, av.slice(0, 12).map(([t, x]) => h('div', {class: 'cx-av ' + t}, ic(t === 'bad' ? 'circle-alert' : 'bell', 15), h('span', {}, x)))) : null,
-    h('div', {class: 'grid g4'},
-      kpiX(fluxo ? 'Saldo previsto no fim do mês' : 'Saldo', fluxo ? brl(fluxo.final) : '—', {nota: fluxo ? `partindo de ${brl(fluxo.dias[0] ? fluxo.dias[0].saldo - fluxo.dias[0].entra + fluxo.dias[0].sai : 0)} em ${L.fmtData(fluxo.de)}` : 'mês antes do saldo informado', cor: fluxo && fluxo.final < 0 ? 'var(--bad)' : 'var(--ok)', cls: fluxo && fluxo.final < 0 ? 'bad' : ''}),
-      kpiX('Menor saldo do mês', fluxo?.menor ? brl(fluxo.menor.saldo) : '—', {nota: fluxo?.menor ? `em ${L.fmtData(fluxo.menor.dia)}` : '', cor: fluxo?.menor?.saldo < 1500 ? 'var(--warn)' : 'var(--line)', cls: fluxo?.menor?.saldo < 0 ? 'bad' : ''}),
-      kpiX('Ainda vai entrar', brl(abertoE), {nota: `${frente.filter((c) => c.tipo === 'entra').length} recebimentos` + (confE ? ` · fora ${brl(confE)} a confirmar` : ''), cor: 'var(--azul)'}),
-      kpiX('Ainda vai sair', brl(abertoS), {nota: `${frente.filter((c) => c.tipo === 'sai').length} pagamentos`, cor: 'var(--muted2)'})),
     (() => { const q = !historico && quantoGuardar(mesCx, fluxo); if (!q) return null;
       const prox = nomeMes(L.somaMesL(mesCx, 1)).split(' ')[0].toLowerCase();
       const falta = fluxo.menor && fluxo.menor.saldo < 500 ? Math.ceil((500 - fluxo.menor.saldo) / 100) * 100 : 0;
@@ -2217,7 +2225,7 @@ function telaCaixa() {
         falta ? h('div', {class: 'cx-transf'}, ic('circle-alert', 15), h('span', {}, h('b', {}, `Passe ${brl(falta)} do guardado para o Inter até ${L.fmtData(L.mais(antesDe, -1))}. `), `Sem isso o Inter fica com ${brl(fluxo.menor.saldo)} em ${L.fmtData(fluxo.menor.dia)}.`)) : null,
         h('h2', {}, q.guardar ? `Dá para guardar mais ${brl(q.guardar)} no fim do mês` : 'Este mês não dá para guardar mais'),
         guardado() ? h('div', {class: 'muted f', style: {marginBottom: '4px'}}, `Já guardado: ${brl(guardado())} (BTG + porquinho).` + (q.guardar ? ` Fica ${brl(guardado() + q.guardar)} guardado no total${falta ? `, já contando a volta dos ${brl(falta)}` : ""}.` : '')) : null,
-        h('div', {class: 'sub'}, `Previsão de ${brl(fluxo.final)} no último dia. Antes do dia 25 de ${prox} saem ${brl(q.sai)} e entram ${brl(q.entra)}; a conta precisa virar o mês com ${brl(q.colchao)} (isso mais ${brl(q.folga)} de folga). Guarde só no dia 30, depois que tudo entrar.`))); })(),
+        h('div', {class: 'sub'}, `Menor saldo do Inter no mês: ${brl(fluxo.menor.saldo)} em ${L.fmtData(fluxo.menor.dia)}. Previsão de ${brl(fluxo.final)} no último dia. Antes do dia 25 de ${prox} saem ${brl(q.sai)} e entram ${brl(q.entra)}; a conta precisa virar o mês com ${brl(q.colchao)} (isso mais ${brl(q.folga)} de folga). Guarde só no dia 30, depois que tudo entrar.`))); })(),
     fluxo ? h('div', {class: 'card sec'}, h('h2', {}, 'Saldo dia a dia'), h('div', {class: 'sub'}, 'Barra vermelha: dia em que o caixa fica abaixo de R$ 1.500'),
       h('div', {class: 'cx-dias'}, fluxo.dias.map((d) => h('div', {class: 'cx-d' + (d.saldo < 1500 ? ' baixo' : '') + (d.dia === estado.hoje ? ' hoje' : ''), title: `${L.fmtData(d.dia)}: ${brl(d.saldo)}`},
         h('i', {style: {height: Math.max(3, Math.round((60 * Math.abs(d.saldo)) / max)) + 'px'}}), h('small', {}, d.dia.slice(8)))))) : null,
@@ -2240,6 +2248,270 @@ function telaCaixa() {
           gr.k !== 'sem' && saldoNoDia(gr.k) != null ? h('span', {class: 'num ' + (saldoNoDia(gr.k) < 0 ? 'bad' : saldoNoDia(gr.k) < 1500 ? 'warn' : '')}, `saldo ${brl(saldoNoDia(gr.k))}`) : null),
         gr.itens.map(linha))),
       contas.length ? null : h('p', {class: 'vazio'}, 'Nenhuma conta neste mês.')));
+}
+
+// ---------- Saúde financeira: o caixa como um todo, com semáforo e gráficos ----------
+const ST_SAUDE = {bom: ['ok', 'circle-check', 'Saudável'], atencao: ['warn', 'alert', 'Atenção'], critico: ['bad', 'circle-alert', 'Crítico']};
+// Linha do saldo dia a dia (um eixo só, em R$). Rótulo direto no fim de cada linha; dica ao passar o mouse.
+// dentro do SVG não pode ter "R$" (o esconder valores troca esse texto por um bloco HTML); por isso os valores vão em reais por extenso
+const reais = (v) => `${Math.round(v).toLocaleString('pt-BR')} reais`;
+const milR = (v) => `${(v / 1000).toLocaleString('pt-BR', {maximumFractionDigits: 1})} mil`;
+function graficoSaldo(series, dias) {
+  const W = 760, H = 240, m = {t: 16, r: 120, b: 28, l: 56};
+  const vals = series.flatMap((s) => s.v), min = Math.min(0, ...vals), max = Math.max(1, ...vals);
+  const x = (i) => m.l + (W - m.l - m.r) * i / Math.max(1, dias.length - 1), y = (v) => m.t + (H - m.t - m.b) * (max - v) / (max - min || 1);
+  const passo = Math.pow(10, Math.floor(Math.log10((max - min) / 3 || 1))) * (((max - min) / 3) / Math.pow(10, Math.floor(Math.log10((max - min) / 3 || 1))) > 5 ? 5 : 2);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="saldo previsto dia a dia">`;
+  for (let v = Math.ceil(min / passo) * passo; v <= max; v += passo) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? '#94A3B8' : '#EEF2F6'}" ${v === 0 ? 'stroke-width="1.5"' : ''}/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end" style="font-size:11px;fill:#64748B">${(v / 1000).toLocaleString('pt-BR')} mil</text>`;
+  if (min < 0) svg += `<rect x="${m.l}" y="${y(0)}" width="${W - m.l - m.r}" height="${y(min) - y(0)}" fill="#FDECEA" opacity=".6"/>`;
+  dias.forEach((d, i) => { if (d.slice(8) === '01' || i === 0) svg += `<line x1="${x(i)}" x2="${x(i)}" y1="${m.t}" y2="${H - m.b}" stroke="#E2E8F0" stroke-dasharray="3 3"/><text x="${x(i) + 3}" y="${H - 9}" style="font-size:11px;fill:#64748B">${nomeMes(d.slice(0, 7)).split(' ')[0].slice(0, 3).toLowerCase()} ${d.slice(8)}</text>`; });
+  const fimY = series.map((s) => y(s.v[s.v.length - 1])); if (fimY.length === 2 && Math.abs(fimY[0] - fimY[1]) < 15) { const meio = (fimY[0] + fimY[1]) / 2; fimY[0] = meio - 8; fimY[1] = meio + 8; }
+  series.forEach((s, k) => {
+    svg += `<path d="${s.v.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="${s.cor}" stroke-width="2" stroke-linejoin="round"/>`;
+    const u = s.v.length - 1; svg += `<circle cx="${x(u)}" cy="${y(s.v[u])}" r="4" fill="${s.cor}" stroke="#fff" stroke-width="2"/><text x="${x(u) + 8}" y="${fimY[k] + 4}" style="font-size:12px;fill:#17151F;font-weight:600">${s.nome}: ${milR(s.v[u])}</text>`;
+  });
+  const lo = series[series.length - 1]; const iMin = lo.v.indexOf(Math.min(...lo.v));
+  svg += `<circle cx="${x(iMin)}" cy="${y(lo.v[iMin])}" r="5" fill="#fff" stroke="${lo.v[iMin] < 0 ? '#B42318' : lo.cor}" stroke-width="2"/><text x="${x(iMin)}" y="${y(lo.v[iMin]) + (lo.v[iMin] < 0 ? 18 : -10)}" text-anchor="middle" style="font-size:11px;fill:${lo.v[iMin] < 0 ? '#B42318' : '#17151F'};font-weight:600">menor: ${milR(lo.v[iMin])} (${L.fmtData(dias[iMin])})</text>`;
+  const bw = (W - m.l - m.r) / Math.max(1, dias.length);
+  dias.forEach((d, i) => { svg += `<rect x="${x(i) - bw / 2}" y="${m.t}" width="${bw}" height="${H - m.t - m.b}" fill="transparent" class="hov"><title>${L.fmtData(d)}\n${series.map((s) => `${s.nome}: ${reais(s.v[i])}`).join('\n')}</title></rect>`; });
+  return h('div', {class: 'barras din-graf fin-graf', html: svg + '</svg>'});
+}
+// Barras agrupadas entradas × saídas por mês, com o valor escrito em cada barra
+function graficoMeses(linhas) {
+  const W = 640, H = 230, m = {t: 24, r: 8, b: 40, l: 8}, max = Math.max(1, ...linhas.flatMap((l) => [l.entra, l.sai]));
+  const gw = (W - m.l - m.r) / linhas.length, bw = Math.min(56, gw * 0.32), cs = [cores.roxo, cores.ciano];
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="entradas e saídas por mês"><line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="#CBD5E1"/>`;
+  linhas.forEach((l, i) => {
+    const cx = m.l + gw * i + gw / 2;
+    [['Entradas', l.entra], ['Saídas', l.sai]].forEach(([k, v], j) => {
+      const hh = (H - m.t - m.b) * v / max, xx = cx - bw - 1 + j * (bw + 2), yy = H - m.b - hh;
+      svg += `<path d="M${xx} ${H - m.b} V${yy + 4} Q${xx} ${yy} ${xx + 4} ${yy} H${xx + bw - 4} Q${xx + bw} ${yy} ${xx + bw} ${yy + 4} V${H - m.b} Z" fill="${cs[j]}"><title>${l.rot} · ${k}: ${reais(v)}</title></path>`;
+      svg += `<text x="${xx + bw / 2}" y="${yy - 6}" text-anchor="middle" style="font-size:11px;fill:#17151F;font-weight:600">${(v / 1000).toLocaleString('pt-BR', {maximumFractionDigits: 1})} mil</text>`;
+    });
+    svg += `<text x="${cx}" y="${H - m.b + 16}" text-anchor="middle" style="font-size:12px;fill:#17151F">${l.rot}</text><text x="${cx}" y="${H - m.b + 31}" text-anchor="middle" style="font-size:11px;fill:${l.entra - l.sai < 0 ? '#B42318' : '#0F7A4F'}">sobra ${milR(l.entra - l.sai)}</text>`;
+  });
+  return h('div', {}, h('div', {class: 'legenda din-leg'}, h('span', {}, h('i', {style: {background: cs[0]}}), 'Entradas'), h('span', {}, h('i', {style: {background: cs[1]}}), 'Saídas')),
+    h('div', {class: 'barras fin-graf', html: svg + '</svg>'}));
+}
+function telaSaude() {
+  const g = estado.g, p = g.parametros || {}, m0 = estado.hoje.slice(0, 7), m1 = L.somaMesL(m0, 1), m2 = L.somaMesL(m0, 2);
+  const c0 = caixaDoMes(m0), c1 = caixaDoMes(m1), c2 = caixaDoMes(m2);
+  const guard = guardado();
+  // 1) saldo dia a dia de hoje até o fim do mês que vem
+  const dias = [...(c0.fluxo?.dias || []), ...(c1.fluxo?.dias || []), ...(c2.fluxo?.dias || [])].filter((d) => d.dia >= estado.hoje);
+  const inter = dias.map((d) => d.saldo), total = inter.map((v) => v + guard);
+  // 2) entradas × saídas por mês
+  const meses = [[m0, c0], [m1, c1], [m2, c2]].map(([m, c]) => ({rot: nomeMes(m).split(' ')[0] + (m === m0 ? ' (atual)' : ''),
+    entra: c.contas.filter((x) => x.tipo === 'entra').reduce((t, x) => t + x.valor, 0), sai: c.contas.filter((x) => x.tipo === 'sai').reduce((t, x) => t + x.valor, 0)}));
+  // 3) para onde vai o dinheiro (mês atual)
+  const GR = {equipe: 'Equipe', retirada: 'Retiradas dos sócios', fixa: 'Despesas fixas e ferramentas', imposto: 'Impostos e parcelamento', parcelamento: 'Impostos e parcelamento', avulso: 'Custos de jobs', reembolso: 'Reembolso à Cilene', outro: 'Outros'};
+  const onde = {}; c0.contas.filter((x) => x.tipo === 'sai').forEach((x) => { const k = GR[x.categoria] || 'Outros'; onde[k] = (onde[k] || 0) + x.valor; });
+  const ondeL = Object.entries(onde).sort((a, b) => b[1] - a[1]), totSai = ondeL.reduce((t, [, v]) => t + v, 0) || 1;
+  // Indicadores (mês que vem = mês "normal", sem os extras de dezembro)
+  const rec = c1.contas.filter((x) => x.tipo === 'entra' && x.categoria === 'cliente' && x.conta !== 'mei').reduce((t, x) => t + x.valor, 0);
+  const porCli = {}; c1.contas.filter((x) => x.tipo === 'entra' && x.categoria === 'cliente').forEach((x) => (porCli[x.pessoa] = (porCli[x.pessoa] || 0) + x.valor));
+  const [maiorCli, maiorV] = Object.entries(porCli).sort((a, b) => b[1] - a[1])[0] || ['—', 0];
+  const custoFixo = c1.contas.filter((x) => x.tipo === 'sai' && !['retirada', 'reembolso', 'avulso'].includes(x.categoria)).reduce((t, x) => t + x.valor, 0);
+  const equipe = c1.contas.filter((x) => x.categoria === 'equipe').reduce((t, x) => t + x.valor, 0);
+  const socs = L.socios({fornecedores: g.fornecedores, parametros: p}), retComb = socs.reduce((t, s) => t + s.combinado, 0);
+  const sobra = rec - custoFixo - retComb, mesesRes = guard / Math.max(1, custoFixo + retComb);
+  const R0 = L.retiradasMes({mes: m0, contas: c0.contas, ...c0.args, adiant: c0.adiant});
+  const atrasado = c0.contas.filter((x) => x.tipo === 'entra' && x.situacao === 'atrasado').reduce((t, x) => t + x.valor, 0);
+  const pend = (g.extrato || []).filter((l) => l.status === 'pendente').length, semComp = c0.contas.filter((x) => x.situacao === 'pago' && !x.comprovante).length;
+  const menor = c0.fluxo?.menor;
+  const pc = (v) => `${Math.round(v * 100)}%`;
+  const ind = [
+    {t: 'Reserva guardada', v: `${mesesRes.toLocaleString('pt-BR', {maximumFractionDigits: 1})} ${mesesRes >= 2 ? 'meses' : 'mês'}`, s: mesesRes >= 3 ? 'bom' : mesesRes >= 1 ? 'atencao' : 'critico',
+      d: `${brl(guard)} guardados pagam ${mesesRes.toLocaleString('pt-BR', {maximumFractionDigits: 1})} mês de custos e retiradas (${brl(custoFixo + retComb)}/mês). Meta: 3 meses.`},
+    {t: 'Menor saldo do Inter', v: menor ? brl(menor.saldo) : '—', s: !menor ? 'atencao' : menor.saldo >= 1500 ? 'bom' : menor.saldo >= 0 ? 'atencao' : 'critico',
+      d: menor ? `em ${L.fmtData(menor.dia)}, sem mexer no guardado.${menor.saldo < 0 ? ' Precisa transferir do BTG antes.' : ''}` : 'Informe o saldo no Caixa.'},
+    {t: 'Sobra de um mês normal', v: brl(sobra), s: rec && sobra / rec >= 0.15 ? 'bom' : sobra >= 0 ? 'atencao' : 'critico',
+      d: `${nomeMes(m1).split(' ')[0]}: entram ${brl(rec)} dos contratos, saem ${brl(custoFixo)} de custos e ${brl(retComb)} de retiradas.${rec ? ` Margem ${pc(sobra / rec)}.` : ''}`},
+    {t: 'Equipe sobre a receita', v: rec ? pc(equipe / rec) : '—', s: !rec ? 'atencao' : equipe / rec <= 0.55 ? 'bom' : equipe / rec <= 0.65 ? 'atencao' : 'critico',
+      d: `${brl(equipe)} de equipe para ${brl(rec)} de contratos. Limite da MZen: 65%.`},
+    {t: 'Dependência do maior cliente', v: rec ? pc(maiorV / rec) : '—', s: !rec ? 'atencao' : maiorV / rec <= 0.25 ? 'bom' : maiorV / rec <= 0.35 ? 'atencao' : 'critico',
+      d: `${nomeCliente(maiorCli)}: ${brl(maiorV)} por mês. Se sair, a sobra vira ${brl(sobra - maiorV)}.`},
+    {t: 'A receber atrasado', v: brl(atrasado), s: atrasado === 0 ? 'bom' : atrasado <= 1000 ? 'atencao' : 'critico', d: atrasado ? 'Cliente que deveria ter pago e não tem comprovante. Cobrar ou confirmar no extrato.' : 'Nenhum cliente atrasado.'},
+    {t: 'Retiradas no combinado', v: R0.some((s) => s.passou) ? 'Passou' : 'Dentro', s: R0.some((s) => s.passou) ? 'atencao' : 'bom',
+      d: R0.map((s) => `${s.nome}: ${brl(s.tirou)} de ${brl(s.combinadoMes)}`).join(' · ')},
+    {t: 'Organização', v: `${pend + semComp} pendências`, s: pend + semComp === 0 ? 'bom' : pend + semComp <= 10 ? 'atencao' : 'critico',
+      d: `${pend} linhas do extrato a conciliar · ${semComp} pagamentos sem comprovante.`}];
+  const nBom = ind.filter((i) => i.s === 'bom').length, nCrit = ind.filter((i) => i.s === 'critico').length;
+  const geral = nCrit >= 2 ? 'critico' : nCrit || ind.filter((i) => i.s === 'atencao').length >= 3 ? 'atencao' : 'bom';
+  const cel = (i) => h('div', {class: 'sd-ind ' + ST_SAUDE[i.s][0]}, h('div', {class: 'sd-top'}, h('small', {}, i.t), h('span', {class: 'sd-st'}, ic(ST_SAUDE[i.s][1], 13), ST_SAUDE[i.s][2])), h('b', {class: 'num'}, i.v), h('p', {}, i.d));
+  return casca('Saúde financeira', 'O dinheiro da MZen como um todo: quanto tem, para onde vai e o que precisa de atenção. Os números vêm do Caixa.', [botaoOlho(), h('a', {class: 'btn sec', href: '#/caixa'}, ic('dollar', 14), 'Abrir o Caixa')],
+    h('div', {class: 'card sd-geral ' + ST_SAUDE[geral][0]}, ic(ST_SAUDE[geral][1], 22),
+      h('div', {}, h('h2', {}, `Saúde do caixa: ${ST_SAUDE[geral][2].toLowerCase()}`), h('p', {}, `${nBom} de ${ind.length} indicadores no verde${nCrit ? `, ${nCrit} no vermelho` : ''}. Hoje a MZen tem ${brl((c0.fluxo ? inter[0] ?? 0 : 0) + guard)} (Inter ${brl(inter[0] ?? 0)} + guardado ${brl(guard)}).`))),
+    h('div', {class: 'sd-grid'}, ind.map(cel)),
+    dias.length ? h('div', {class: 'card sec'}, h('h2', {}, `Saldo previsto dia a dia, até o fim de ${nomeMes(m2).split(' ')[0].toLowerCase()}`),
+      h('div', {class: 'sub'}, 'Inter (conta do dia a dia) e o total com o guardado (BTG + porquinho). A faixa vermelha é saldo negativo. Passe o mouse para ver cada dia.'),
+      graficoSaldo([{nome: 'Total', v: total, cor: cores.ciano}, {nome: 'Inter', v: inter, cor: cores.roxo}], dias.map((d) => d.dia))) : h('div', {class: 'card sec'}, h('p', {class: 'vazio'}, 'Informe o saldo no Caixa para ver a previsão.')),
+    h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('h2', {}, 'Entradas e saídas por mês'), h('div', {class: 'sub'}, 'Previsto pelos contratos, equipe e contas; o mês atual já inclui o que foi pago.'), graficoMeses(meses),
+        h('details', {class: 'sd-tab'}, h('summary', {}, 'Ver em tabela'), h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Mês'), h('th', {class: 'r'}, 'Entradas'), h('th', {class: 'r'}, 'Saídas'), h('th', {class: 'r'}, 'Sobra'))),
+          h('tbody', {}, meses.map((l) => h('tr', {}, h('td', {}, l.rot), h('td', {class: 'r num'}, brl(l.entra)), h('td', {class: 'r num'}, brl(l.sai)), h('td', {class: 'r num'}, brl(l.entra - l.sai)))))))),
+      h('div', {class: 'card'}, h('h2', {}, `Para onde vai o dinheiro em ${nomeMes(m0).split(' ')[0].toLowerCase()}`), h('div', {class: 'sub'}, `Total de saídas: ${brl(totSai)}`),
+        h('div', {class: 'sd-onde'}, ondeL.map(([k, v]) => h('div', {class: 'sd-o', title: `${k}: ${brl(v)}`}, h('div', {class: 'sd-ol'}, h('span', {}, k), h('b', {class: 'num'}, `${brl(v)} · ${pc(v / totSai)}`)),
+          h('div', {class: 'sd-ob'}, h('i', {style: {width: (100 * v / ondeL[0][1]) + '%'}}))))))));
+}
+
+// ---------- Conciliação bancária: subir o extrato e bater cada linha com o Caixa ----------
+const filtroBanco = {conta: '', status: 'pendente', mes: ''};
+const SOCIOS_NOMES = () => L.socios({fornecedores: estado.g.fornecedores, parametros: estado.g.parametros}).map((s) => s.nome);
+async function lerArquivoTexto(f) {
+  const buf = await f.arrayBuffer();
+  let t = new TextDecoder('utf-8').decode(buf);
+  if (t.includes('�')) t = new TextDecoder('windows-1252').decode(buf); // CSV antigo de banco
+  return t;
+}
+function subirExtrato() {
+  const inp = h('input', {type: 'file', accept: '.csv,.ofx,.txt,text/csv', style: {display: 'none'}, onchange: async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const ext = L.lerExtrato(await lerArquivoTexto(f), f.name);
+      if (!ext.linhas.length) throw new Error('Não achei lançamentos neste arquivo.');
+      const de = ext.linhas.map((l) => l.data).sort()[0], ate = ext.linhas.map((l) => l.data).sort().pop();
+      modalForm(`Extrato com ${ext.linhas.length} lançamentos (${L.fmtData(de)} a ${L.fmtData(ate)})`, [
+        {k: 'conta', t: 'De qual conta é?', v: ext.banco === 'Banco' ? 'Inter' : ext.banco, opcoes: [['Inter', 'Inter (conta do dia a dia)'], ['BTG', 'BTG Pactual'], ['Porquinho', 'Porquinho do Inter'], ['MEI', 'Conta do MEI']]}],
+        async (v) => {
+          const conta = v.conta || 'Inter';
+          const arquivo = await subirComprovante(f, 'extratos');
+          const vistos = {};
+          const linhas = ext.linhas.map((l) => { const base = L.chaveLinha(conta, l); vistos[base] = (vistos[base] || 0) + 1; return {hash: vistos[base] > 1 ? base + '#' + vistos[base] : base, conta, ...l, arquivo}; });
+          if (DEMO) { estado.g.extrato = [...(estado.g.extrato || []).filter((x) => !linhas.some((l) => l.hash === x.hash)), ...linhas.map((l, i) => ({id: Date.now() + i, status: 'pendente', ...l}))]; return rotear(); }
+          const {error} = await sb.from('extrato_linhas').upsert(linhas, {onConflict: 'hash', ignoreDuplicates: true});
+          if (error) throw error;
+          filtroBanco.conta = conta; filtroBanco.status = 'pendente';
+          await recarregar(`Extrato do ${conta} carregado. As linhas que já estavam aqui não foram duplicadas.`);
+          if (ext.saldoFinal != null && conta === 'Inter') estado.ultimoSaldoExtrato = {valor: ext.saldoFinal, data: ate};
+        });
+    } catch (err) { toast(err.message); }
+  }});
+  document.body.append(inp); inp.click(); setTimeout(() => inp.remove(), 60000);
+}
+async function marcarLinha(l, mudancas) {
+  if (DEMO) { Object.assign(estado.g.extrato.find((x) => x.id === l.id), mudancas); return rotear(); }
+  const {error} = await sb.from('extrato_linhas').update(mudancas).eq('id', l.id); if (error) throw error;
+}
+// Liga a linha a um lançamento. Se ele ainda não estava pago, vira pago na data do extrato, com o extrato como comprovante
+async function conciliarCom(l, c, {recarrega = true} = {}) {
+  if (c.situacao !== 'pago') await gravarLanc(c, {status: 'pago', valor_pago: Math.abs(l.valor), pago_em: l.data, comprovante: c.comprovante || l.arquivo, observacoes: c.observacoes || `Conciliado com o extrato do ${l.conta} (${L.fmtData(l.data)}).`}).catch((e) => { throw e; });
+  else if (!c.comprovante && c.id && !DEMO) await sb.from('lancamentos').update({comprovante: l.arquivo}).eq('id', c.id);
+  await marcarLinha(l, {status: 'conciliado', lancamento_id: c.id || null, lancamento_chave: c.chave || null});
+  if (recarrega) await recarregar('Conciliado.');
+}
+async function criarDaLinha(l, dados, {recarrega = true} = {}) {
+  const tipo = l.valor > 0 ? 'entra' : 'sai', v = Math.abs(l.valor);
+  const row = {mes: l.data.slice(0, 7), tipo, categoria: dados.categoria || 'outro', descricao: dados.descricao || l.descricao || 'Lançamento do extrato', pessoa: dados.pessoa || null, conta: 'mzen',
+    vence: l.data, valor: v, valor_pago: v, pago_em: l.data, status: 'pago', comprovante: l.arquivo, observacoes: `Criado a partir do extrato do ${l.conta}: ${l.historico || ''} ${l.descricao || ''}`.trim()};
+  if (DEMO) { const id = Date.now(); estado.g.lancamentos.push({id, ...row}); await marcarLinha(l, {status: 'conciliado', lancamento_id: id}); return; }
+  const {data, error} = await sb.from('lancamentos').insert(row).select('id').single(); if (error) throw error;
+  await marcarLinha(l, {status: 'conciliado', lancamento_id: data.id});
+  if (recarrega) await recarregar('Lançamento criado e conciliado.');
+}
+function modalCriarDaLinha(l, palpite = {}) {
+  const socs = SOCIOS_NOMES(), sai = l.valor < 0;
+  const cats = Object.entries(CAT_CX).filter(([k]) => (sai ? !['cliente', 'avulso'].includes(k) || k === 'avulso' : ['cliente', 'avulso', 'outro'].includes(k)));
+  modalForm(`${sai ? 'Saída' : 'Entrada'} de ${brl(Math.abs(l.valor))} em ${L.fmtData(l.data)}`, [
+    {k: 'categoria', t: 'O que é', v: palpite.categoria || (sai ? 'outro' : 'avulso'), opcoes: cats},
+    sai ? {k: 'pessoa', t: 'Se for retirada ou reembolso: de quem', v: palpite.pessoa || '', opcoes: [['', '—'], ...socs.map((s) => [s, s])]} : null,
+    {k: 'descricao', t: 'Descrição', v: palpite.descricao || l.descricao}].filter(Boolean),
+    async (v) => { if (['retirada', 'reembolso'].includes(v.categoria) && !v.pessoa) throw new Error('Diga de qual sócio.'); await criarDaLinha(l, v); });
+}
+function modalIgnorar(l) {
+  modalForm('Não entra no Caixa', [{k: 'motivo', t: 'Por quê', v: 'Transferência entre contas da MZen', opcoes: [['Transferência entre contas da MZen', 'Transferência entre contas da MZen (Inter, BTG, porquinho)'], ['Estorno ou devolução', 'Estorno ou devolução'], ['Não é da MZen', 'Não é da MZen']]}],
+    async (v) => { await marcarLinha(l, {status: 'ignorado', motivo: v.motivo}); await recarregar('Marcado.'); });
+}
+function modalEscolherLanc(l, contas) {
+  const tipo = l.valor > 0 ? 'entra' : 'sai';
+  const lista = contas.filter((c) => c.tipo === tipo).sort((a, b) => Math.abs(a.valor - Math.abs(l.valor)) - Math.abs(b.valor - Math.abs(l.valor))).slice(0, 40);
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa', style: {maxWidth: '620px'}},
+    h('h2', {}, `Qual lançamento é ${brl(Math.abs(l.valor))} de ${L.fmtData(l.data)}?`),
+    h('p', {class: 'muted f'}, 'Se a linha é parte de um lançamento maior que já está pago (ex.: vários pix da mesma viagem), escolha ele: a linha fica ligada e o valor não é contado de novo.'),
+    h('div', {class: 'bk-escolha'}, lista.map((c) => h('button', {class: 'bk-op', onclick: async () => { m.remove(); try { await conciliarCom(l, c); } catch (e) { toast(e.message); } }},
+      h('div', {}, h('b', {}, c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao), h('div', {class: 'muted f'}, `${CAT_CX[c.categoria] || c.categoria} · ${c.data ? L.fmtData(c.data) : 'sem dia'} · ${c.situacao === 'pago' ? 'já pago, juntar' : c.situacao}`)),
+      h('b', {class: 'num'}, brl(c.valor))))),
+    h('div', {style: {display: 'flex', justifyContent: 'flex-end', marginTop: '10px'}}, h('button', {class: 'btn sec', onclick: () => m.remove()}, 'Fechar'))));
+  document.body.append(m);
+}
+async function usarSaldoExtrato(valor, data) {
+  if (!confirm(`Usar ${brl(valor)} (extrato de ${L.fmtData(data)}) como saldo do Inter? A previsão do Caixa recomeça a partir dele.`)) return;
+  const linhas = [{chave: 'saldo_inter', valor}, {chave: 'saldo_inicial', valor}, {chave: 'saldo_data', valor: +data.replace(/-/g, '')}];
+  if (DEMO) { linhas.forEach((x) => (estado.g.parametros[x.chave] = x.valor)); return rotear(); }
+  await salvar('parametros', linhas, 'chave'); await recarregar('Saldo do Inter atualizado pelo extrato.');
+}
+function telaBanco() {
+  const g = estado.g, todas = (g.extrato || []).slice().sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
+  const memo = {}; const contasDe = (mes) => (memo[mes] ||= caixaDoMes(mes).contas);
+  const contasPerto = (d) => [...contasDe(L.somaMesL(d.slice(0, 7), -1)), ...contasDe(d.slice(0, 7))];
+  const usados = new Set(todas.filter((l) => l.status === 'conciliado').map((l) => l.lancamento_id || l.lancamento_chave));
+  const contas = [...new Set(todas.map((l) => l.conta))];
+  const meses = [...new Set(todas.map((l) => l.data.slice(0, 7)))].sort().reverse();
+  const vis = todas.filter((l) => (!filtroBanco.conta || l.conta === filtroBanco.conta) && (!filtroBanco.mes || l.data.slice(0, 7) === filtroBanco.mes));
+  const lista = vis.filter((l) => !filtroBanco.status || l.status === filtroBanco.status);
+  const n = (st) => vis.filter((l) => l.status === st).length;
+  // quanto de cada lançamento já está coberto por linhas conciliadas (para juntar várias linhas num lançamento só)
+  const ligados = {}; todas.filter((l) => l.status === 'conciliado' && l.lancamento_id).forEach((l) => (ligados[l.lancamento_id] = (ligados[l.lancamento_id] || 0) + Math.abs(l.valor)));
+  const sug = {};
+  for (const l of vis.filter((x) => x.status === 'pendente').sort((a, b) => a.data.localeCompare(b.data) || a.id - b.id)) {
+    const r = L.sugerirConciliacao(l, contasPerto(l.data), {socios: SOCIOS_NOMES(), usados, ligados});
+    if (r.par?.juntar) ligados[r.par.id] = (ligados[r.par.id] || 0) + Math.abs(l.valor); else if (r.par) usados.add(r.par.id || r.par.chave);
+    sug[l.id] = r;
+  }
+  const certas = vis.filter((l) => l.status === 'pendente' && (sug[l.id].par || sug[l.id].palpite?.acao === 'ignorar' || (sug[l.id].palpite?.categoria === 'retirada')));
+  const inter = todas.filter((l) => l.conta === 'Inter' && l.saldo != null).sort((a, b) => b.data.localeCompare(a.data) || a.saldo - b.saldo)[0];
+  const p = g.parametros || {}, sd = dataDoParam(p.saldo_data);
+  const aceitarTodas = async () => {
+    if (!confirm(`Aceitar ${certas.length} sugestões? Você pode desfazer qualquer uma depois.`)) return;
+    let ok = 0;
+    for (const l of certas) {
+      const s = sug[l.id];
+      try {
+        if (s.par) await conciliarCom(l, s.par, {recarrega: false});
+        else if (s.palpite.acao === 'ignorar') await marcarLinha(l, {status: 'ignorado', motivo: s.palpite.motivo});
+        else await criarDaLinha(l, {categoria: s.palpite.categoria, pessoa: s.palpite.pessoa, descricao: s.palpite.categoria === 'retirada' ? `Pix para ${s.palpite.pessoa}` : l.descricao}, {recarrega: false});
+        ok++;
+      } catch (e) { toast(e.message); break; }
+    }
+    await recarregar(`${ok} linhas conciliadas.`);
+  };
+  const ST = {pendente: ['warn', 'A conciliar'], conciliado: ['ok', 'Conciliado'], ignorado: ['', 'Fora do Caixa']};
+  const ligado = (l) => { const c = (g.lancamentos || []).find((x) => (l.lancamento_id && x.id === l.lancamento_id) || (l.lancamento_chave && x.chave === l.lancamento_chave)); return c ? c.descricao : l.lancamento_chave || 'lançamento'; };
+  const linha = (l) => {
+    const s = sug[l.id], e = l.valor > 0;
+    return h('div', {class: 'bk-l ' + l.status},
+      h('span', {class: 'cx-sinal ' + (e ? 'entra' : 'sai')}, e ? '+' : '−'),
+      h('div', {class: 'cx-desc'}, h('b', {}, l.descricao || l.historico), h('div', {class: 'muted f'}, `${L.fmtData(l.data)} · ${l.conta} · ${l.historico || ''}`)),
+      h('b', {class: 'num ' + (e ? 'cx-v entra' : '')}, brl(Math.abs(l.valor))),
+      h('span', {class: 'tag ' + ST[l.status][0]}, ST[l.status][1]),
+      h('div', {class: 'bk-acao'},
+        l.status === 'conciliado' ? [h('span', {class: 'muted f'}, '→ ' + ligado(l)), h('button', {class: 'link', onclick: async () => { await marcarLinha(l, {status: 'pendente', lancamento_id: null, lancamento_chave: null}); await recarregar('Linha voltou para a conciliar. O lançamento continua como está.'); }}, 'Desfazer')]
+        : l.status === 'ignorado' ? [h('span', {class: 'muted f'}, l.motivo || ''), h('button', {class: 'link', onclick: async () => { await marcarLinha(l, {status: 'pendente', motivo: null}); await recarregar(); }}, 'Desfazer')]
+        : [s.par ? h('button', {class: 'btn pq', title: s.par.juntar ? 'Já está somado neste lançamento: a linha fica ligada a ele e o valor não é contado de novo' : '', onclick: () => conciliarCom(l, s.par).catch((x) => toast(x.message))}, ic('check', 13), `${s.par.juntar ? 'Faz parte de' : 'É'} ${s.par.categoria === 'cliente' && !s.par.chave?.startsWith('video:') ? nomeCliente(s.par.descricao) : s.par.descricao}`.slice(0, 52))
+            : s.palpite?.acao === 'ignorar' ? h('button', {class: 'btn pq', onclick: async () => { await marcarLinha(l, {status: 'ignorado', motivo: s.palpite.motivo}); await recarregar(); }}, 'Transferência entre contas')
+            : s.palpite?.acao === 'criar' ? h('button', {class: 'btn pq', onclick: () => modalCriarDaLinha(l, s.palpite)}, ic('plus', 13), s.palpite.categoria === 'retirada' ? `Retirada ${s.palpite.pessoa}` : CAT_CX[s.palpite.categoria]) : null,
+          h('button', {class: 'btn sec pq', onclick: () => modalEscolherLanc(l, contasPerto(l.data))}, 'Escolher'),
+          h('button', {class: 'btn sec pq', onclick: () => modalCriarDaLinha(l, s.palpite || {})}, 'Criar'),
+          h('button', {class: 'link', onclick: () => modalIgnorar(l)}, 'Fora do Caixa')]));
+  };
+  const grupos = []; for (const l of lista) { let gr = grupos.find((x) => x.d === l.data); if (!gr) grupos.push(gr = {d: l.data, itens: []}); gr.itens.push(l); }
+  const chip = (st, t) => h('button', {class: 'chip ' + (filtroBanco.status === st ? 'on' : ''), onclick: () => { filtroBanco.status = st; rotear(); }}, t, h('b', {}, st ? n(st) : vis.length));
+  return casca('Conciliação bancária', 'Suba o extrato do banco (CSV ou OFX). Cada linha vira um lançamento do Caixa, se liga a um que já existe ou fica marcada como transferência entre contas.', [botaoOlho(),
+      h('button', {class: 'btn', onclick: subirExtrato}, ic('upload', 14), 'Subir extrato')],
+    !todas.length ? h('div', {class: 'card'}, h('p', {class: 'vazio'}, 'Nenhum extrato ainda. No app do Inter: Extrato → Exportar → CSV. No BTG: Extrato → Exportar → OFX ou CSV.')) : [
+      h('div', {class: 'grid g4'},
+        kpiX('A conciliar', n('pendente'), {nota: certas.length ? `${certas.length} com sugestão pronta` : 'linhas do extrato', cor: n('pendente') ? 'var(--warn)' : 'var(--ok)'}),
+        kpiX('Conciliadas', n('conciliado'), {nota: 'ligadas a um lançamento', cor: 'var(--ok)'}),
+        kpiX('Fora do Caixa', n('ignorado'), {nota: 'transferências entre contas', cor: 'var(--line)'}),
+        kpiX('Saldo do Inter no extrato', inter ? brl(inter.saldo) : '—', {nota: inter ? `em ${L.fmtData(inter.data)}${sd ? ` · no Caixa: ${brl(p.saldo_inter)} em ${L.fmtData(sd)}` : ''}` : 'sem saldo no arquivo', cor: 'var(--azul)'})),
+      inter && (!sd || inter.data > sd) ? h('div', {class: 'card sec cx-guardar ok'}, h('div', {}, h('b', {}, `O extrato do Inter vai até ${L.fmtData(inter.data)}, mais novo que o saldo do Caixa.`), ' ',
+        h('button', {class: 'btn sec pq', onclick: () => usarSaldoExtrato(inter.saldo, inter.data)}, `Usar ${brl(inter.saldo)} como saldo do Inter`))) : null,
+      h('div', {class: 'card sec'},
+        h('div', {class: 'bk-filtros'}, chip('pendente', 'A conciliar'), chip('conciliado', 'Conciliadas'), chip('ignorado', 'Fora do Caixa'), chip('', 'Todas'),
+          h('select', {onchange: (e) => { filtroBanco.conta = e.target.value; rotear(); }}, h('option', {value: ''}, 'Todas as contas'), contas.map((c) => h('option', {value: c, selected: filtroBanco.conta === c}, c))),
+          h('select', {onchange: (e) => { filtroBanco.mes = e.target.value; rotear(); }}, h('option', {value: ''}, 'Todos os meses'), meses.map((m) => h('option', {value: m, selected: filtroBanco.mes === m}, nomeMes(m)))),
+          filtroBanco.status === 'pendente' && certas.length ? h('button', {class: 'btn pq', style: {marginLeft: 'auto'}, onclick: aceitarTodas}, ic('check-check', 13), `Aceitar as ${certas.length} sugestões`) : null),
+        grupos.length ? grupos.map((gr) => h('div', {class: 'cx-dia'}, h('div', {class: 'cx-dcab'}, h('b', {}, L.fmtData(gr.d))), gr.itens.map(linha))) : h('p', {class: 'vazio'}, filtroBanco.status === 'pendente' ? 'Tudo conciliado.' : 'Nada aqui.'))]);
 }
 
 // ---------- Contábil: notas fiscais e fechamento do mês para o contador (separado do Caixa) ----------
@@ -3079,7 +3351,7 @@ function rotear() {
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/caixa': telaCaixa, '#/contabil': telaContabil, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/saude': telaSaude, '#/caixa': telaCaixa, '#/contabil': telaContabil, '#/banco': telaBanco, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);

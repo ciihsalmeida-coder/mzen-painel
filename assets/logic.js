@@ -995,3 +995,57 @@ export function lembretesCaixa({contas, proximas = [], hoje, dias = 2}) {
     notas, semDia: aberto.filter((c) => !c.data)};
 }
 export {somaM as somaMesL};
+
+// ---------- Conciliação bancária: ler extrato (CSV do Inter, CSV genérico, OFX) e achar o lançamento de cada linha ----------
+const numBR = (s) => { const t = String(s ?? '').replace(/[R$\s]/g, ''); if (!t) return null; const n = /,\d{1,2}$/.test(t) ? +t.replace(/\./g, '').replace(',', '.') : +t.replace(/,/g, ''); return Number.isFinite(n) ? n : null; };
+const dataBR = (s) => { const m = String(s || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) return `${m[3]}-${m[2]}-${m[1]}`; const i = String(s || '').match(/(\d{4})-?(\d{2})-?(\d{2})/); return i ? `${i[1]}-${i[2]}-${i[3]}` : null; };
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+export function lerExtrato(texto, nomeArquivo = '') {
+  const txt = String(texto || '').replace(/^﻿/, '');
+  // OFX (BTG e a maioria dos bancos exportam assim)
+  if (/<OFX>|<STMTTRN>/i.test(txt)) {
+    const linhas = [...txt.matchAll(/<STMTTRN>([\s\S]*?)(?:<\/STMTTRN>|(?=<STMTTRN>)|<\/BANKTRANLIST>)/gi)].map((m) => {
+      const tag = (t) => (m[1].match(new RegExp(`<${t}>([^<\\r\\n]*)`, 'i')) || [])[1]?.trim() || '';
+      return {data: dataBR(tag('DTPOSTED')), historico: tag('TRNTYPE'), descricao: tag('MEMO') || tag('NAME'), valor: numBR(tag('TRNAMT').replace('.', ',')), saldo: null};
+    }).filter((l) => l.data && l.valor);
+    const bal = (txt.match(/<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]+)/i) || [])[1];
+    return {banco: /btg/i.test(txt + nomeArquivo) ? 'BTG' : 'Banco', linhas, saldoFinal: bal ? numBR(bal.replace('.', ',')) : null};
+  }
+  const rows = txt.split(/\r?\n/).map((r) => r.split(/;|\t/).map((c) => c.trim().replace(/^"|"$/g, '')));
+  const iCab = rows.findIndex((r) => r.some((c) => /^data/i.test(semAcento(c))) && r.some((c) => /valor/i.test(semAcento(c))));
+  if (iCab < 0) throw new Error('Não achei as colunas de data e valor neste arquivo. Mande o extrato em CSV ou OFX.');
+  const cab = rows[iCab].map(semAcento);
+  const col = (re, menos = -1) => cab.findIndex((c, i) => i !== menos && re.test(c));
+  const cD = col(/^data/), cV = col(/^valor/), cS = col(/^saldo/), cH = col(/historico|tipo|lancamento$/, cD), cDesc = col(/descri|detalhe|favorecido|nome/);
+  const linhas = rows.slice(iCab + 1).filter((r) => r.length > 1 && dataBR(r[cD]) && numBR(r[cV]) != null)
+    .map((r) => ({data: dataBR(r[cD]), historico: cH >= 0 ? r[cH] : '', descricao: cDesc >= 0 ? r[cDesc] : '', valor: numBR(r[cV]), saldo: cS >= 0 ? numBR(r[cS]) : null}));
+  const banco = /inter/i.test(nomeArquivo) || /Extrato Conta Corrente/i.test(txt.slice(0, 200)) ? 'Inter' : /btg/i.test(nomeArquivo + txt.slice(0, 300)) ? 'BTG' : 'Banco';
+  // saldo mais recente: a linha de data mais nova que tem saldo (o Inter lista do mais novo para o mais velho)
+  const comSaldo = linhas.filter((l) => l.saldo != null).sort((a, b) => b.data.localeCompare(a.data));
+  return {banco, linhas, saldoFinal: comSaldo[0]?.saldo ?? null};
+}
+// Chave única da linha: o mesmo extrato subido duas vezes não duplica
+export function chaveLinha(conta, l, n = 0) { return [conta, l.data, l.valor.toFixed(2), semAcento(l.descricao).slice(0, 40), l.saldo != null ? l.saldo.toFixed(2) : 'n' + n].join('|'); }
+// Sugestões: mesmo valor (±1 centavo), mesmo sentido, data até 6 dias de diferença; depois, pelo nome de quem recebeu/pagou
+const distDias = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 864e5);
+export function sugerirConciliacao(linha, contas, {socios = [], usados = new Set(), ligados = {}} = {}) {
+  const tipo = linha.valor > 0 ? 'entra' : 'sai', v = Math.abs(linha.valor), desc = semAcento(`${linha.historico} ${linha.descricao}`);
+  // Lançamento que junta várias linhas (ex.: os pix de uma viagem num lançamento só): pago, lançado à mão, perto da data,
+  // com saldo livre para esta linha e com o nome da pessoa ou da descrição da linha no texto dele
+  const nomeLinha = semAcento(linha.descricao).split(/\s+/).slice(0, 2).join(' ');
+  const juntar = contas.filter((c) => c.id && c.tipo === tipo && c.situacao === 'pago' && !c.chave && distDias(c.data || linha.data, linha.data) <= 7
+    && (+c.valor_pago || c.valor) - (ligados[c.id] || 0) >= v - 0.01 && (+c.valor_pago || c.valor) - v > 0.01
+    && (desc.includes(semAcento(c.pessoa || '~').split(/\s+/)[0]) || (nomeLinha && semAcento(`${c.descricao} ${c.observacoes || ''}`).includes(nomeLinha))));
+  const cand = contas.filter((c) => c.tipo === tipo && Math.abs((c.situacao === 'pago' && c.valor_pago != null ? +c.valor_pago : c.valor) - v) < 0.011 && !usados.has(c.id || c.chave))
+    .map((c) => ({c, d: distDias(c.data || c.vence || linha.data, linha.data), nome: semAcento(c.pessoa || c.descricao).split(/\s+/)[0]}))
+    .filter((x) => x.d <= 6).sort((a, b) => (desc.includes(b.nome) ? -1 : 0) - (desc.includes(a.nome) ? -1 : 0) || a.d - b.d);
+  const par = cand[0]?.c || (juntar[0] ? {...juntar[0], juntar: true} : null);
+  // sem par: palpite do que é
+  let palpite = null;
+  const socio = socios.find((s) => desc.includes(semAcento(s.split(' ')[0])));
+  if (/aplica|resgate|porquinho|cofrinho|cdb|invest|poupan|transferencia entre contas|mesma titularidade/.test(desc)) palpite = {acao: 'ignorar', motivo: 'Transferência entre contas da MZen'};
+  else if (tipo === 'sai' && socio) palpite = {acao: 'criar', categoria: 'retirada', pessoa: socio};
+  else if (/darf|das |simples nacional|receita federal/.test(desc)) palpite = {acao: 'criar', categoria: 'imposto'};
+  else if (/tarifa|iof|juros|anuidade|manutencao/.test(desc)) palpite = {acao: 'criar', categoria: 'fixa', descricao: 'Tarifa bancária'};
+  return {par, outros: cand.slice(1, 4).map((x) => x.c), palpite};
+}
