@@ -969,7 +969,7 @@ export function fluxoCaixa({mes, contas, saldoInicial = 0, saldoData, inicioMes}
   const dias = [];
   const sinal = (c) => (c.tipo === 'entra' ? c.valor : -c.valor);
   for (let d = de; d <= fim; d = mais(d, 1)) {
-    const doDia = conta.filter((c) => c.data === d && !(c.situacao === 'pago' && saldoData && c.data < saldoData));
+    const doDia = conta.filter((c) => c.data === d && !(c.situacao === 'pago' && saldoData && c.data <= saldoData));
     if (d === fim) doDia.push(...semDia);
     saldo += doDia.reduce((t, c) => t + sinal(c), 0);
     dias.push({dia: d, saldo, entra: doDia.filter((c) => c.tipo === 'entra').reduce((t, c) => t + c.valor, 0), sai: doDia.filter((c) => c.tipo === 'sai').reduce((t, c) => t + c.valor, 0), itens: doDia});
