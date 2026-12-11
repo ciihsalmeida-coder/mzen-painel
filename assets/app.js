@@ -2303,7 +2303,8 @@ function tarefasAuto() {
   if (estado.g?.parametros) {
     const contas = [...caixaDoMes(hoje.slice(0, 7)).contas, ...caixaDoMes(L.somaMesL(hoje.slice(0, 7), 1)).contas];
     for (const c of contas.filter((c) => c.situacao !== 'pago' && c.data && c.data <= ate))
-      xs.push({area: 'financeiro', titulo: c.tipo === 'entra' ? (c.situacao === 'atrasado' ? `Cobrar ${nomeC(c)} (ou conferir no extrato se já entrou)` : `Conferir se ${nomeC(c)} pagou`) : `Pagar ${nomeC(c)}`,
+      xs.push({area: 'financeiro', titulo: c.tipo === 'entra' ? (c.situacao === 'atrasado' ? `Cobrar ${nomeC(c)} (ou conferir no extrato se já entrou)` : `Conferir se ${nomeC(c)} pagou`)
+        : c.categoria === 'retirada' ? `${c.descricao} (combinada)` : c.categoria === 'reembolso' ? `Devolver à Cilene: ${c.descricao.toLowerCase()}` : `Pagar ${nomeC(c)}`,
         detalhe: brl(c.valor), prazo: c.data, href: c.tipo === 'entra' ? '#/receber' : '#/pagar'});
     const semComp = contas.filter((c) => c.situacao === 'pago' && !c.comprovante && c.id);
     if (semComp.length) xs.push({area: 'financeiro', titulo: `Anexar ${semComp.length} ${semComp.length === 1 ? 'comprovante' : 'comprovantes'} que estão faltando`, prazo: hoje, href: '#/pagar'});
