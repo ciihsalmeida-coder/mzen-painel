@@ -885,7 +885,7 @@ function geradas({mes, contratos = [], fornecedores = [], despesas = [], paramet
   const ativo = (c) => c.status !== 'encerrado' && (!c.inicio || String(c.inicio).slice(0, 7) <= mes) && !(['cancelando', 'aviso'].includes(c.status) && c.renovacao && String(c.renovacao).slice(0, 7) < mes);
   for (const c of contratos.filter(ativo)) {
     if (+c.valor_mes > 0) L.push({chave: `cliente:${c.cliente}:${mes}`, tipo: 'entra', categoria: 'cliente', descricao: c.cliente, pessoa: c.cliente, conta: c.conta || 'mzen', vence: diaNoMes(mes, c.dia_recebe), valor: +c.valor_mes,
-      nota_dia: c.dia_nota ? diaNoMes(c.dia_recebe && +c.dia_nota > +c.dia_recebe ? somaM(mes, -1) : mes, c.dia_nota) : null});
+      nota_dia: c.dia_nota ? diaNoMes(c.dia_recebe && +c.dia_nota > +c.dia_recebe ? somaM(mes, -1) : mes, c.dia_nota) : null, sem_nota: !!c.sem_nota});
     if (+c.custo_extra > 0) L.push({chave: `extra:${c.cliente}:${mes}`, tipo: 'sai', categoria: 'fixa', descricao: c.custo_extra_nome || `Ferramenta do cliente ${c.cliente}`, pessoa: c.cliente, conta: 'mzen', vence: diaNoMes(mes, c.dia_custo_extra), valor: +c.custo_extra});
   }
   for (const j of jobs.filter((j) => !['proposta', 'perdido'].includes(j.status) && String(j.recebe_em || j.data).slice(0, 7) === mes && +j.valor > 0))
