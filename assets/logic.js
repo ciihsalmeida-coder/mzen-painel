@@ -897,10 +897,10 @@ function geradas({mes, contratos = [], fornecedores = [], despesas = [], paramet
   for (const o of outras) L.push({conta: 'mzen', categoria: 'avulso', ...o});
   for (const f of fornecedores.filter((f) => f.ativo !== false && +f.valor_mes > 0)) {
     if (SOCIO(f)) continue;
-    L.push({chave: `equipe:${f.nome}:${mes}`, tipo: 'sai', categoria: 'equipe', descricao: f.nome + (f.funcao && f.funcao !== '—' ? ` · ${f.funcao}` : ''), pessoa: f.nome, conta: 'mzen', vence: diaNoMes(mes, f.dia_paga), valor: +f.valor_mes});
+    L.push({chave: `equipe:${f.nome}:${mes}`, tipo: 'sai', categoria: 'equipe', descricao: f.nome + (f.funcao && f.funcao !== '—' ? ` · ${f.funcao}` : ''), pessoa: f.nome, conta: 'mzen', vence: diaNoMes(mes, f.dia_paga), valor: +f.valor_mes, sem_nota: !!f.sem_nota});
   }
   for (const d of despesas.filter((d) => +d.valor > 0))
-    L.push({chave: `fixa:${d.nome}:${mes}`, tipo: 'sai', categoria: 'fixa', descricao: d.nome, conta: 'mzen', vence: diaNoMes(mes, d.dia_vence), valor: +d.valor});
+    L.push({chave: `fixa:${d.nome}:${mes}`, tipo: 'sai', categoria: 'fixa', descricao: d.nome, conta: 'mzen', vence: diaNoMes(mes, d.dia_vence), valor: +d.valor, sem_nota: !!d.sem_nota});
   // DAS: alíquota efetiva sobre o que entra na conta da MZen no mês (estimativa; o valor da guia pode ser corrigido no lançamento)
   const recMzen = L.filter((x) => x.tipo === 'entra' && x.conta === 'mzen').reduce((s, x) => s + x.valor, 0);
   // o DAS do dia 20 é sobre o faturamento do mês anterior (dasBase); sem ele, estima pelo mês corrente
