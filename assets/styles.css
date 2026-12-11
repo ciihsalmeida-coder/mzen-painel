@@ -982,3 +982,19 @@ body:not(.ver-valores) .fin-graf{filter:blur(7px);user-select:none;pointer-event
   .dinh b{font-size:17px}
 }
 .campo{display:flex;flex-direction:column;gap:6px;margin:10px 0}.campo > span{font-size:13px;font-weight:600}
+/* Jornada do Rafael */
+.rf-cab{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.rf-t{display:grid;grid-template-columns:24px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line2)}
+.rf-t.atrasada .rf-desc b{color:var(--bad)}
+.rf-desc{display:flex;flex-direction:column;min-width:0}
+.rf-desc small{color:var(--muted);font-size:12.5px}
+.rf-chk{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--muted2);background:var(--panel);cursor:pointer;display:grid;place-items:center;padding:0}
+.rf-chk:hover{border-color:var(--ok)} .rf-chk.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.rf-auto{font-size:15px;text-align:center}
+.rf-t.feita .rf-desc b{text-decoration:line-through;color:var(--muted)}
+.rf-feitas{margin-top:10px} .rf-feitas summary{cursor:pointer;color:var(--roxo);font-size:13.5px}
+.rf-sem{display:flex;gap:10px;align-items:flex-end;height:120px;margin-top:10px}
+.rf-s{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px}
+.rf-s i{display:block;width:70%;max-width:46px;background:var(--roxo);border-radius:4px 4px 0 0}
+.rf-s small{font-size:11px;color:var(--muted);text-align:center}
+@media (max-width:860px){.rf-t{grid-template-columns:24px minmax(0,1fr) auto}.rf-t > .tag{grid-column:2;justify-self:start}}

@@ -70,9 +70,9 @@ async function carregarDados() {
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
     if (souGestao()) {
       const t = (n, q) => tudo(n, q).catch(() => []);
-      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus, videos, precos, lancamentos, extrato] = await Promise.all([
-        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus'), t('videos_nota'), t('precos_cliente'), t('lancamentos'), t('extrato_linhas')]);
-      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, videos, lancamentos, extrato, precos: Object.fromEntries(precos.map((x) => [x.cliente, x.precos_video || {}])), parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
+      const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus, videos, precos, lancamentos, extrato, tarefas] = await Promise.all([
+        t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus'), t('videos_nota'), t('precos_cliente'), t('lancamentos'), t('extrato_linhas'), t('tarefas')]);
+      estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, videos, lancamentos, extrato, tarefas, precos: Object.fromEntries(precos.map((x) => [x.cliente, x.precos_video || {}])), parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
     }
   }
   estado.cp = L.comPrazo(estado.cards);
@@ -128,7 +128,7 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/producao', 'Produção', 'kanban'], ['#/linha', 'Linha do tempo', 'gantt'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
+const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/rafael', 'Jornada do Rafael', 'video'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/producao', 'Produção', 'kanban'], ['#/linha', 'Linha do tempo', 'gantt'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
@@ -138,7 +138,7 @@ const ehFin = (r) => FIN_ABAS.some(([x]) => r.startsWith(x));
 const MENU_GESTAO = [['#/saude', 'Finanças', 'wallet'], ['#/caixa', 'Fluxo de caixa', 'trending-up'], ['#/receber', 'Contas a receber', 'arrow-up'], ['#/pagar', 'Contas a pagar', 'arrow-up'], ['#/contabil', 'Contábil', 'file-text'], ['#/banco', 'Conciliação bancária', 'check-check'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Resultado do mês', 'chart'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
 
-const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
+const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/rafael': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
   '#/saude': 'Gestão', '#/caixa': 'Gestão', '#/receber': 'Gestão', '#/pagar': 'Gestão', '#/contabil': 'Gestão', '#/banco': 'Gestão', '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
@@ -166,10 +166,10 @@ function casca(titulo, sub, acoes, ...conteudo) {
         h('button', {class: 'ic-btn ws-col', title: 'Recolher menu', onclick: () => { localStorage.setItem('sideMini', sideMini() ? '0' : '1'); app.classList.toggle('recolhida', sideMini()); }}, ic('panel-left'))),
       h('button', {class: 'busca-side', onclick: () => paleta()}, ic('search'), h('span', {class: 'nav-t'}, 'Buscar'), h('kbd', {class: 'nav-t'}, 'Ctrl K')),
       h('div', {class: 'nav'},
-        h('div', {class: 'nav-sec'}, 'Operação'), MENU.slice(0, 7).map(link),
-        h('div', {class: 'nav-sec'}, 'Clientes'), MENU.slice(7, 11).map(link),
+        h('div', {class: 'nav-sec'}, 'Operação'), MENU.slice(0, 8).filter(([r]) => r !== '#/rafael' || souGestao()).map(link),
+        h('div', {class: 'nav-sec'}, 'Clientes'), MENU.slice(8, 12).map(link),
         souGestao() ? [h('div', {class: 'nav-sec'}, 'Só você vê'), MENU_GESTAO.filter(([r]) => r === '#/saude' || !ehFin(r)).map(link)] : null,
-        h('div', {class: 'nav-sec'}, 'Sistema'), MENU.slice(11).map(link)),
+        h('div', {class: 'nav-sec'}, 'Sistema'), MENU.slice(12).map(link)),
       h('div', {class: 'side-pe'},
         h('div', {class: 'sinc num'}, ic('refresh', 13), h('span', {class: 'nav-t'}, estado.sinc ? `Trello lido ${new Date(estado.sinc.em).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'Trello ainda não lido')),
         DEMO ? null : h('button', {class: 'nav-i', style: {width: '100%', border: 0, background: 'none'}, title: 'Minha senha', onclick: minhaSenha}, ic('settings'), h('span', {class: 'nav-t'}, 'Minha senha')),
@@ -340,7 +340,7 @@ function botaoPortal(cliente) {
 // Busca rápida (Ctrl+K): telas e clientes
 function paleta() {
   if ($('.paleta-fundo')) return;
-  const itens = [...MENU, ...(souGestao() ? MENU_GESTAO : [])].map(([r, t, i]) => ({t, sub: GRUPO[r], i, r}))
+  const itens = [...MENU.filter(([r]) => r !== '#/rafael' || souGestao()), ...(souGestao() ? MENU_GESTAO : [])].map(([r, t, i]) => ({t, sub: GRUPO[r], i, r}))
     .concat(estado.clientes.filter((c) => c.ativo !== false).map((c) => ({t: c.nome_exibicao || c.nome, sub: 'Cliente', i: 'building', r: '#/cliente/' + encodeURIComponent(c.nome)})));
   itens.push({t: 'Personalizar fundo', sub: 'Aparência', i: 'palette', r: null, acao: escolherFundo}, {t: 'Avisos no celular', sub: 'Aparelho', i: 'bell', r: null, acao: avisosNoCelular}, {t: 'Minha senha', sub: 'Conta', i: 'settings', r: null, acao: minhaSenha});
   let sel = 0, vis = itens;
@@ -2294,6 +2294,144 @@ function telaCaixa() {
       contas.length ? null : h('p', {class: 'vazio'}, 'Nenhuma conta neste mês.')));
 }
 
+// ---------- Jornada do Rafael: audiovisual e financeiro. Tarefas (as que a Cilene passa + as que nascem sozinhas), fechamento do dia e números dele ----------
+const souRafael = () => /rafael/i.test(estado.eu?.nome || '') || /^rafael@/i.test(estado.eu?.email || '');
+// Tarefas que nascem sozinhas do financeiro e do audiovisual (somem quando a coisa é feita)
+function tarefasAuto() {
+  const hoje = estado.hoje, ate = L.mais(hoje, 2), xs = [];
+  const nomeC = (c) => (c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao);
+  if (estado.g?.parametros) {
+    const contas = [...caixaDoMes(hoje.slice(0, 7)).contas, ...caixaDoMes(L.somaMesL(hoje.slice(0, 7), 1)).contas];
+    for (const c of contas.filter((c) => c.situacao !== 'pago' && c.data && c.data <= ate))
+      xs.push({area: 'financeiro', titulo: c.tipo === 'entra' ? (c.situacao === 'atrasado' ? `Cobrar ${nomeC(c)} (ou conferir no extrato se já entrou)` : `Conferir se ${nomeC(c)} pagou`) : `Pagar ${nomeC(c)}`,
+        detalhe: brl(c.valor), prazo: c.data, href: c.tipo === 'entra' ? '#/receber' : '#/pagar'});
+    const semComp = contas.filter((c) => c.situacao === 'pago' && !c.comprovante && c.id);
+    if (semComp.length) xs.push({area: 'financeiro', titulo: `Anexar ${semComp.length} ${semComp.length === 1 ? 'comprovante' : 'comprovantes'} que estão faltando`, prazo: hoje, href: '#/pagar'});
+    const pend = (estado.g.extrato || []).filter((l) => l.status === 'pendente').length;
+    if (pend) xs.push({area: 'financeiro', titulo: `Conciliar ${pend} ${pend === 1 ? 'linha' : 'linhas'} do extrato`, prazo: hoje, href: '#/banco'});
+    const notas = L.notasPendentes(contas, hoje).filter((n) => n.dia <= ate);
+    for (const n of notas) xs.push({area: 'financeiro', titulo: `Emitir nota de ${nomeCliente(n.cliente)}`, detalhe: brl(n.valor), prazo: n.dia, href: '#/contabil'});
+    const das = contas.find((c) => c.categoria === 'imposto' && c.situacao !== 'pago' && !c.valor_confirmado && c.data && c.data <= L.mais(hoje, 7));
+    if (das) xs.push({area: 'financeiro', titulo: 'Pedir a guia do Simples (DAS) ao Eduardo e lançar no Contábil', prazo: L.mais(das.data, -3) < hoje ? hoje : L.mais(das.data, -3), href: '#/contabil'});
+    const sd = dataDoParam(estado.g.parametros.saldo_data);
+    if (!sd || L.mais(sd, 3) < hoje) xs.push({area: 'financeiro', titulo: 'Subir o extrato do Inter e atualizar o saldo', detalhe: sd ? `saldo de ${L.fmtData(sd)}` : '', prazo: hoje, href: '#/banco'});
+    for (const e of (estado.g.eventos || []).filter((e) => e.data && e.data >= hoje && e.data <= L.mais(hoje, 14) && !/cancel|conclu|entreg/i.test(e.status || ''))) {
+      xs.push({area: 'audiovisual', titulo: `Evento: ${e.nome}${e.cliente ? ' · ' + nomeCliente(e.cliente) : ''}`, detalhe: [e.local, e.produto].filter(Boolean).join(' · '), prazo: e.data, href: '#/produtora'});
+      if (!e.sinal_pago) xs.push({area: 'financeiro', titulo: `Cobrar o sinal de 50% do evento ${e.nome}`, prazo: L.mais(e.data, -7) < hoje ? hoje : L.mais(e.data, -7), href: '#/produtora'});
+    }
+  }
+  // edições de vídeo atrasadas ou que vão ao ar em até 3 dias
+  // só o que depende da Mzen (na fila, em produção, ajustes, revisão); o que espera o cliente ou a postagem não é tarefa dele
+  const vids = (estado.cp || []).filter((c) => c.aberto && c.area === 'Edição de vídeo' && !c.esquecido && ['Na fila', 'Em produção', 'Ajustes', 'Aprovação interna'].includes(c.etapa)
+    && (c.fora_prazo || (c.data_post && c.data_post <= L.mais(hoje, 3)))).sort((a, b) => String(a.data_post || '').localeCompare(String(b.data_post || '')));
+  for (const c of vids.slice(0, 6))
+    xs.push({area: 'audiovisual', titulo: `Vídeo ${nomeCliente(c.cliente)}: ${L.tiraData(c.titulo || c.card || '') || 'sem título'}`, detalhe: `${c.etapa} com o Tom${c.fora_prazo ? ' · fora do prazo' : ''}`, prazo: c.data_post || hoje, href: '#/producao', atrasada: c.fora_prazo});
+  if (vids.length > 6) xs.push({area: 'audiovisual', titulo: `Mais ${vids.length - 6} vídeos atrasados ou para os próximos dias na edição`, prazo: hoje, href: '#/producao'});
+  return xs.map((x) => ({...x, auto: true, atrasada: x.atrasada || (x.prazo && x.prazo < hoje)})).sort((a, b) => String(a.prazo).localeCompare(String(b.prazo)));
+}
+function novaTarefaRafael(t = {}) {
+  modalForm(t.id ? 'Editar tarefa' : 'Nova tarefa para o Rafael', [
+    {k: 'titulo', t: 'O que fazer', v: t.titulo || '', ph: 'ex.: mandar orçamento da cobertura da OAB'},
+    {k: 'area', t: 'Área', v: t.area || 'audiovisual', opcoes: [['audiovisual', 'Audiovisual'], ['financeiro', 'Financeiro'], ['outro', 'Outro']]},
+    {k: 'cliente', t: 'Cliente (opcional)', v: t.cliente || '', opcoes: [['', '—'], ...estado.clientes.filter((c) => c.ativo !== false).map((c) => [c.nome, nomeCliente(c.nome)])]},
+    {k: 'prazo', t: 'Prazo', v: t.prazo || L.mais(estado.hoje, 1), tipo: 'date'},
+    {k: 'obs', t: 'Detalhes (opcional)', v: t.obs || ''}],
+    async (v) => {
+      if (!v.titulo?.trim()) throw new Error('Escreva o que é para fazer.');
+      const row = {pessoa: 'Rafael', titulo: v.titulo.trim(), area: v.area || 'outro', cliente: v.cliente || null, prazo: v.prazo || null, obs: v.obs || null};
+      if (DEMO) { if (t.id) Object.assign(t, row); else (estado.g.tarefas ||= []).push({id: Date.now(), status: 'aberta', criada_em: new Date().toISOString(), criada_por: 'Cilene', ...row}); return rotear(); }
+      if (t.id) { const {error} = await sb.from('tarefas').update(row).eq('id', t.id); if (error) throw error; }
+      else { const {error} = await sb.from('tarefas').insert({...row, criada_por: (estado.eu?.nome || '').split(' ')[0] || null}); if (error) throw error; }
+      await recarregar(t.id ? 'Tarefa atualizada.' : 'Tarefa criada para o Rafael.');
+    });
+}
+async function concluirTarefa(t, feita) {
+  const mud = feita ? {status: 'feita', feita_em: new Date().toISOString()} : {status: 'aberta', feita_em: null};
+  if (DEMO) { Object.assign(t, mud); return rotear(); }
+  const {error} = await sb.from('tarefas').update(mud).eq('id', t.id); if (error) return toast(error.message);
+  Object.assign(t, mud); toast(feita ? 'Feita! ✔' : 'Voltou para aberta.'); rotear();
+}
+// Números do Rafael nos últimos 30 dias (desde que a jornada começou)
+function numerosRafael() {
+  const g = estado.g, hoje = estado.hoje, desde = dataDoParam(g.parametros?.rafael_desde) || hoje;
+  const ini = [L.mais(hoje, -30), desde].sort().pop();
+  const ts = (g.tarefas || []).filter((t) => t.pessoa === 'Rafael');
+  const feitas = ts.filter((t) => t.status === 'feita' && t.feita_em && t.feita_em.slice(0, 10) >= ini);
+  const noPrazo = feitas.filter((t) => !t.prazo || t.feita_em.slice(0, 10) <= t.prazo).length;
+  const atrasAbertas = ts.filter((t) => t.status !== 'feita' && t.prazo && t.prazo < hoje);
+  const dias = feitas.map((t) => (Date.parse(t.feita_em) - Date.parse(t.criada_em)) / 864e5);
+  const pagos = (g.lancamentos || []).filter((l) => l.status === 'pago' && l.tipo === 'sai' && l.pago_em >= ini && l.vence && !['retirada', 'reembolso'].includes(l.categoria));
+  const pagosPrazo = pagos.filter((l) => l.pago_em <= l.vence).length, comComp = pagos.filter((l) => l.comprovante).length;
+  const uteis = []; for (let d = ini; d <= hoje; d = L.mais(d, 1)) { const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w && w < 6 && d < hoje) uteis.push(d); }
+  const fech = estado.fechamentos.filter((f) => f.pessoa === 'Rafael' && f.data >= ini);
+  const semanas = []; for (let i = 3; i >= 0; i--) { const a = L.mais(hoje, -7 * i - 6), b = L.mais(hoje, -7 * i); semanas.push({rot: `${L.fmtData(a)}–${L.fmtData(b)}`, n: ts.filter((t) => t.feita_em && t.feita_em.slice(0, 10) >= a && t.feita_em.slice(0, 10) <= b).length}); }
+  return {ini, feitas: feitas.length, noPrazo, atrasAbertas, mediaDias: dias.length ? dias.reduce((s, x) => s + x, 0) / dias.length : null, pagos: pagos.length, pagosPrazo, comComp,
+    fech: fech.length, uteis: uteis.filter((d) => d >= desde).length, semanas};
+}
+function blocoFechamentoRafael() {
+  const hoje = estado.hoje, jaFech = estado.fechamentos.find((f) => f.data === hoje && f.pessoa === 'Rafael');
+  const txt = {feito: jaFech?.feito || '', bloqueios: jaFech?.bloqueios || '', amanha: jaFech?.amanha || '', obs: jaFech?.obs || ''};
+  const feitasHoje = (estado.g.tarefas || []).filter((t) => t.pessoa === 'Rafael' && t.feita_em?.slice(0, 10) === hoje);
+  if (!txt.feito && feitasHoje.length) txt.feito = feitasHoje.map((t) => '• ' + t.titulo).join('\n');
+  const hora = +new Date().toLocaleString('en-US', {timeZone: 'America/Sao_Paulo', hour: 'numeric', hour12: false});
+  const area = (k, t, ph) => h('label', {}, h('span', {}, t), h('textarea', {rows: 3, placeholder: ph, oninput: (e) => (txt[k] = e.target.value)}, txt[k]));
+  return h('div', {class: 'card fechamento' + (!jaFech && hora >= 17 ? ' urgente' : '') + (jaFech ? ' feito' : '')},
+    h('div', {class: 'fech-topo'}, h('div', {}, h('h2', {}, jaFech ? '✅ Dia fechado' : '📋 Fechamento do dia'),
+      h('div', {class: 'sub'}, jaFech ? `Enviado às ${new Date(jaFech.enviado_em).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}. Pode atualizar e reenviar.` : 'Antes de encerrar o dia: o que você fez, o que travou e a prioridade de amanhã. Vai para a Cilene.'))),
+    h('div', {class: 'form duas', style: {marginTop: '12px'}}, area('feito', 'O que eu fiz hoje', 'ex.: captei o evento da First, paguei a Luana, mandei 2 vídeos para aprovação'),
+      area('bloqueios', 'O que travou / preciso de ajuda', 'ex.: cliente não mandou o roteiro'), area('amanha', 'Prioridade de amanhã', 'as 3 coisas mais importantes'), area('obs', 'Recado para a Cilene', '')),
+    h('div', {style: {marginTop: '12px'}}, h('button', {class: 'btn ok', onclick: async (e) => {
+      if (!txt.feito.trim()) return toast('Escreva rapidinho o que você fez hoje.');
+      if (DEMO) return toast('Modo demonstração: nada foi enviado.');
+      e.target.disabled = true; e.target.textContent = 'Enviando…';
+      try {
+        await salvar('fechamentos', [{data: hoje, pessoa: 'Rafael', feito: txt.feito, bloqueios: txt.bloqueios || null, amanha: txt.amanha || null, obs: txt.obs || null, enviado_em: new Date().toISOString()}], 'data,pessoa');
+        await chamarApi('/api/fechamento', {data: hoje, pessoa: 'Rafael'});
+        await recarregar('Dia fechado. A Cilene recebeu o seu fechamento.');
+      } catch (err) { toast(err.message); e.target.disabled = false; e.target.textContent = 'Enviar fechamento'; }
+    }}, jaFech ? 'Reenviar fechamento' : 'Enviar fechamento')));
+}
+const filtroRafa = {area: ''};
+function telaRafael() {
+  if (!souGestao()) return casca('Jornada do Rafael', '', [], h('p', {class: 'vazio'}, 'Só a gestão vê esta tela.'));
+  const hoje = estado.hoje, eu = souRafael();
+  const manuais = (estado.g.tarefas || []).filter((t) => t.pessoa === 'Rafael');
+  const abertas = manuais.filter((t) => t.status !== 'feita').map((t) => ({...t, atrasada: t.prazo && t.prazo < hoje, ref: t}));
+  const auto = tarefasAuto();
+  const todas = [...abertas, ...auto].filter((t) => !filtroRafa.area || t.area === filtroRafa.area).sort((a, b) => (a.auto ? 1 : 0) - (b.auto ? 1 : 0) || (b.atrasada ? 1 : 0) - (a.atrasada ? 1 : 0) || String(a.prazo || '9').localeCompare(String(b.prazo || '9')));
+  const hojeL = todas.filter((t) => !t.prazo || t.prazo <= hoje), proximas = todas.filter((t) => t.prazo && t.prazo > hoje);
+  const N = numerosRafael(), pc = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '—');
+  const AREA = {audiovisual: ['🎬', 'Audiovisual'], financeiro: ['💰', 'Financeiro'], outro: ['📌', 'Outro']};
+  const linha = (t) => h('div', {class: 'rf-t' + (t.atrasada ? ' atrasada' : '')},
+    t.auto ? h('span', {class: 'rf-auto', title: 'Nasce sozinha e some quando for feita'}, AREA[t.area][0])
+      : h('button', {class: 'rf-chk', title: 'Marcar como feita', 'aria-label': 'Marcar como feita', onclick: () => concluirTarefa(t.ref, true)}),
+    h('div', {class: 'rf-desc'}, h('b', {}, t.titulo), h('small', {}, [AREA[t.area]?.[1], t.cliente ? nomeCliente(t.cliente) : '', t.detalhe || '', t.obs || '', t.auto ? 'automática' : t.criada_por ? `passada por ${t.criada_por}` : ''].filter(Boolean).join(' · '))),
+    h('span', {class: 'tag ' + (t.atrasada ? 'bad' : t.prazo === hoje ? 'warn' : '')}, t.prazo ? (t.atrasada ? `atrasada · ${L.fmtData(t.prazo)}` : t.prazo === hoje ? 'hoje' : L.fmtData(t.prazo)) : 'sem prazo'),
+    t.auto ? h('a', {class: 'btn sec pq', href: t.href}, 'Fazer') : h('button', {class: 'ic-btn', title: 'Editar', 'aria-label': 'Editar', onclick: () => novaTarefaRafael(t.ref)}, ic('pencil', 15)));
+  const feitasRec = manuais.filter((t) => t.status === 'feita').sort((a, b) => b.feita_em.localeCompare(a.feita_em)).slice(0, 8);
+  const maxS = Math.max(1, ...N.semanas.map((s) => s.n));
+  const chip = (k, t) => h('button', {class: 'chip ' + (filtroRafa.area === k ? 'on' : ''), onclick: () => { filtroRafa.area = k; rotear(); }}, t);
+  return casca(eu ? `Bom dia, Rafael` : 'Jornada do Rafael', 'Audiovisual e financeiro: as tarefas do dia, o fechamento e os números do mês.', [botaoOlho(), h('button', {class: 'btn', onclick: () => novaTarefaRafael()}, ic('plus', 14), eu ? 'Nova tarefa' : 'Passar tarefa')],
+    h('div', {class: 'grid g4'},
+      kpiX('Para hoje', hojeL.length, {nota: `${todas.filter((t) => t.atrasada).length} atrasadas`, cor: todas.some((t) => t.atrasada) ? 'var(--bad)' : 'var(--azul)', cls: todas.some((t) => t.atrasada) ? 'bad' : ''}),
+      kpiX('Feitas no prazo', pc(N.noPrazo, N.feitas), {nota: `${N.feitas} tarefas feitas desde ${L.fmtData(N.ini)}`, cor: 'var(--ok)'}),
+      kpiX('Contas pagas no dia', pc(N.pagosPrazo, N.pagos), {nota: `${N.pagos} pagamentos · ${pc(N.comComp, N.pagos)} com comprovante`, cor: 'var(--roxo)'}),
+      kpiX('Fechamentos do dia', `${N.fech}/${N.uteis}`, {nota: 'dias úteis com fechamento enviado', cor: N.fech < N.uteis ? 'var(--warn)' : 'var(--ok)'})),
+    h('div', {class: 'grid g2 sec rf-grid', style: {alignItems: 'start'}},
+      h('div', {class: 'card'}, h('div', {class: 'rf-cab'}, h('h2', {}, 'Tarefas'), h('div', {class: 'bk-filtros'}, chip('', 'Todas'), chip('audiovisual', '🎬 Audiovisual'), chip('financeiro', '💰 Financeiro'))),
+        h('div', {class: 'exec-sec'}, `Hoje e atrasadas (${hojeL.length})`),
+        hojeL.length ? hojeL.map(linha) : h('p', {class: 'muted'}, 'Nada para hoje. 👏'),
+        proximas.length ? [h('div', {class: 'exec-sec'}, `Próximos dias (${proximas.length})`), proximas.map(linha)] : null,
+        feitasRec.length ? h('details', {class: 'rf-feitas'}, h('summary', {}, `Feitas recentemente (${feitasRec.length})`),
+          feitasRec.map((t) => h('div', {class: 'rf-t feita'}, h('button', {class: 'rf-chk on', title: 'Desmarcar', 'aria-label': 'Desmarcar', onclick: () => concluirTarefa(t, false)}, ic('check', 12)),
+            h('div', {class: 'rf-desc'}, h('b', {}, t.titulo), h('small', {}, `feita ${L.fmtData(t.feita_em.slice(0, 10))}${t.prazo && t.feita_em.slice(0, 10) > t.prazo ? ' · depois do prazo' : ''}`))))) : null),
+      h('div', {},
+        blocoFechamentoRafael(),
+        h('div', {class: 'card sec'}, h('h2', {}, 'Tarefas feitas por semana'), h('div', {class: 'sub'}, 'Só as tarefas passadas no painel (as automáticas contam nos pagamentos).'),
+          h('div', {class: 'rf-sem'}, N.semanas.map((s) => h('div', {class: 'rf-s', title: `${s.rot}: ${s.n}`}, h('b', {}, s.n), h('i', {style: {height: Math.max(4, Math.round(70 * s.n / maxS)) + 'px'}}), h('small', {}, s.rot))))),
+        N.atrasAbertas.length ? h('div', {class: 'card sec'}, h('h2', {}, 'Atrasadas há mais tempo'), N.atrasAbertas.sort((a, b) => a.prazo.localeCompare(b.prazo)).slice(0, 5).map((t) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, t.titulo), h('div', {class: 'bad f'}, `prazo ${L.fmtData(t.prazo)}`))))) : null)));
+}
+
 // ---------- Contas a receber / a pagar (no estilo do Conta Azul): situação no topo, tabela limpa, cartões no celular ----------
 const filtroContas = {entra: {st: '', q: '', cat: ''}, sai: {st: '', q: '', cat: ''}};
 function telaContas(tipo) {
@@ -3442,8 +3580,9 @@ function rotear() {
   if (r.startsWith('#/cliente/')) tela = telaCliente(r.slice(10));
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
+  else if (r === '#/' && souRafael() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/rafael'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/saude': telaSaude, '#/caixa': telaCaixa, '#/receber': () => telaContas('entra'), '#/pagar': () => telaContas('sai'), '#/contabil': telaContabil, '#/banco': telaBanco, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/saude': telaSaude, '#/caixa': telaCaixa, '#/receber': () => telaContas('entra'), '#/pagar': () => telaContas('sai'), '#/contabil': telaContabil, '#/banco': telaBanco, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/rafael': telaRafael, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);
