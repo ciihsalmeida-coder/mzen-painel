@@ -2310,8 +2310,9 @@ function tarefasAuto() {
     if (semComp.length) xs.push({area: 'financeiro', titulo: `Anexar ${semComp.length} ${semComp.length === 1 ? 'comprovante' : 'comprovantes'} que estão faltando`, prazo: hoje, href: '#/pagar'});
     const pend = (estado.g.extrato || []).filter((l) => l.status === 'pendente').length;
     if (pend) xs.push({area: 'financeiro', titulo: `Conciliar ${pend} ${pend === 1 ? 'linha' : 'linhas'} do extrato`, prazo: hoje, href: '#/banco'});
-    const notas = L.notasPendentes(contas, hoje).filter((n) => n.dia <= ate);
+    const notas = L.notasPendentes(contas, hoje).filter((n) => n.dia <= ate && n.item.conta !== 'mei' && !semNotaCli(n.item));
     for (const n of notas) xs.push({area: 'financeiro', titulo: `Emitir nota de ${nomeCliente(n.cliente)}`, detalhe: brl(n.valor), prazo: n.dia, href: '#/contabil'});
+    for (const n of L.boletosPendentes(contas, hoje).filter((n) => n.dia <= ate)) xs.push({area: 'financeiro', titulo: `Enviar boleto de ${nomeCliente(n.cliente)}`, detalhe: `${brl(n.valor)} · vence ${L.fmtData(n.item.vence)}`, prazo: n.dia, href: '#/contabil'});
     const das = contas.find((c) => c.categoria === 'imposto' && c.situacao !== 'pago' && !c.valor_confirmado && c.data && c.data <= L.mais(hoje, 7));
     if (das) xs.push({area: 'financeiro', titulo: 'Pedir a guia do Simples (DAS) ao Eduardo e lançar no Contábil', prazo: L.mais(das.data, -3) < hoje ? hoje : L.mais(das.data, -3), href: '#/contabil'});
     const sd = dataDoParam(estado.g.parametros.saldo_data);
@@ -2748,33 +2749,68 @@ function telaBanco() {
 // ---------- Contábil: notas fiscais e fechamento do mês para o contador (separado do Caixa) ----------
 let mesCt = null;
 const contasCt = (mes) => caixaDoMes(mes).contas;
-// Nota fiscal, só boleto ou invoice. Número só é obrigatório para nota. "Sempre assim" tira o cliente da lista de notas a emitir.
+// Documentos de cada cobrança de cliente: Nota fiscal (se o cliente recebe nota), Boleto (todos) e Comprovante de pagamento
 const ehNotaFiscal = (n) => !!n && !/^(sem nota|boleto|invoice)/i.test(n);
-const textoNota = (c) => (/^boleto/i.test(c.nota_numero) ? 'Só boleto' : /^invoice/i.test(c.nota_numero) ? 'Invoice' : /^sem nota/i.test(c.nota_numero) ? 'Sem nota' : `Nota nº ${c.nota_numero}`)
-  + (/^(boleto|invoice) ./i.test(c.nota_numero) ? ' ' + c.nota_numero.replace(/^\S+\s/, '') : '') + (c.nota_obs ? ` · ${c.nota_obs}` : '');
-function registrarNota(n, tipoIni = 'nota') {
-  const camposTipo = (t) => [
-    {k: 'tipo', t: 'O que foi enviado ao cliente', v: t, opcoes: [['nota', 'Nota fiscal'], ['boleto', 'Só boleto (sem nota)'], ['invoice', 'Invoice (exterior)']], muda: (v) => { if (v.tipo !== t) { fechar(); registrarNota(n, v.tipo); } }},
-    {k: 'numero', t: t === 'nota' ? 'Número da nota' : t === 'boleto' ? 'Número do boleto (opcional)' : 'Número da invoice (opcional)', v: '', ph: t === 'nota' ? 'ex.: 1234' : ''},
-    {k: 'em', t: t === 'nota' ? 'Emitida em' : 'Enviado em', v: estado.hoje, tipo: 'date'},
-    {k: 'obs', t: 'Descrição (opcional)', v: '', ph: t === 'boleto' ? 'ex.: cliente pessoa física, não pede nota; boleto enviado por e-mail' : 'ex.: nota de janeiro enviada antes por causa do recesso'},
-    t !== 'nota' ? {k: 'sempre', t: 'Vale para os próximos meses?', v: 'nao', opcoes: [['nao', 'Só este mês'], ['sim', `Sempre assim para ${nomeCliente(n.cliente)} (não pedir nota)`]]} : null].filter(Boolean);
-  const fechar = () => document.querySelectorAll('.modal').forEach((m) => m.remove());
-  modalCaixa(`${nomeCliente(n.cliente)} · ${brl(n.valor)}`, camposTipo(tipoIni),
-    {obrigatorio: false, rotuloArquivo: tipoIni === 'nota' ? 'Anexar o PDF da nota (opcional)' : tipoIni === 'boleto' ? 'Anexar o boleto (opcional)' : 'Anexar a invoice (opcional)',
-      aviso: tipoIni === 'nota' ? 'O PDF vai junto no fechamento do Eduardo.' : 'Fica registrado que este recebimento não tem nota fiscal, com a sua descrição.'},
+const nomeCob = (c) => (c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao);
+const semNotaCli = (c) => c.sem_nota || ((estado.g.contratos || []).find((x) => x.cliente === (c.pessoa || c.descricao)) || {}).sem_nota;
+function registrarNota(n) {
+  const c = n.item || n;
+  modalCaixa(`Nota fiscal · ${nomeCob(c)}`, [
+    {k: 'numero', t: 'Número da nota', v: ehNotaFiscal(c.nota_numero) ? c.nota_numero : '', ph: 'ex.: 1234'},
+    {k: 'em', t: 'Emitida em', v: c.nota_em || estado.hoje, tipo: 'date'}],
+    {obrigatorio: false, rotuloArquivo: 'PDF da nota (opcional)', aviso: ''},
     async (v, arq) => {
-      const tipo = v.tipo || tipoIni, num = (v.numero || '').trim();
-      if (tipo === 'nota' && !num) throw new Error('Coloque o número da nota.');
-      const extra = {nota_numero: tipo === 'nota' ? num : tipo + (num ? ' ' + num : ''), nota_em: v.em || estado.hoje, nota_obs: (v.obs || '').trim() || null};
-      if (arq) extra.anexo = await subirComprovante(arq, n.item.mes || mesCt);
-      await gravarLanc(n.item, extra);
-      if (tipo !== 'nota' && v.sempre === 'sim' && n.item.categoria === 'cliente' && !n.item.chave?.startsWith('video:')) {
-        const motivo = extra.nota_obs || (tipo === 'boleto' ? 'Só boleto, sem nota' : 'Invoice no exterior');
-        if (!DEMO) { const {error} = await sb.from('contratos').update({sem_nota: true, sem_nota_motivo: motivo}).eq('cliente', n.cliente); if (error) throw error; await recarregar(`${nomeCliente(n.cliente)} não aparece mais em notas a emitir.`); return; }
-      }
-      toast(tipo === 'nota' ? 'Nota registrada.' : 'Registrado sem nota.');
+      if (!(v.numero || '').trim()) throw new Error('Coloque o número da nota.');
+      const extra = {nota_numero: v.numero.trim(), nota_em: v.em || estado.hoje};
+      if (arq) extra.anexo = await subirComprovante(arq, c.mes || mesCt);
+      await gravarLanc(c, extra); toast('Nota registrada.');
     });
+}
+function registrarBoleto(n) {
+  const c = n.item || n;
+  modalCaixa(`Boleto · ${nomeCob(c)} · ${brl(c.valor)}`, [{k: 'em', t: 'Enviado ao cliente em', v: c.boleto_em || estado.hoje, tipo: 'date'}],
+    {obrigatorio: false, rotuloArquivo: 'PDF do boleto (opcional)', aviso: `Vencimento do boleto: ${c.vence ? L.fmtData(c.vence) : 'sem dia'}.`},
+    async (v, arq) => {
+      const extra = {boleto_em: v.em || estado.hoje};
+      if (arq) extra.boleto_anexo = await subirComprovante(arq, c.mes || mesCt);
+      await gravarLanc(c, extra); toast('Boleto registrado.');
+    });
+}
+async function clienteSemNota(c, sem) {
+  const cli = c.pessoa || c.descricao;
+  if (!confirm(sem ? `${nomeCliente(cli)} não recebe nota fiscal, só boleto? A nota deixa de ser pedida todo mês.` : `Voltar a pedir nota fiscal de ${nomeCliente(cli)}?`)) return;
+  if (DEMO) { const ct = (estado.g.contratos || []).find((x) => x.cliente === cli); if (ct) ct.sem_nota = sem; return rotear(); }
+  const {error} = await sb.from('contratos').update({sem_nota: sem, sem_nota_motivo: sem ? 'Só boleto, sem nota fiscal' : null}).eq('cliente', cli);
+  if (error) return toast(error.message);
+  await recarregar(sem ? `${nomeCliente(cli)}: só boleto, sem nota.` : `${nomeCliente(cli)} volta a pedir nota.`);
+}
+// Tabela de cobranças: cada cliente do mês com Nota | Boleto | Comprovante
+function tabelaCobrancas(cobs) {
+  const hoje = estado.hoje;
+  const doc = (ok, rotulo, sub, acoes, estadoCls) => h('div', {class: 'cb-doc ' + (estadoCls || (ok ? 'ok' : ''))}, h('div', {class: 'cb-st'}, ic(ok ? 'circle-check' : estadoCls === 'bad' ? 'circle-alert' : estadoCls === 'na' ? 'file-text' : 'clock', 14), h('b', {}, rotulo)), sub ? h('small', {}, sub) : null, h('div', {class: 'cb-ac'}, acoes));
+  const celNota = (c) => {
+    if (c.conta === 'mei') return doc(false, 'Nota pelo MEI', 'fora da MZen', [], 'na');
+    if (semNotaCli(c)) return doc(false, 'Não emite', 'só boleto', [h('button', {class: 'link', onclick: () => clienteSemNota(c, false)}, 'pedir nota')], 'na');
+    if (ehNotaFiscal(c.nota_numero)) return doc(true, `Nº ${c.nota_numero}`, `emitida ${L.fmtData(c.nota_em)}`, [c.anexo ? h('button', {class: 'link', onclick: () => abrirComprovante(c.anexo)}, 'ver') : null, h('button', {class: 'link', onclick: () => registrarNota(c)}, 'editar')]);
+    const ate = c.nota_dia, atras = ate && ate < hoje && c.situacao !== 'pago';
+    return doc(false, atras ? 'Atrasada' : 'A emitir', ate ? `até ${L.fmtData(ate)}` : '', [h('button', {class: 'btn pq', onclick: () => registrarNota(c)}, 'Registrar'), c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? h('button', {class: 'link', onclick: () => clienteSemNota(c, true)}, 'não emite') : null], atras ? 'bad' : '');
+  };
+  const celBoleto = (c) => {
+    if (c.boleto_em) return doc(true, 'Enviado', L.fmtData(c.boleto_em), [c.boleto_anexo ? h('button', {class: 'link', onclick: () => abrirComprovante(c.boleto_anexo)}, 'ver') : null, h('button', {class: 'link', onclick: () => registrarBoleto(c)}, 'editar')]);
+    if (c.situacao === 'pago') return doc(false, 'Não registrado', 'cliente já pagou', [h('button', {class: 'link', onclick: () => registrarBoleto(c)}, 'registrar')], 'na');
+    const ate = c.nota_dia || (c.vence ? L.mais(c.vence, -5) : null), atras = ate && ate < hoje;
+    return doc(false, atras ? 'Atrasado' : 'A enviar', ate ? `até ${L.fmtData(ate)}` : '', [h('button', {class: 'btn pq', onclick: () => registrarBoleto(c)}, 'Registrar')], atras ? 'bad' : '');
+  };
+  const celComp = (c) => {
+    if (c.situacao === 'pago') return c.comprovante ? doc(true, 'Recebido', c.pago_em ? L.fmtData(c.pago_em) : '', [h('button', {class: 'link', onclick: () => abrirComprovante(c.comprovante)}, 'ver')])
+      : doc(false, 'Recebido', 'falta o comprovante', [c.id ? h('button', {class: 'btn pq', onclick: () => anexarDepois(c)}, 'Anexar') : null], 'warn');
+    return doc(false, c.situacao === 'atrasado' ? 'Não pagou' : 'Aguardando', c.vence ? `vence ${L.fmtData(c.vence)}` : 'sem dia', [h('button', {class: 'btn sec pq', onclick: () => marcarPago(c, [])}, 'Recebi')], c.situacao === 'atrasado' ? 'bad' : '');
+  };
+  return h('div', {class: 'cb-tab'},
+    h('div', {class: 'cb-cab'}, h('span', {}, 'Cliente'), h('span', {}, 'Nota fiscal'), h('span', {}, 'Boleto'), h('span', {}, 'Comprovante')),
+    cobs.map((c) => h('div', {class: 'cb-l'},
+      h('div', {class: 'cb-cli'}, h('b', {}, nomeCob(c)), h('small', {}, h('span', {class: 'num'}, brl(c.valor)), c.vence ? ` · vence ${L.fmtData(c.vence)}` : '')),
+      celNota(c), celBoleto(c), celComp(c))));
 }
 const csv = (linhas) => linhas.map((l) => l.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
 function baixarFechamento(mes, contas) {
@@ -2847,7 +2883,7 @@ function blocoFechamentoCt(mes, contas, pend) {
   const pagos = contas.filter((c) => c.situacao === 'pago');
   const das = contas.find((c) => c.categoria === 'imposto');
   const itens = [
-    ['Notas do mês registradas', !pend.length, pend.length ? `${pend.length} sem número` : 'tudo certo'],
+    ['Notas e boletos do mês registrados', !pend.length, pend.length ? `${pend.length} faltando` : 'tudo certo'],
     ['DAS paga com comprovante', das && das.situacao === 'pago' && !!das.comprovante, das ? (das.situacao === 'pago' ? (das.comprovante ? 'paga' : 'falta o comprovante') : `vence ${L.fmtData(das.vence)}`) : '—'],
     ['Comprovantes de tudo que foi pago', pagos.every((c) => c.comprovante), `${pagos.filter((c) => !c.comprovante).length} faltando`],
     ['Planilha enviada ao Eduardo', !!enviado, enviado ? `em ${L.fmtData(String(enviado).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'))}` : 'ainda não']];
@@ -2944,40 +2980,34 @@ function telaContabil() {
   mesCt ||= estado.hoje.slice(0, 7);
   const contas = contasCt(mesCt), prox = contasCt(L.somaMesL(mesCt, 1)), comp = contasCt(L.somaMesL(mesCt, -1));
   const fim = mesCt + '-31';
-  const pend = L.notasPendentes([...contas, ...prox], estado.hoje).filter((n) => n.dia <= fim && (n.dia >= mesCt + '-01' || n.atrasada));
-  const emitidas = [...contas, ...prox].filter((c) => c.nota_numero && String(c.nota_em || '').slice(0, 7) === mesCt);
+  // cobranças do mês (o cliente paga neste mês) + as do mês que vem cuja nota/boleto já sai neste mês
+  const ehCob = (c) => c.tipo === 'entra' && ['cliente', 'avulso'].includes(c.categoria);
+  const cobs = [...contas.filter(ehCob), ...prox.filter((c) => ehCob(c) && c.nota_dia && c.nota_dia <= fim)].sort((a, b) => String(a.vence || '9').localeCompare(String(b.vence || '9')));
+  const pend = L.notasPendentes(cobs, estado.hoje).filter((n) => !semNotaCli(n.item) && n.item.conta !== 'mei');
+  const bolPend = L.boletosPendentes(cobs, estado.hoje);
   const pagos = contas.filter((c) => c.situacao === 'pago');
   const semComp = pagos.filter((c) => !c.comprovante);
-  const recebSemNota = pagos.filter((c) => c.tipo === 'entra' && c.conta !== 'mei' && ['cliente', 'avulso'].includes(c.categoria) && !c.nota_numero);
+  const recebSemNota = [];
   const das = contas.find((c) => c.categoria === 'imposto');
   const fat = L.faturamentoMzen(contas);
-  return casca('Contábil', 'Notas fiscais e o fechamento do mês para o Eduardo. O dinheiro do dia a dia fica no Caixa.', [botaoOlho(),
+  return casca('Contábil', 'Notas, boletos, comprovantes, impostos e o fechamento do mês para o Eduardo.', [botaoOlho(),
       h('button', {class: 'btn', onclick: () => baixarFechamento(mesCt, contas)}, ic('file-text', 14), 'Baixar fechamento (planilha)')],
     h('div', {class: 'vistas-linha'},
       h('div', {class: 'mes-nav'}, h('button', {class: 'ic-btn', 'aria-label': 'Mês anterior', onclick: () => { mesCt = L.somaMesL(mesCt, -1); rotear(); }}, ic('chevron-left')),
         h('b', {}, nomeMes(mesCt)), h('button', {class: 'ic-btn', 'aria-label': 'Próximo mês', onclick: () => { mesCt = L.somaMesL(mesCt, 1); rotear(); }}, ic('chevron-right'))),
-      h('span', {class: 'resumo'}, 'Regra: a nota sai antes do pagamento do cliente')),
+      h('span', {class: 'resumo'}, 'Regra: nota e boleto saem antes do cliente pagar')),
     h('div', {class: 'grid g4'},
       kpiX('Notas a emitir', pend.length, {nota: pend.filter((n) => n.atrasada).length ? `${pend.filter((n) => n.atrasada).length} atrasadas` : 'no mês', cor: pend.some((n) => n.atrasada) ? 'var(--bad)' : 'var(--azul)', cls: pend.some((n) => n.atrasada) ? 'bad' : ''}),
-      kpiX('Notas emitidas', emitidas.filter((c) => ehNotaFiscal(c.nota_numero)).length, {nota: 'com data de emissão no mês', cor: 'var(--ok)'}),
+      kpiX('Boletos a enviar', bolPend.length, {nota: bolPend.filter((n) => n.atrasada).length ? `${bolPend.filter((n) => n.atrasada).length} atrasados` : 'no mês', cor: bolPend.some((n) => n.atrasada) ? 'var(--bad)' : 'var(--azul)', cls: bolPend.some((n) => n.atrasada) ? 'bad' : ''}),
       kpiX('Faturamento da MZen', brl(fat), {nota: das ? `base do DAS de ${nomeMes(L.somaMesL(mesCt, 1)).split(' ')[0].toLowerCase()}` : '', cor: 'var(--roxo)'}),
-      kpiX('Pendências do fechamento', semComp.length + recebSemNota.length, {nota: `${semComp.length} sem comprovante · ${recebSemNota.length} recebidos sem nota`, cor: semComp.length + recebSemNota.length ? 'var(--warn)' : 'var(--ok)'})),
+      kpiX('Comprovantes faltando', semComp.length, {nota: 'pagos ou recebidos sem comprovante', cor: semComp.length ? 'var(--warn)' : 'var(--ok)'})),
     blocoDas(mesCt, contas, comp, []),
     blocoHistoricoGuias(),
-    h('div', {class: 'card sec'}, h('h2', {}, 'Notas a emitir'), h('div', {class: 'sub'}, 'Pelo dia da nota de cada contrato. Registre o número quando emitir; o lembrete para.'),
-      pend.length ? pend.map((n) => h('div', {class: 'cx-l ' + (n.atrasada ? 'atrasado' : '')},
-        h('span', {class: 'cx-sinal entra'}, ic('file-text', 12)),
-        h('div', {class: 'cx-desc'}, h('b', {}, nomeCliente(n.cliente)), h('div', {class: 'muted f'}, `emitir até ${L.fmtData(n.dia)} · o cliente paga em ${L.fmtData(n.item.vence)}`)),
-        h('b', {class: 'num'}, brl(n.valor)),
-        h('span', {class: 'tag ' + (n.atrasada ? 'bad' : n.dia === estado.hoje ? 'warn' : '')}, n.atrasada ? 'Atrasada' : n.dia === estado.hoje ? 'Hoje' : 'A emitir'),
-        h('div', {class: 'cx-acoes'}, h('button', {class: 'btn pq', onclick: () => registrarNota(n)}, ic('check', 13), 'Emiti'), h('button', {class: 'link', onclick: () => registrarNota(n, 'boleto')}, 'Sem nota (só boleto)')))) : h('p', {class: 'vazio'}, 'Nenhuma nota a emitir neste mês.')),
-    h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
-      h('div', {class: 'card'}, h('h2', {}, 'Notas e boletos enviados'),
-        emitidas.length ? emitidas.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, c.categoria === 'cliente' && !c.chave?.startsWith('video:') ? nomeCliente(c.descricao) : c.descricao),
-          h('div', {class: 'muted f'}, `${textoNota(c)} · ${L.fmtData(c.nota_em)} · ${c.situacao === 'pago' ? 'já recebido' : 'aguardando pagamento'}`)),
-          h('b', {class: 'num'}, brl(c.valor)))) : h('p', {class: 'muted'}, 'Nenhuma nota registrada neste mês.')),
+    h('div', {class: 'card sec'}, h('h2', {}, 'Cobranças do mês'), h('div', {class: 'sub'}, 'Cada cliente com os três documentos: nota fiscal (quem recebe nota), boleto (todos) e o comprovante do pagamento. A nota e o boleto saem antes do cliente pagar.'),
+      cobs.length ? tabelaCobrancas(cobs) : h('p', {class: 'vazio'}, 'Nenhuma cobrança neste mês.')),
+    h('div', {class: 'sec'},
       h('div', {class: 'card'}, h('h2', {}, 'Fechamento para o Eduardo'), h('div', {class: 'sub'}, 'Tudo que entrou e saiu no mês, com nota e comprovante. Baixe a planilha e mande junto com os comprovantes.'),
-        blocoFechamentoCt(mesCt, contas, pend.filter((n) => n.dia <= fim && n.dia >= mesCt + '-01' || n.atrasada)),
+        blocoFechamentoCt(mesCt, contas, [...pend, ...bolPend]),
         h('div', {class: 'fluxo-fin'},
           h('div', {class: 'fl ent'}, h('span', {}, 'Entradas recebidas', h('small', {}, `${pagos.filter((c) => c.tipo === 'entra').length} lançamentos`)), h('b', {class: 'num'}, brl(pagos.filter((c) => c.tipo === 'entra').reduce((t, c) => t + c.valor, 0)))),
           h('div', {class: 'fl sai'}, h('span', {}, 'Saídas pagas', h('small', {}, `${pagos.filter((c) => c.tipo === 'sai').length} lançamentos`)), h('b', {class: 'num'}, brl(pagos.filter((c) => c.tipo === 'sai').reduce((t, c) => t + c.valor, 0)))),

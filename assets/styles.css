@@ -998,3 +998,35 @@ body:not(.ver-valores) .fin-graf{filter:blur(7px);user-select:none;pointer-event
 .rf-s i{display:block;width:70%;max-width:46px;background:var(--roxo);border-radius:4px 4px 0 0}
 .rf-s small{font-size:11px;color:var(--muted);text-align:center}
 @media (max-width:860px){.rf-t{grid-template-columns:24px minmax(0,1fr) auto}.rf-t > .tag{grid-column:2;justify-self:start}}
+/* Contábil: cobranças com Nota | Boleto | Comprovante */
+.cb-tab{margin-top:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cb-cab,.cb-l{display:grid;grid-template-columns:minmax(160px,1.3fr) repeat(3,minmax(0,1fr));gap:10px;align-items:stretch;padding:10px 14px}
+.cb-cab{background:var(--sub);font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.cb-l{border-top:1px solid var(--line2)}
+.cb-cli{display:flex;flex-direction:column;justify-content:center;min-width:0}
+.cb-cli b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb-cli small{color:var(--muted);font-size:12.5px}
+.cb-doc{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;background:var(--panel)}
+.cb-doc .cb-st{display:flex;gap:6px;align-items:center;font-size:13.5px;color:var(--muted)}
+.cb-doc small{font-size:12px;color:var(--muted)}
+.cb-doc.ok{border-color:color-mix(in srgb,var(--ok) 35%,var(--line));background:color-mix(in srgb,var(--ok) 6%,var(--panel))}
+.cb-doc.ok .cb-st{color:var(--ok)}
+.cb-doc.bad{border-color:color-mix(in srgb,var(--bad) 40%,var(--line));background:color-mix(in srgb,var(--bad) 5%,var(--panel))}
+.cb-doc.bad .cb-st{color:var(--bad)}
+.cb-doc.warn .cb-st{color:#8A5A00}
+.cb-doc.na{background:var(--sub);border-style:dashed}
+.cb-ac{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.cb-ac:empty{display:none}
+@media (max-width:860px){
+  .cb-cab{display:none}
+  .cb-l{grid-template-columns:1fr 1fr 1fr;padding:12px}
+  .cb-cli{grid-column:1 / -1}
+  .cb-doc{padding:7px 8px} .cb-doc .cb-st{font-size:12.5px}
+}
+@media (max-width:560px){
+  .cb-l{grid-template-columns:1fr;row-gap:6px}
+  .cb-doc{flex-direction:row;align-items:center;flex-wrap:wrap;column-gap:8px;padding:6px 10px}
+  .cb-doc::before{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);width:82px;flex:none}
+  .cb-l > .cb-doc:nth-child(2)::before{content:'Nota'} .cb-l > .cb-doc:nth-child(3)::before{content:'Boleto'} .cb-l > .cb-doc:nth-child(4)::before{content:'Pagamento'}
+  .cb-ac{margin:0 0 0 auto}
+}

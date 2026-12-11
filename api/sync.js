@@ -278,10 +278,11 @@ async function avisoCaixa(hoje) {
     ...L.cobrar.map((c) => ['#B42318', `Cobrar ${c.pessoa || c.descricao}: ${brl(c.valor)} era para ter entrado em ${fmtData(c.data)}`]),
     ...L.pagar.map((c) => ['#B42318', `Atrasado: ${c.descricao} · ${brl(c.valor)} (venceu ${fmtData(c.data)})`]),
     ...L.vencendo.map((c) => ['#333', `${c.data === hoje ? 'Hoje' : fmtData(c.data)}: ${c.tipo === 'entra' ? 'entra' : 'pagar'} ${c.descricao} · ${brl(c.valor)}`]),
-    ...L.notas.map((n) => ['#9A5B05', `${n.atrasada ? 'Nota atrasada' : 'Emitir nota'}: ${n.cliente} até ${fmtData(n.dia)}`]),
+    ...L.notas.filter((n) => !n.item.sem_nota && n.item.conta !== 'mei').map((n) => ['#9A5B05', `${n.atrasada ? 'Nota atrasada' : 'Emitir nota'}: ${n.cliente} até ${fmtData(n.dia)}`]),
+    ...(L.boletos || []).map((n) => ['#9A5B05', `${n.atrasada ? 'Boleto atrasado' : 'Enviar boleto'}: ${n.cliente} até ${fmtData(n.dia)}`]),
     ...R.map((s) => ['#B42318', `${s.nome} já tirou ${brl(s.tirou)} no mês, ${brl(s.passou)} acima do combinado`])];
   if (!linhas.length) return ' · caixa em dia';
-  const resumo = [L.vencendo.length && `${L.vencendo.length} vencendo`, L.cobrar.length && `${L.cobrar.length} para cobrar`, L.pagar.length && `${L.pagar.length} atrasadas`, L.notas.length && `${L.notas.length} notas a emitir`, R.length && 'retirada acima do combinado'].filter(Boolean).join(' · ');
+  const resumo = [L.vencendo.length && `${L.vencendo.length} vencendo`, L.cobrar.length && `${L.cobrar.length} para cobrar`, L.pagar.length && `${L.pagar.length} atrasadas`, L.notas.length && `${L.notas.length} notas a emitir`, L.boletos?.length && `${L.boletos.length} boletos a enviar`, R.length && 'retirada acima do combinado'].filter(Boolean).join(' · ');
   const n = await avisar({gestao: true}, {titulo: 'Caixa da MZen', texto: resumo, url: '/#/caixa', tag: 'caixa'}).catch(() => 0);
   const paraFin = await emailsFinanceiro();
   if (paraFin.length) {

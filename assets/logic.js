@@ -984,15 +984,22 @@ export function notasPendentes(contas, hoje) {
     .map((c) => ({cliente: c.pessoa || c.descricao, dia: c.nota_dia, valor: c.valor, chave: c.chave, atrasada: c.nota_dia < hoje, item: c}))
     .sort((a, b) => a.dia.localeCompare(b.dia));
 }
+// Boletos a enviar: toda cobrança de cliente precisa de boleto (tenha nota ou não), até o dia da nota (ou 5 dias antes de vencer)
+export function boletosPendentes(contas, hoje) {
+  return contas.filter((c) => c.tipo === 'entra' && c.categoria === 'cliente' && c.situacao !== 'pago' && !c.boleto_em && c.vence)
+    .map((c) => ({cliente: c.pessoa || c.descricao, dia: c.nota_dia || mais(c.vence, -5), valor: c.valor, chave: c.chave, atrasada: (c.nota_dia || mais(c.vence, -5)) < hoje, item: c}))
+    .sort((a, b) => a.dia.localeCompare(b.dia));
+}
 export function lembretesCaixa({contas, proximas = [], hoje, dias = 2}) {
   const ate = mais(hoje, dias), mes = hoje.slice(0, 7);
   const aberto = contas.filter((c) => c.situacao !== 'pago');
   const notas = notasPendentes([...contas, ...proximas], hoje).filter((n) => n.dia <= ate);
+  const boletos = boletosPendentes([...contas, ...proximas], hoje).filter((n) => n.dia <= ate);
   return {
     vencendo: aberto.filter((c) => c.data && c.data >= hoje && c.data <= ate),
     cobrar: aberto.filter((c) => c.tipo === 'entra' && c.situacao === 'atrasado'),
     pagar: aberto.filter((c) => c.tipo === 'sai' && c.situacao === 'atrasado'),
-    notas, semDia: aberto.filter((c) => !c.data)};
+    notas, boletos, semDia: aberto.filter((c) => !c.data)};
 }
 export {somaM as somaMesL};
 
