@@ -238,3 +238,12 @@ export async function sincronizarEspelhos() {
   }
   return movidos;
 }
+
+// E-mails de assuntos financeiros: quem está em EMAIL_AVISOS + a Gestão com e-mail da MZen (Cilene e Rafael).
+// EMAIL_FINANCEIRO, se existir, substitui tudo.
+export async function emailsFinanceiro() {
+  if (process.env.EMAIL_FINANCEIRO) return process.env.EMAIL_FINANCEIRO.split(',').map((x) => x.trim()).filter(Boolean);
+  const eq = await db('equipe?select=email,papel').catch(() => []);
+  const gestao = eq.filter((p) => /gest/i.test(p.papel || '') && /@mzen\.com\.br$/i.test(p.email || '')).map((p) => p.email.toLowerCase());
+  return [...new Set([...(process.env.EMAIL_AVISOS || '').split(',').map((x) => x.trim().toLowerCase()), ...gestao].filter(Boolean))];
+}

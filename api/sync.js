@@ -3,7 +3,7 @@ import {avisar} from './_push.js';
 // Sincroniza Trello → Supabase e manda os avisos do dia por e-mail.
 // Roda sozinho pela Vercel (vercel.json → crons) e pelo botão "Atualizar agora" do app.
 import {montarDiario} from './_diario.js';
-import {db, upsert, usuarioDaEquipe, enviarEmail, enviarWhatsapp, hojeSP, esc, json, precisa} from './_util.js';
+import {db, upsert, usuarioDaEquipe, enviarEmail, enviarWhatsapp, hojeSP, esc, json, precisa, emailsFinanceiro} from './_util.js';
 import {transformarTrello, transformarChecklists, comPrazo, indicadores, alertas, pessoas, fmtData, tiraData, contasDoMes, lembretesCaixa, retiradasMes, faturamentoMzen, somaMesL} from '../assets/logic.js';
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -283,12 +283,13 @@ async function avisoCaixa(hoje) {
   if (!linhas.length) return ' · caixa em dia';
   const resumo = [L.vencendo.length && `${L.vencendo.length} vencendo`, L.cobrar.length && `${L.cobrar.length} para cobrar`, L.pagar.length && `${L.pagar.length} atrasadas`, L.notas.length && `${L.notas.length} notas a emitir`, R.length && 'retirada acima do combinado'].filter(Boolean).join(' · ');
   const n = await avisar({gestao: true}, {titulo: 'Caixa da MZen', texto: resumo, url: '/#/caixa', tag: 'caixa'}).catch(() => 0);
-  if (process.env.EMAIL_AVISOS) {
+  const paraFin = await emailsFinanceiro();
+  if (paraFin.length) {
     const html = `<div style="font-family:Arial,sans-serif;max-width:600px"><div style="height:5px;background:#7B2BE9"></div>
       <h2 style="margin:16px 0 4px">Caixa da MZen · ${fmtData(hoje)}</h2><p style="color:#555;margin:0 0 12px">Uma conta só fica paga depois que o comprovante é anexado no painel.</p>
       <ul style="padding-left:18px;font-size:14px;line-height:1.6">${linhas.map(([cor, x]) => `<li style="color:${cor}">${esc(x)}</li>`).join('')}</ul>
       ${process.env.APP_URL ? `<p><a href="${process.env.APP_URL}#/caixa">Abrir o Caixa</a></p>` : ''}</div>`;
-    await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((x) => x.trim()), assunto: `Caixa · ${resumo}`, html}).catch(() => {});
+    await enviarEmail({para: paraFin, assunto: `Caixa · ${resumo}`, html}).catch(() => {});
   }
   return ` · caixa: ${resumo}${n ? ' (celular)' : ''}`;
 }
