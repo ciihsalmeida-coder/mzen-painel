@@ -2548,32 +2548,39 @@ function telaSaude() {
   const socs = L.socios({fornecedores: g.fornecedores, parametros: p}), retComb = socs.reduce((t, s) => t + s.combinado, 0);
   const sobra = rec - custoFixo - retComb, mesesRes = guard / Math.max(1, custoFixo + retComb);
   const R0 = L.retiradasMes({mes: m0, contas: c0.contas, ...c0.args, adiant: c0.adiant});
-  const atrasado = c0.contas.filter((x) => x.tipo === 'entra' && x.situacao === 'atrasado').reduce((t, x) => t + x.valor, 0);
+  const atrasados = c0.contas.filter((x) => x.tipo === 'entra' && x.situacao === 'atrasado'), atrasado = atrasados.reduce((t, x) => t + x.valor, 0);
+  const atrasoMax = Math.max(0, ...atrasados.map((x) => L.distDiasApp(x.data, estado.hoje)));
   const pend = (g.extrato || []).filter((l) => l.status === 'pendente').length, semComp = c0.contas.filter((x) => x.situacao === 'pago' && !x.comprovante).length;
   const menor = c0.fluxo?.menor;
   const pc = (v) => `${Math.round(v * 100)}%`;
   const ind = [
     {t: 'Reserva guardada', v: `${mesesRes.toLocaleString('pt-BR', {maximumFractionDigits: 1})} ${mesesRes >= 2 ? 'meses' : 'mês'}`, s: mesesRes >= 3 ? 'bom' : mesesRes >= 1 ? 'atencao' : 'critico',
       d: `${brl(guard)} guardados pagam ${mesesRes.toLocaleString('pt-BR', {maximumFractionDigits: 1})} mês de custos e retiradas (${brl(custoFixo + retComb)}/mês). Meta: 3 meses.`},
-    {t: 'Menor saldo do Inter', v: menor ? brl(menor.saldo) : '—', s: !menor ? 'atencao' : menor.saldo >= 1500 ? 'bom' : menor.saldo >= 0 ? 'atencao' : 'critico',
-      d: menor ? `em ${L.fmtData(menor.dia)}, sem mexer no guardado.${menor.saldo < 0 ? ' Precisa transferir do BTG antes.' : ''}` : 'Informe o saldo no Caixa.'},
+    // Inter negativo só é crítico se nem o guardado cobre; se cobre, é questão de transferir a tempo
+    {t: 'Menor saldo do Inter', v: menor ? brl(menor.saldo) : '—', s: !menor ? 'atencao' : menor.saldo >= 1500 ? 'bom' : menor.saldo + guard >= 0 ? 'atencao' : 'critico',
+      d: menor ? `em ${L.fmtData(menor.dia)}.${menor.saldo < 0 ? (menor.saldo + guard >= 0 ? ` O guardado cobre: passe ${brl(Math.ceil((500 - menor.saldo) / 100) * 100)} do BTG para o Inter antes.` : ' Nem o guardado cobre.') : ''}` : 'Informe o saldo no Caixa.'},
     {t: 'Sobra de um mês normal', v: brl(sobra), s: rec && sobra / rec >= 0.15 ? 'bom' : sobra >= 0 ? 'atencao' : 'critico',
       d: `${nomeMes(m1).split(' ')[0]}: entram ${brl(rec)} dos contratos, saem ${brl(custoFixo)} de custos e ${brl(retComb)} de retiradas.${rec ? ` Margem ${pc(sobra / rec)}.` : ''}`},
     {t: 'Equipe sobre a receita', v: rec ? pc(equipe / rec) : '—', s: !rec ? 'atencao' : equipe / rec <= 0.55 ? 'bom' : equipe / rec <= 0.65 ? 'atencao' : 'critico',
       d: `${brl(equipe)} de equipe para ${brl(rec)} de contratos. Limite da MZen: 65%.`},
     {t: 'Dependência do maior cliente', v: rec ? pc(maiorV / rec) : '—', s: !rec ? 'atencao' : maiorV / rec <= 0.25 ? 'bom' : maiorV / rec <= 0.35 ? 'atencao' : 'critico',
       d: `${nomeCliente(maiorCli)}: ${brl(maiorV)} por mês. Se sair, a sobra vira ${brl(sobra - maiorV)}.`},
-    {t: 'A receber atrasado', v: brl(atrasado), s: atrasado === 0 ? 'bom' : atrasado <= 1000 ? 'atencao' : 'critico', d: atrasado ? 'Cliente que deveria ter pago e não tem comprovante. Cobrar ou confirmar no extrato.' : 'Nenhum cliente atrasado.'},
+    // atraso de poucos dias costuma ser só falta de marcar no painel; crítico é cliente devendo há mais de uma semana
+    {t: 'A receber atrasado', v: brl(atrasado), s: atrasado === 0 ? 'bom' : atrasoMax <= 7 ? 'atencao' : 'critico',
+      d: atrasado ? `${atrasados.map((c) => `${nomeCliente(c.pessoa || c.descricao)} (${Math.round(L.distDiasApp(c.data, estado.hoje))} dias)`).join(', ')}. Se já entrou, marque "Recebi"; se não, cobrar.` : 'Nenhum cliente atrasado.'},
     {t: 'Retiradas no combinado', v: R0.some((s) => s.passou) ? 'Passou' : 'Dentro', s: R0.some((s) => s.passou) ? 'atencao' : 'bom',
       d: R0.map((s) => `${s.nome}: ${brl(s.tirou)} de ${brl(s.combinadoMes)}`).join(' · ')},
-    {t: 'Organização', v: `${pend + semComp} pendências`, s: pend + semComp === 0 ? 'bom' : pend + semComp <= 10 ? 'atencao' : 'critico',
+    // organização é registro, não dinheiro: no máximo "atenção" e não conta para a nota geral
+    {t: 'Organização', org: true, v: `${pend + semComp} pendências`, s: pend + semComp === 0 ? 'bom' : 'atencao',
       d: `${pend} linhas do extrato a conciliar · ${semComp} pagamentos sem comprovante.`}];
   const nBom = ind.filter((i) => i.s === 'bom').length, nCrit = ind.filter((i) => i.s === 'critico').length;
-  const geral = nCrit >= 2 ? 'critico' : nCrit || ind.filter((i) => i.s === 'atencao').length >= 3 ? 'atencao' : 'bom';
+  const din = ind.filter((i) => !i.org), dCrit = din.filter((i) => i.s === 'critico').length;
+  const geral = dCrit >= 2 ? 'critico' : dCrit || din.filter((i) => i.s === 'atencao').length >= 3 ? 'atencao' : 'bom';
   const cel = (i) => h('div', {class: 'sd-ind ' + ST_SAUDE[i.s][0]}, h('div', {class: 'sd-top'}, h('small', {}, i.t), h('span', {class: 'sd-st'}, ic(ST_SAUDE[i.s][1], 13), ST_SAUDE[i.s][2])), h('b', {class: 'num'}, i.v), h('p', {}, i.d));
   return casca('Saúde financeira', 'O dinheiro da MZen como um todo: quanto tem, para onde vai e o que precisa de atenção. Os números vêm do Caixa.', [botaoOlho(), h('a', {class: 'btn sec', href: '#/caixa'}, ic('dollar', 14), 'Abrir o Caixa')],
     h('div', {class: 'card sd-geral ' + ST_SAUDE[geral][0]}, ic(ST_SAUDE[geral][1], 22),
-      h('div', {}, h('h2', {}, `Saúde do caixa: ${ST_SAUDE[geral][2].toLowerCase()}`), h('p', {}, `${nBom} de ${ind.length} indicadores no verde${nCrit ? `, ${nCrit} no vermelho` : ''}. Hoje a MZen tem ${brl((+p.saldo_inicial || 0) + guard)} (Inter ${brl(+p.saldo_inicial || 0)} + guardado ${brl(guard)}), pelo saldo informado em ${L.fmtData(dataDoParam(p.saldo_data) || estado.hoje)}.`))),
+      h('div', {}, h('h2', {}, `Saúde do caixa: ${ST_SAUDE[geral][2].toLowerCase()}`), h('p', {}, `${nBom} de ${ind.length} indicadores no verde${nCrit ? `, ${nCrit} no vermelho` : ''}. Hoje a MZen tem ${brl((+p.saldo_inicial || 0) + guard)} (Inter ${brl(+p.saldo_inicial || 0)} + guardado ${brl(guard)}), pelo saldo informado em ${L.fmtData(dataDoParam(p.saldo_data) || estado.hoje)}.`),
+        dataDoParam(p.saldo_data) && dataDoParam(p.saldo_data) < estado.hoje ? h('p', {class: 'muted f', style: {marginTop: '6px'}}, 'O saldo é de antes de hoje: o que entrou ou saiu depois e não foi marcado no painel ainda aparece como pendente. Suba o extrato para os números ficarem certos.') : null)),
     h('div', {class: 'sd-grid'}, ind.map(cel)),
     dias.length ? h('div', {class: 'card sec'}, h('h2', {}, `Saldo previsto dia a dia, até o fim de ${nomeMes(m2).split(' ')[0].toLowerCase()}`),
       h('div', {class: 'sub'}, 'Inter (conta do dia a dia) e o total com o guardado (BTG + porquinho). A faixa vermelha é saldo negativo. Passe o mouse para ver cada dia.'),

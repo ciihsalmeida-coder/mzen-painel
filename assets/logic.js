@@ -1056,3 +1056,5 @@ export function sugerirConciliacao(linha, contas, {socios = [], usados = new Set
   else if (/tarifa|iof|juros|anuidade|manutencao/.test(desc)) palpite = {acao: 'criar', categoria: 'fixa', descricao: 'Tarifa bancária'};
   return {par, outros: cand.slice(1, 4).map((x) => x.c), palpite};
 }
+
+export const distDiasApp = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 864e5);
