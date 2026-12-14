@@ -187,7 +187,7 @@ function casca(titulo, sub, acoes, ...conteudo) {
         ativo === '#/briefing' ? null : h('a', {href: '#/briefing', class: 'btn top-nova', title: 'Nova demanda', 'aria-label': 'Nova demanda'}, ic('plus', 16), h('span', {}, 'Nova demanda')),
         avatar(eu, 'so-desk')),
       h('main', {class: 'main'},
-        DEMO ? h('div', {class: 'demo-aviso'}, ic('circle-alert', 14), 'Modo demonstração com a foto do Trello de 02/12. Nada é salvo nem enviado.') : null,
+        DEMO ? h('div', {class: 'demo-aviso', role: 'note'}, h('span', {class: 'bn-ic'}, ic('circle-alert', 16)), h('div', {class: 'bn-txt'}, h('b', {}, 'Modo demonstração'), h('span', {}, 'Dados do Trello de 02/12. Nada é salvo nem enviado.'))) : null,
         abasFin,
         h('div', {class: 'topo'}, h('div', {}, h('h1', {}, titulo), sub ? h('div', {class: 'sub'}, sub) : null)),
         ...conteudo)));
@@ -278,9 +278,14 @@ async function ligarAvisos() {
 function bannerAvisos() {
   if (DEMO || !('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return null;
   const box = h('div', {});
-  inscricaoAtual().then((sub) => { if (!sub && Notification.permission !== 'denied') box.replaceChildren(h('div', {class: 'banner-av'}, ic('bell', 16),
-    h('span', {}, 'Este aparelho não recebe os avisos (cliente aprovou, falta postar, fechar o dia).'),
-    h('button', {class: 'btn sec', onclick: avisosNoCelular}, 'Ativar agora'))); }).catch(() => null);
+  let adiado = 0; try { adiado = Number(localStorage.getItem('avisosAdiado') || 0); } catch {}
+  if (adiado > Date.now()) return null;
+  inscricaoAtual().then((sub) => { if (!sub && Notification.permission !== 'denied') box.replaceChildren(h('div', {class: 'banner-av', role: 'status'},
+    h('span', {class: 'bn-ic'}, ic('bell', 18)),
+    h('div', {class: 'bn-txt'}, h('b', {}, 'Ligue os avisos neste aparelho'), h('span', {}, 'Você fica sabendo na hora quando o cliente aprova, quando falta postar e quando é hora de fechar o dia.')),
+    h('div', {class: 'bn-acoes'},
+      h('button', {class: 'btn sec', onclick: () => { try { localStorage.setItem('avisosAdiado', String(Date.now() + 7 * 864e5)); } catch {} box.replaceChildren(); }}, 'Agora não'),
+      h('button', {class: 'btn', onclick: avisosNoCelular}, ic('bell', 14), 'Ligar avisos')))); }).catch(() => null);
   return box;
 }
 async function avisosNoCelular() {
@@ -3673,33 +3678,115 @@ function rotear() {
   window.scrollTo(0, 0);
 }
 
+// ---------- Login: lembra quem já entrou neste aparelho e cumprimenta pelo nome ----------
+const CORES_PESSOA = ['#7B2BE9', '#3563CF', '#1784A6', '#0F7A4F', '#B4541B', '#B0237E'];
+// a cor da pessoa vem da Equipe (roxo, azul ou ciano); sem cor cadastrada, uma cor fixa tirada do e-mail
+const corLogin = (p) => { if (cores[p?.cor]) return cores[p.cor]; let n = 0; for (const ch of String(p?.email || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0; return CORES_PESSOA[n % CORES_PESSOA.length]; };
+const perfisLogin = () => { try { const l = JSON.parse(localStorage.getItem('perfisLogin') || '[]'); return Array.isArray(l) ? l.filter((p) => p && p.email) : []; } catch { return []; } };
+function lembrarPerfil(eu) {
+  if (!eu?.email || DEMO) return;
+  const p = {email: eu.email.toLowerCase(), nome: eu.nome && !/@/.test(eu.nome) ? eu.nome : '', cor: eu.cor || ''};
+  try { localStorage.setItem('perfisLogin', JSON.stringify([p, ...perfisLogin().filter((x) => x.email !== p.email)].slice(0, 4))); } catch {}
+}
+const primeiroNome = (p) => (p?.nome || p?.email?.split('@')[0] || '').trim().split(/\s+/)[0].replace(/^./, (c) => c.toUpperCase());
+const reduzMovimento = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+// palco da marca: faixas nas cores da Mzen chegam ao centro e o catavento entra girando
+function palcoMarca(cls = '') {
+  const faixas = [['#7B2BE9', -150, 0], ['#2DB7E0', -95, .08], ['#4A78E2', -30, .16], ['#F2B233', 25, .24], ['#7B2BE9', 85, .32], ['#2DB7E0', 145, .4]];
+  return h('div', {class: 'lg-palco ' + cls, 'aria-hidden': 'true'},
+    h('div', {class: 'lg-faixas'}, faixas.map(([c, r, d]) => h('i', {class: 'lg-faixa', style: {'--c': c, '--r': r + 'deg', '--d': d + 's'}}))),
+    h('img', {class: 'lg-logo', src: 'assets/icone.png', alt: ''}));
+}
+
 function telaLogin(msg) {
   let modo = 'senha';
-  const email = h('input', {type: 'email', placeholder: 'seu e-mail da Mzen', required: true, autocomplete: 'username', value: localStorage.getItem('ultimoEmail') || ''});
-  const senha = h('input', {type: 'password', placeholder: 'sua senha', autocomplete: 'current-password'});
-  const info = h('p', {class: 'muted'}, msg || 'Entre com seu e-mail e senha. Só a equipe cadastrada entra.');
-  const botao = h('button', {class: 'btn', style: {width: '100%', justifyContent: 'center'}}, 'Entrar');
+  // no modo demonstração (index.html?demo&login) a tela mostra pessoas de exemplo e não entra de verdade
+  const perfis = DEMO ? [{email: 'cilene@mzen.com.br', nome: 'Cilene Almeida', cor: 'roxo'}, {email: 'rafael@mzen.com.br', nome: 'Rafael', cor: 'azul'}, {email: 'luana@mzen.com.br', nome: 'Luana', cor: 'ciano'}] : perfisLogin();
+  const ultimoEmail = (localStorage.getItem('ultimoEmail') || '').toLowerCase();
+  let escolhido = perfis.find((p) => p.email === ultimoEmail) || (ultimoEmail && !DEMO ? null : perfis[0]) || null;
+
+  const email = h('input', {type: 'email', id: 'lg-email', placeholder: 'seu e-mail da Mzen', required: true, autocomplete: 'username', value: escolhido?.email || ultimoEmail});
+  const rotEmail = h('label', {for: 'lg-email', class: 'lg-rot'}, 'E-mail');
+  const senha = h('input', {type: 'password', id: 'lg-senha', placeholder: 'sua senha', autocomplete: 'current-password'});
+  const ver = h('button', {type: 'button', class: 'lg-ver', 'aria-label': 'Mostrar a senha', onclick: () => {
+    const mostra = senha.type === 'password'; senha.type = mostra ? 'text' : 'password';
+    ver.setAttribute('aria-label', mostra ? 'Esconder a senha' : 'Mostrar a senha'); ver.replaceChildren(ic(mostra ? 'eye-off' : 'eye', 18)); senha.focus(); }}, ic('eye', 18));
+  const campoSenha = h('div', {class: 'lg-campo'}, h('label', {for: 'lg-senha', class: 'lg-rot'}, 'Senha'), h('div', {class: 'lg-senha'}, senha, ver));
+  const info = h('p', {class: 'lg-info', role: 'status'}, msg || '');
+  if (msg) info.classList.add('erro');
+  const botao = h('button', {class: 'btn lg-entrar'}, 'Entrar');
+  const ola = h('div', {class: 'lg-ola'});
+  const outros = h('div', {class: 'lg-outros'});
+  const campoEmail = h('div', {class: 'lg-campo'}, rotEmail, email);
+
+  const desenhar = () => {
+    const cor = escolhido ? corLogin(escolhido) : 'var(--roxo)';
+    caixa.style.setProperty('--eu', cor);
+    if (escolhido) {
+      const nome = primeiroNome(escolhido);
+      ola.replaceChildren(
+        h('span', {class: 'lg-av', style: {background: cor}}, iniciais(escolhido.nome || nome)),
+        h('div', {}, h('span', {class: 'lg-oi'}, 'Que bom te ver de novo,'), h('h1', {}, nome), h('span', {class: 'lg-mail'}, escolhido.email)));
+      campoEmail.hidden = true; email.value = escolhido.email;
+    } else {
+      ola.replaceChildren(h('div', {}, h('span', {class: 'lg-oi'}, 'Mzen Lab'), h('h1', {}, 'Entrar no painel'), h('span', {class: 'lg-mail'}, 'Só a equipe cadastrada entra.')));
+      campoEmail.hidden = false;
+    }
+    const lista = perfis.filter((p) => p !== escolhido);
+    outros.replaceChildren(...(lista.length || escolhido ? [
+      h('span', {class: 'lg-outros-t'}, escolhido ? 'Não é você?' : 'Quem vai entrar?'),
+      h('div', {class: 'lg-chips'},
+        lista.map((p) => h('button', {type: 'button', class: 'lg-chip', onclick: () => { escolhido = p; desenhar(); senha.value = ''; senha.focus(); }},
+          h('span', {class: 'lg-av mini', style: {background: corLogin(p)}}, iniciais(p.nome || primeiroNome(p))), primeiroNome(p))),
+        escolhido ? h('button', {type: 'button', class: 'lg-chip', onclick: () => { escolhido = null; email.value = ''; desenhar(); email.focus(); }}, ic('plus', 14), 'Outra conta') : null)] : []));
+  };
+
   const trocar = h('button', {type: 'button', class: 'link-login', onclick: () => {
     modo = modo === 'senha' ? 'link' : 'senha';
-    senha.style.display = modo === 'senha' ? '' : 'none';
+    campoSenha.hidden = modo !== 'senha';
     botao.textContent = modo === 'senha' ? 'Entrar' : 'Receber link de acesso';
     trocar.textContent = modo === 'senha' ? 'Esqueci a senha / ainda não tenho senha' : 'Voltar para entrar com senha';
-    info.textContent = modo === 'senha' ? 'Entre com seu e-mail e senha.' : 'Você recebe um link no e-mail para entrar. Depois, crie ou troque a senha em "Minha senha", no fim do menu.';
+    info.classList.remove('erro');
+    info.textContent = modo === 'senha' ? '' : 'Você recebe um link no e-mail para entrar. Depois, crie ou troque a senha em "Minha senha", no fim do menu.';
   }}, 'Esqueci a senha / ainda não tenho senha');
-  document.body.replaceChildren(h('div', {class: 'login'}, h('form', {class: 'caixa', onsubmit: async (e) => {
-    e.preventDefault(); botao.disabled = true;
-    try { localStorage.setItem('ultimoEmail', email.value.trim()); } catch {}
+
+  const caixa = h('form', {class: 'lg-caixa', onsubmit: async (e) => {
+    e.preventDefault();
+    if (DEMO) { info.classList.remove('erro'); info.textContent = 'Modo demonstração: aqui ninguém entra de verdade.'; return; }
+    botao.disabled = true; info.classList.remove('erro');
+    const texto = botao.textContent; botao.replaceChildren(h('i', {class: 'cata'}), modo === 'senha' ? 'Entrando…' : 'Enviando…');
+    try { localStorage.setItem('ultimoEmail', email.value.trim().toLowerCase()); } catch {}
     if (modo === 'senha') {
       const {error} = await sb.auth.signInWithPassword({email: email.value.trim(), password: senha.value});
-      if (error) info.textContent = /invalid/i.test(error.message) ? 'E-mail ou senha não conferem. Se ainda não criou uma senha, use "Esqueci a senha".' : 'Não foi possível entrar: ' + error.message;
+      if (error) { info.classList.add('erro'); info.textContent = /invalid/i.test(error.message) ? 'E-mail ou senha não conferem. Se ainda não criou uma senha, use "Esqueci a senha".' : 'Não foi possível entrar: ' + error.message; caixa.classList.remove('treme'); void caixa.offsetWidth; caixa.classList.add('treme'); }
     } else {
       const {error} = await sb.auth.signInWithOtp({email: email.value.trim(), options: {emailRedirectTo: location.origin + location.pathname}});
+      if (error) info.classList.add('erro');
       info.textContent = error ? 'Não foi possível enviar: ' + error.message : 'Pronto! Abra o link que enviamos para ' + email.value + '.';
     }
-    botao.disabled = false;
-  }}, h('div', {class: 'marca-login'}, h('img', {src: 'assets/icone.png', alt: ''}), h('div', {}, h('div', {class: 'marca-nome'}, 'Mzen Lab'), h('div', {class: 'marca-sub'}, 'Laboratório de ideias'))),
-    h('h2', {}, 'Entrar no painel'), info, email, senha, botao, trocar)));
-  (email.value ? senha : email).focus();
+    botao.disabled = false; botao.textContent = texto;
+  }}, ola, campoEmail, campoSenha, info, botao, trocar, outros);
+
+  desenhar();
+  document.body.replaceChildren(h('main', {class: 'login2'},
+    h('section', {class: 'lg-marca'}, palcoMarca(),
+      h('div', {class: 'lg-marca-txt'}, h('b', {}, 'Mzen Lab'), h('span', {}, 'Laboratório de ideias'))),
+    h('section', {class: 'lg-lado'}, caixa)));
+  (escolhido || email.value ? senha : email).focus();
+}
+
+// Boas-vindas depois de entrar: uma vez por aba, com o nome e a cor da pessoa
+function boasVindas() {
+  try { if (sessionStorage.getItem('boasVindas')) return; sessionStorage.setItem('boasVindas', '1'); } catch { return; }
+  if (reduzMovimento()) return;
+  const nome = primeiroNome({nome: estado.eu?.nome, email: estado.eu?.email}) || 'equipe';
+  const hora = new Date().getHours();
+  const v = h('div', {class: 'bv', role: 'status', style: {'--eu': corLogin(estado.eu)}, onclick: () => sair()},
+    palcoMarca('bv-palco'),
+    h('div', {class: 'bv-txt'}, h('span', {}, hora < 12 ? 'Bom dia,' : hora < 18 ? 'Boa tarde,' : 'Boa noite,'), h('b', {}, nome)));
+  const sair = () => { v.classList.add('sai'); setTimeout(() => v.remove(), 450); };
+  document.body.append(v); setTimeout(sair, 1900);
 }
 
 // Criar ou trocar a senha (com a pessoa já conectada)
@@ -3723,6 +3810,7 @@ function minhaSenha() {
 async function iniciar() {
   document.body.replaceChildren(h('div', {class: 'carregando'}, h('i', {class: 'cata'}), 'Carregando…'));
   try {
+    if (DEMO && new URLSearchParams(location.search).has('login')) return telaLogin();
     if (!DEMO) {
       await carregarSupabase();
       sessao = (await sb.auth.getSession()).data.session;
@@ -3731,8 +3819,10 @@ async function iniciar() {
     }
     await carregarDados();
     if (!DEMO && !estado.clientes.length && !estado.cards.length) return telaLogin('Seu e-mail ainda não está na equipe. Peça para a Cilene incluir você.');
+    lembrarPerfil(estado.eu);
     window.addEventListener('hashchange', rotear);
     rotear();
+    boasVindas();
   } catch (e) {
     document.body.replaceChildren(h('div', {class: 'carregando'}, 'Não foi possível carregar: ' + e.message));
   }

@@ -1122,3 +1122,104 @@ input,select,textarea{border-color:var(--line)}
 .ln-vistas{background:var(--panel);box-shadow:0 1px 2px rgba(27,21,48,.04)}
 .ln-vistas button.on{background:var(--fg);color:#fff;box-shadow:none}
 .vistas button.on{background:var(--fg);color:#fff}
+
+/* ===== Login personalizado e animado ===== */
+[hidden]{display:none!important}
+.login2{min-height:100vh;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(380px,.9fr);background:#fff;font-family:var(--f-ui)}
+.lg-marca{position:relative;overflow:hidden;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:48px}
+.lg-marca-txt{display:flex;flex-direction:column;align-items:center;gap:2px;opacity:0;animation:lg-sobe .6s ease 1s forwards;position:relative;z-index:1}
+.lg-marca-txt b{font-family:var(--f-tit);font-size:28px;font-weight:700;letter-spacing:-.02em;color:var(--fg)}
+.lg-marca-txt span{font-size:14px;color:var(--muted)}
+.lg-palco{position:relative;width:min(340px,70vw);aspect-ratio:1;display:grid;place-items:center}
+.lg-faixas{position:absolute;inset:0}
+.lg-faixa{position:absolute;left:50%;top:50%;width:50%;height:12px;margin-top:-6px;border-radius:99px;background:var(--c);transform-origin:0 50%;
+  transform:rotate(var(--r)) translateX(210%);opacity:0;animation:lg-faixa .9s cubic-bezier(.2,.8,.2,1) var(--d) forwards,lg-respira 6s ease-in-out calc(var(--d) + .9s) infinite alternate}
+.lg-logo{position:relative;width:34%;height:auto;opacity:0;transform:scale(.3) rotate(-120deg);animation:lg-logo .8s cubic-bezier(.2,.9,.25,1.2) .55s forwards}
+@keyframes lg-faixa{to{opacity:1;transform:rotate(var(--r)) translateX(42%)}}
+@keyframes lg-respira{from{transform:rotate(var(--r)) translateX(42%)}to{transform:rotate(calc(var(--r) + 6deg)) translateX(52%)}}
+@keyframes lg-logo{to{opacity:1;transform:none}}
+@keyframes lg-sobe{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.lg-lado{display:flex;align-items:center;justify-content:center;padding:48px 32px}
+.lg-caixa{width:min(400px,100%);display:flex;flex-direction:column;gap:16px;--eu:var(--roxo)}
+.lg-ola{display:flex;align-items:center;gap:16px}
+.lg-ola h1{font-family:var(--f-tit);font-size:30px;font-weight:600;letter-spacing:-.02em;line-height:1.15;margin:0}
+.lg-oi{display:block;font-size:14px;color:var(--muted)}
+.lg-mail{display:block;font-size:13px;color:var(--muted2);margin-top:2px}
+.lg-av{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:600;font-size:18px;flex:none;box-shadow:0 0 0 4px #fff,0 0 0 6px color-mix(in srgb,var(--eu) 25%,transparent)}
+.lg-av.mini{width:26px;height:26px;font-size:11px;box-shadow:none}
+.lg-campo{display:flex;flex-direction:column;gap:6px}
+.lg-rot{font-size:13px;font-weight:500;color:var(--fg)}
+.lg-caixa input{width:100%;height:48px;border-radius:14px;font-size:15px;padding:0 16px;margin:0}
+.lg-caixa input:focus{border-color:var(--eu);box-shadow:0 0 0 4px color-mix(in srgb,var(--eu) 16%,transparent)}
+.lg-senha{position:relative}
+.lg-senha input{padding-right:52px}
+.lg-ver{position:absolute;right:4px;top:4px;width:40px;height:40px;border:0;border-radius:10px;background:none;color:var(--muted);display:grid;place-items:center}
+.lg-ver:hover{background:var(--hover);color:var(--fg)}
+.lg-info{margin:0;font-size:13.5px;color:var(--muted);min-height:0}
+.lg-info:empty{display:none}
+.lg-info.erro{color:var(--bad);background:var(--bad-bg);border-radius:12px;padding:10px 12px}
+.lg-entrar{height:50px;width:100%;font-size:15px;font-weight:600;background:var(--eu);border-color:var(--eu);gap:10px}
+.lg-entrar:hover{background:color-mix(in srgb,var(--eu) 85%,#000);border-color:transparent}
+.lg-entrar .cata{width:18px;height:18px}
+.lg-caixa .link-login{margin:0 auto;font-size:13.5px;color:var(--eu);padding:8px}
+.lg-outros{border-top:1px solid var(--line2);padding-top:16px;display:flex;flex-direction:column;gap:10px}
+.lg-outros:empty{display:none}
+.lg-outros-t{font-size:13px;color:var(--muted)}
+.lg-chips{display:flex;flex-wrap:wrap;gap:8px}
+.lg-chip{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px 0 7px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:13.5px;color:var(--fg)}
+.lg-chip:hover{background:var(--hover)}
+.lg-chip svg{margin-left:6px;color:var(--muted)}
+.treme{animation:lg-treme .4s ease}
+@keyframes lg-treme{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+@media (max-width:860px){
+  .login2{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .lg-marca{padding:28px 20px 20px;flex-direction:row;gap:14px}
+  .lg-palco{width:96px}
+  .lg-faixa{height:5px;margin-top:-2.5px}
+  .lg-marca-txt{align-items:flex-start}
+  .lg-marca-txt b{font-size:20px}
+  .lg-lado{align-items:flex-start;padding:28px 20px 40px}
+  .lg-ola h1{font-size:24px}
+}
+
+/* boas-vindas depois de entrar */
+.bv{position:fixed;inset:0;z-index:90;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;cursor:pointer;transition:opacity .45s ease}
+.bv.sai{opacity:0}
+.bv-palco{width:min(260px,60vw)}
+.bv-txt{display:flex;flex-direction:column;align-items:center;opacity:0;animation:lg-sobe .5s ease .8s forwards}
+.bv-txt span{font-size:16px;color:var(--muted)}
+.bv-txt b{font-family:var(--f-tit);font-size:40px;font-weight:600;letter-spacing:-.02em;color:var(--eu)}
+
+@media (prefers-reduced-motion:reduce){
+  .lg-faixa,.lg-logo,.lg-marca-txt,.bv-txt{animation:none;opacity:1}
+  .lg-faixa{transform:rotate(var(--r)) translateX(42%)} .lg-logo{transform:none}
+  .treme{animation:none}
+}
+
+/* ===== Avisos: mesmo formato em todo o painel, e no celular os botões descem ===== */
+.banner-av,.demo-aviso{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-radius:20px;padding:14px 16px;margin-bottom:16px;font-size:13.5px;border:1px solid transparent}
+.banner-av{background:#EAF1FD;border-color:#D3E0FA;color:#183A7E}
+.demo-aviso{background:#FFF4DE;border-color:#F6DFAE;color:#6E4300}
+.bn-ic{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;background:#fff;color:inherit}
+.bn-txt{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px;line-height:1.4}
+.bn-txt b{font-size:14px;font-weight:600}
+.bn-acoes{display:flex;gap:8px;flex-wrap:wrap}
+.banner-av .btn{height:40px}
+.banner-av .btn.sec{background:transparent;border-color:#B9CCF3;color:#183A7E}
+.banner-av .btn:not(.sec){background:#2B5BC9;border-color:#2B5BC9}
+.recado{border-radius:20px;padding:14px 16px;gap:14px;align-items:flex-start}
+.recado .pin{width:40px;height:40px;border-radius:50%;background:#fff;display:grid;place-items:center;flex:none}
+@media (max-width:600px){
+  .banner-av,.demo-aviso{align-items:flex-start;padding:14px}
+  .bn-acoes{flex-basis:100%}
+  .bn-acoes .btn{flex:1;justify-content:center}
+  .recado{flex-wrap:wrap}
+}
+
+/* ===== Quadro (Produção): cada cartão com a faixa da cor da etapa ===== */
+.kb-col{background:rgba(255,255,255,.55);border-color:transparent;border-radius:20px}
+.kb-cab{border-bottom:0;padding:12px 14px;font-size:13.5px}
+.kb-lista{padding:0 10px 10px}
+.kb-card{border:0;border-top:4px solid var(--c,var(--line));border-radius:14px;padding:12px 14px;box-shadow:0 1px 2px rgba(27,21,48,.06);transition:box-shadow var(--t),transform var(--t)}
+.kb-card:hover{box-shadow:0 6px 16px rgba(27,21,48,.10);transform:translateY(-1px)}
+@media (prefers-reduced-motion:reduce){.kb-card:hover{transform:none}}
