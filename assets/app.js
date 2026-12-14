@@ -409,7 +409,7 @@ function listaAlertas(av, limite = 40) {
 function saudacao() {
   const hora = new Date().getHours();
   const nome = String(quemSou().nome || '').trim().split(/\s+/)[0];
-  return `${hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite'}, ${nome && !DEMO ? nome : 'equipe'}`;
+  return `${hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite'}, ${nome && !/@/.test(nome) ? nome : 'equipe'}`;
 }
 
 // Faixa de destaque da Visão geral: o que pede você agora, com os números do dia ao lado
