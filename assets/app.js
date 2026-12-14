@@ -997,10 +997,10 @@ function telaLuana() {
   const feitas = new Set(feitasHoje());
   const pend = j.missoes.filter((m) => !feitas.has(m.id));
   const atrasados = j.semPostar.filter((c) => c.dias_na_etapa > 1).length;
-  const nome = souLuana() ? (estado.eu.nome || 'Luana').split(' ')[0] : 'Luana';
+  const nome = souLuana() ? (quemSou().nome || 'Luana').split(' ')[0] : 'Luana';
   const hora = new Date().getHours();
   const saud = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
-  const recados = estado.recados.filter((r) => !r.lido_em && (r.para === 'todos' || /luana/i.test(r.para) || r.para === estado.eu?.email)).slice(0, 5);
+  const recados = estado.recados.filter((r) => !r.lido_em && (r.para === 'todos' || /luana/i.test(r.para) || r.para === quemSou().email)).slice(0, 5);
   const pctNivel = Math.round(100 * j.noNivel / j.porNivel);
   const maxDia = Math.max(1, ...j.semana.map((d) => d.xp));
   const DS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
@@ -2483,7 +2483,7 @@ function telaRafael() {
   const feitasRec = manuais.filter((t) => t.status === 'feita').sort((a, b) => b.feita_em.localeCompare(a.feita_em)).slice(0, 8);
   const maxS = Math.max(1, ...N.semanas.map((s) => s.n));
   const chip = (k, t) => h('button', {class: 'chip ' + (filtroRafa.area === k ? 'on' : ''), onclick: () => { filtroRafa.area = k; rotear(); }}, t);
-  return casca(eu ? `Bom dia, Rafael` : 'Jornada do Rafael', 'Audiovisual e financeiro: as tarefas do dia, o fechamento e os números do mês.', [botaoOlho(), h('button', {class: 'btn', onclick: () => novaTarefaRafael()}, ic('plus', 14), eu ? 'Nova tarefa' : 'Passar tarefa')],
+  return casca(eu ? saudacao() : 'Jornada do Rafael', 'Audiovisual e financeiro: as tarefas do dia, o fechamento e os números do mês.', [botaoOlho(), h('button', {class: 'btn', onclick: () => novaTarefaRafael()}, ic('plus', 14), eu ? 'Nova tarefa' : 'Passar tarefa')],
     h('div', {class: 'grid g4'},
       kpiX('Para hoje', hojeL.length, {nota: `${todas.filter((t) => t.atrasada).length} atrasadas`, cor: todas.some((t) => t.atrasada) ? 'var(--bad)' : 'var(--azul)', cls: todas.some((t) => t.atrasada) ? 'bad' : ''}),
       kpiX('Feitas no prazo', pc(N.noPrazo, N.feitas), {nota: `${N.feitas} tarefas feitas desde ${L.fmtData(N.ini)}`, cor: 'var(--ok)'}),
