@@ -51,6 +51,8 @@ async function carregarDados() {
     Object.assign(estado, {cards, acoes, itens, clientes, calendario, redes: [], notas: [], hoje: '2026-12-02',
       recados: [{id: 1, para: 'todos', de: 'Cilene', texto: 'Luana, prioridade hoje: postar os aprovados da Feaduaneiros e ligar para a First. 💜', criado_em: '2026-12-02T11:00:00Z'}],
       eu: {email: 'demo', nome: new URLSearchParams(location.search).get('demo') || 'Cilene Almeida', papel: 'Gestão'},
+      equipe: [{email: 'cilene@mzen.com.br', nome: 'Cilene Almeida', papel: 'Gestão', cor: 'roxo'}, {email: 'luana@mzen.com.br', nome: 'Luana', papel: 'Social media', cor: 'ciano'},
+        {email: 'rafael@mzen.com.br', nome: 'Rafael', papel: 'Audiovisual e financeiro', cor: 'azul'}, {email: 'debora@mzen.com.br', nome: 'Débora', papel: 'Design', cor: 'roxo'}],
       sinc: {em: '2026-12-02T20:50:00Z', ok: true, detalhe: 'dados de demonstração'}});
     const g = await j('gestao'); if (g && !Array.isArray(g)) estado.g = {jobs: [], bonus: [], videos: [], ...g};
     estado.posts = await j('posts'); estado.fechamentos = []; estado.checkins = [];
@@ -424,7 +426,7 @@ function faixaFoco({titulo, calmo, itens, tiles}) {
           : h('div', {class: 'foco-i ' + (x.tom || '')}, corpo);
       })) : null,
       itens.length > 3 ? h('span', {class: 'foco-mais'}, `e mais ${itens.length - 3} logo abaixo`) : null),
-    h('div', {class: 'foco-nums'}, tiles.map((t) => h('div', {class: 'foco-n ' + (t.tom || '')},
+    h('div', {class: 'foco-nums' + (tiles.length === 3 ? ' tres' : '')}, tiles.map((t) => h('div', {class: 'foco-n ' + (t.tom || '')},
       h('b', {}, t.valor), h('span', {}, t.rotulo)))));
 }
 
