@@ -68,7 +68,7 @@ async function carregarDados() {
     Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins, envios,
       eu: equipe.find((e) => e.email.toLowerCase() === meuEmail) || {email: meuEmail, nome: meuEmail},
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
-    if (souGestao()) {
+    if (souGestaoReal()) {
       const t = (n, q) => tudo(n, q).catch(() => []);
       const [contratos, fornecedores, alocacao, despesas, params, reunioes, eventos, envios, jobs, bonus, videos, precos, lancamentos, extrato, tarefas] = await Promise.all([
         t('contratos'), t('fornecedores'), t('alocacao'), t('despesas_fixas'), t('parametros'), t('reunioes'), t('eventos'), t('envios'), t('jobs'), t('bonus'), t('videos_nota'), t('precos_cliente'), t('lancamentos'), t('extrato_linhas'), t('tarefas')]);
@@ -130,13 +130,25 @@ function donut(dados) {
 // ---------------- telas ----------------
 const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/rafael', 'Jornada do Rafael', 'video'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/producao', 'Produção', 'kanban'], ['#/linha', 'Linha do tempo', 'gantt'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
-const souGestao = () => DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || '');
+// "Ver como": a gestão confere o painel com os olhos de cada pessoa. Só esconde telas, nunca abre.
+let verComo = null;
+try { verComo = JSON.parse(sessionStorage.getItem('verComo') || 'null'); } catch {}
+const souGestaoReal = () => (DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || ''));
+const quemSou = () => (souGestaoReal() && verComo ? verComo : estado.eu || {});
+function verComoPessoa(p) {
+  if (!souGestaoReal()) return;
+  verComo = p || null;
+  try { p ? sessionStorage.setItem('verComo', JSON.stringify(p)) : sessionStorage.removeItem('verComo'); sessionStorage.removeItem('viuGeral'); } catch {}
+  if (location.hash && location.hash !== '#/') location.hash = '#/'; else rotear();
+}
+const equipeComAcesso = () => (estado.equipe || []).filter((e) => e.email && e.nome);
+const souGestao = () => (verComo && souGestaoReal() ? /gest/i.test(verComo.papel || '') : DEMO ? !souLuanaDemo() : /gest/i.test(estado.eu?.papel || ''));
 const souLuanaDemo = () => /luana/i.test(new URLSearchParams(location.search).get('demo') || '');
 // Finanças: uma entrada no menu, com abas no topo (como no Conta Azul)
 const FIN_ABAS = [['#/saude', 'Visão geral', 'heart'], ['#/caixa', 'Fluxo de caixa', 'chart'], ['#/receber', 'Contas a receber', 'trending-up'], ['#/pagar', 'Contas a pagar', 'trending-down'], ['#/banco', 'Conciliação', 'check-check'], ['#/contabil', 'Contábil', 'file-text']];
 const ehFin = (r) => FIN_ABAS.some(([x]) => r.startsWith(x));
 const MENU_GESTAO = [['#/saude', 'Finanças', 'wallet'], ['#/caixa', 'Fluxo de caixa', 'trending-up'], ['#/receber', 'Contas a receber', 'arrow-up'], ['#/pagar', 'Contas a pagar', 'arrow-up'], ['#/contabil', 'Contábil', 'file-text'], ['#/banco', 'Conciliação bancária', 'check-check'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Resultado do mês', 'chart'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
-const souLuana = () => /luana/i.test(estado.eu?.nome || '') || /luana/i.test(estado.eu?.email || '');
+const souLuana = () => /luana/i.test(quemSou().nome || '') || /luana/i.test(quemSou().email || '');
 
 const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/rafael': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
@@ -151,7 +163,7 @@ function casca(titulo, sub, acoes, ...conteudo) {
     (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : ehFin(rota) ? '#/saude' : MENU_GESTAO.find(([r]) => rota.startsWith(r))?.[0] || '#/');
   const item = [...MENU, ...MENU_GESTAO].find(([r]) => r === ativo) || MENU[0];
   const link = ([r, t, i]) => h('a', {href: r, class: 'nav-i' + (r === ativo ? ' on' : ''), title: t}, ic(i), h('span', {class: 'nav-t'}, t));
-  const eu = estado.eu?.nome || (DEMO ? 'Cilene (demonstração)' : estado.eu?.email || 'Equipe');
+  const eu = quemSou().nome || (DEMO ? 'Cilene (demonstração)' : quemSou().email || 'Equipe');
   const trilha = [h('span', {class: 'bc-ws'}, 'Mzen Lab'), ic('chevron-right', 14), h('span', {}, GRUPO[ativo] || 'Operação'), ic('chevron-right', 14)];
   if (rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/')) trilha.push(h('a', {href: ativo}, item[1]), ic('chevron-right', 14));
   if (ehFin(rota)) trilha.push(h('a', {href: '#/saude'}, 'Finanças'), ic('chevron-right', 14));
@@ -179,6 +191,9 @@ function casca(titulo, sub, acoes, ...conteudo) {
           DEMO ? null : h('button', {class: 'ic-btn nav-t', title: 'Sair', onclick: async () => { await sb.auth.signOut(); location.reload(); }}, ic('log-out'))))),
     h('div', {class: 'fundo-menu', onclick: () => app.classList.remove('menu-aberto')}),
     h('div', {class: 'area'},
+      verComo && souGestaoReal() ? h('div', {class: 'vc-barra', role: 'status'}, ic('eye', 16),
+        h('span', {}, 'Você está vendo o painel como ', h('b', {}, verComo.nome), '. As telas e os números são os que ', verComo.nome.split(' ')[0], ' vê.'),
+        h('button', {class: 'btn', onclick: () => verComoPessoa(null)}, 'Voltar a ser você')) : null,
       h('header', {class: 'topbar'},
         h('button', {class: 'ic-btn so-cel', 'aria-label': 'Abrir menu', onclick: () => app.classList.add('menu-aberto')}, ic('menu', 18)),
         h('div', {class: 'bc'}, trilha),
@@ -350,6 +365,8 @@ function paleta() {
     .concat(estado.clientes.filter((c) => c.ativo !== false).map((c) => ({t: c.nome_exibicao || c.nome, sub: 'Cliente', i: 'building', r: '#/cliente/' + encodeURIComponent(c.nome)})));
   itens.push(...(estado.cp || []).filter((c) => c.etapa !== 'Postado' && L.ehCliente(c.cliente)).map((c) => ({t: L.tituloPeca ? L.tituloPeca(c) : c.card,
     sub: `${nomeCliente(c.cliente)} · ${c.etapa}`, i: 'image', r: null, acao: () => revisarCard(c)})));
+  if (souGestaoReal()) itens.push(...equipeComAcesso().filter((e) => e.email !== estado.eu?.email).map((e) => ({t: 'Ver como ' + e.nome, sub: 'Conferir', i: 'eye', r: null, acao: () => verComoPessoa(e)})));
+  if (verComo && souGestaoReal()) itens.unshift({t: 'Voltar a ser você', sub: 'Conferir', i: 'log-out', r: null, acao: () => verComoPessoa(null)});
   itens.push({t: 'Personalizar fundo', sub: 'Aparência', i: 'palette', r: null, acao: escolherFundo}, {t: 'Avisos no celular', sub: 'Aparelho', i: 'bell', r: null, acao: avisosNoCelular}, {t: 'Minha senha', sub: 'Conta', i: 'settings', r: null, acao: minhaSenha});
   let sel = 0, vis = itens;
   const ent = h('input', {placeholder: 'Buscar peça, cliente ou tela…', autocomplete: 'off'});
@@ -389,8 +406,26 @@ function listaAlertas(av, limite = 40) {
 // Título da Visão geral: cumprimento pela hora do dia e o primeiro nome de quem entrou
 function saudacao() {
   const hora = new Date().getHours();
-  const nome = String(estado.eu?.nome || '').trim().split(/\s+/)[0];
+  const nome = String(quemSou().nome || '').trim().split(/\s+/)[0];
   return `${hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite'}, ${nome && !DEMO ? nome : 'equipe'}`;
+}
+
+// Faixa de destaque da Visão geral: o que pede você agora, com os números do dia ao lado
+function faixaFoco({titulo, calmo, itens, tiles}) {
+  const lista = itens.slice(0, 3);
+  return h('section', {class: 'foco'},
+    h('div', {class: 'foco-txt'},
+      h('h2', {}, lista.length ? titulo : calmo),
+      lista.length ? null : h('p', {class: 'foco-calmo'}, 'Nada atrasado e nada parado esperando você.'),
+      lista.length ? h('div', {class: 'foco-lista'}, lista.map((x) => {
+        const corpo = [h('span', {class: 'foco-ic'}, ic(x.icone || 'alert', 16)),
+          h('span', {class: 'foco-t'}, x.texto, x.nota ? h('small', {}, x.nota) : null)];
+        return x.rota ? h('a', {class: 'foco-i ' + (x.tom || ''), href: x.rota}, corpo, ic('arrow-right', 16))
+          : h('div', {class: 'foco-i ' + (x.tom || '')}, corpo);
+      })) : null,
+      itens.length > 3 ? h('span', {class: 'foco-mais'}, `e mais ${itens.length - 3} logo abaixo`) : null),
+    h('div', {class: 'foco-nums'}, tiles.map((t) => h('div', {class: 'foco-n ' + (t.tom || '')},
+      h('b', {}, t.valor), h('span', {}, t.rotulo)))));
 }
 
 function telaGeral() {
@@ -409,13 +444,18 @@ function telaGeral() {
       h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')], abas, recadosDaEquipe(), ...painelExecutivo());
   return casca(saudacao(), `Fluxo da agência em ${L.fmtData(hoje)}`, [
       h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')], abas,
-    h('div', {class: 'grid g4'},
-      kpi('Pontualidade da equipe', pct(ind.pontualidade), 'entregas de 30 dias ÷ (entregas + atrasos da Mzen)', 'var(--grad)'),
-      kpi('Fora do prazo (Mzen)', ind.fora_mzen, 'fila, produção, ajustes, aprovação interna ou postagem', 'var(--bad)', ind.fora_mzen ? 'bad' : ''),
-      kpi('Aprovados e não postados', ind.sem_postar, 'aprovados pelo cliente há mais de 1 dia', 'var(--bad)', ind.sem_postar ? 'bad' : ''),
-      kpi('Esperando o cliente', ind.esperando_cliente, 'enviados para aprovação há mais de 3 dias', 'var(--warn)', ind.esperando_cliente ? 'warn' : '')),
+    faixaFoco({
+      titulo: `${av.length} ${av.length === 1 ? 'aviso pede' : 'avisos pedem'} você hoje`,
+      calmo: 'Fluxo em dia',
+      itens: av.map((a) => ({tom: a.nivel === 'alta' ? 'bad' : a.nivel === 'media' ? 'warn' : 'cinza', icone: 'alert',
+        texto: `${a.cliente ? nomeCliente(a.cliente) : a.quem} · ${a.texto}`, nota: a.acao})),
+      tiles: [
+        {rotulo: 'Pontualidade da equipe', valor: pct(ind.pontualidade)},
+        {rotulo: 'Fora do prazo', valor: ind.fora_mzen, tom: ind.fora_mzen ? 'bad' : 'ok'},
+        {rotulo: 'Aprovados, falta postar', valor: ind.sem_postar, tom: ind.sem_postar ? 'bad' : 'ok'},
+        {rotulo: 'Esperando o cliente', valor: ind.esperando_cliente, tom: ind.esperando_cliente ? 'warn' : 'ok'}]}),
     h('div', {class: 'grid g2 sec'},
-      h('div', {class: 'card'}, h('h2', {}, 'O que fazer hoje'), h('div', {class: 'sub'}, 'Avisos do fluxo: o que passou do prazo, com quem está e o que fazer'), listaAlertas(av, 12)),
+      av.length > 3 ? h('div', {class: 'card'}, h('h2', {}, 'O resto da fila de hoje'), h('div', {class: 'sub'}, 'Depois dos três da faixa: o que passou do prazo, com quem está e o que fazer'), listaAlertas(av.slice(3), 12)) : null,
       h('div', {class: 'card'}, h('h2', {}, 'Saúde dos clientes'), h('div', {class: 'sub'}, 'Clique para abrir o relatório do cliente'),
         h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, ['Cliente', 'Pontual.', 'Entregues', 'Atrasos', 'Esperando'].map((t, i) => h('th', {class: i ? 'r' : null}, t)))),
           h('tbody', {}, saude.map((s) => h('tr', {class: 'clica', onclick: () => (location.hash = '#/cliente/' + encodeURIComponent(s.cliente))},
@@ -484,10 +524,19 @@ function painelExecutivo() {
   if (taxaConc != null && taxaConc < 60) dec.push(['warn', 'check-check', `Só ${taxaConc}% do que o Trello marca como postado aparece no Instagram. Confira a Conciliação.`]);
   if (relEnv < ativos.length && hoje.slice(8, 10) >= '05') dec.push(['warn', 'file-text', `Relatórios do mês: ${relEnv} de ${ativos.length} enviados.`]);
   if (conc1 != null && conc1 >= 30) dec.push(['warn', 'dollar', `${nomeCliente(R.maior.cliente)} é ${conc1}% da receita. Dependência alta de um cliente.`]);
-  if (semHoras) dec.push(['cinza', 'clock', `Suas horas não estão preenchidas em ${semHoras} clientes: a margem desses clientes está otimista.`]);
+  if (semHoras) dec.push(['cinza', 'dollar', `Suas horas não estão preenchidas em ${semHoras} clientes: a margem desses clientes está otimista.`]);
   const m6 = L.mensal(cp.filter((c) => L.ehCliente(c.cliente)), hoje, 6).concat([{mes: hoje.slice(0, 7), ...Object.fromEntries(L.AREAS.map((a) => [a, cp.filter((c) => c.area === a && c.etapa === 'Postado' && (c.data_post || '').startsWith(hoje.slice(0, 7))).length]))}]);
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const ROTA_DEC = {shield: '#/carteira', refresh: '#/equipe', send: '#/producao', 'check-check': '#/conciliacao', 'file-text': '#/envios', dollar: '#/rentabilidade'};
   const out = [
+    faixaFoco({
+      titulo: `${dec.length} ${dec.length === 1 ? 'decisão espera' : 'decisões esperam'} por você`,
+      calmo: 'Nada pedindo decisão',
+      itens: dec.map(([tom, i, t]) => ({tom, icone: i, texto: t, rota: ROTA_DEC[i] || null})),
+      tiles: [
+        {rotulo: 'Fora do prazo', valor: ind.fora_mzen, tom: ind.fora_mzen ? 'bad' : 'ok'},
+        {rotulo: 'Aprovados, falta postar', valor: ind.sem_postar, tom: ind.sem_postar ? 'bad' : 'ok'},
+        {rotulo: 'Esperando o cliente', valor: ind.esperando_cliente, tom: ind.esperando_cliente ? 'warn' : 'ok'}]}),
     h('div', {class: 'exec-sec'}, 'Negócio'),
     h('div', {class: 'grid g4'},
       kpiX('Entradas do mês', brl(FM.entradas.receita), {nota: `contratos ${brl(FM.entradas.rContratos)} · jobs ${brl(FM.entradas.rJobs)} · eventos ${brl(FM.entradas.rEventos)}`, cor: 'var(--roxo)'}),
@@ -503,8 +552,10 @@ function painelExecutivo() {
       kpiX('Postado de verdade', taxaConc == null ? '—' : taxaConc + '%', {nota: `${conc.conferido} de ${conc.total} cards achados no Instagram`, cor: taxaConc < 60 ? 'var(--bad)' : 'var(--ok)', cls: taxaConc < 60 ? 'bad' : ''}),
       kpiX('Relatórios do mês', `${relEnv}/${ativos.length}`, {nota: 'enviados aos clientes desde o dia 1', cor: relEnv >= ativos.length ? 'var(--ok)' : 'var(--warn)'})),
     h('div', {class: 'grid g2 sec', style: {alignItems: 'start'}},
-      h('div', {class: 'card'}, h('h2', {}, 'Decisões da semana'), h('div', {class: 'sub'}, 'O que os números pedem de você agora'),
-        dec.length ? h('div', {class: 'decisoes'}, dec.map(([tom, i, t]) => h('div', {class: 'dec ' + tom}, ic(i, 15), h('span', {}, t)))) : h('p', {class: 'muted'}, 'Nada pedindo decisão. Bom sinal.')),
+      dec.length > 3 ? h('div', {class: 'card'}, h('h2', {}, 'As outras decisões'), h('div', {class: 'sub'}, 'Depois das três da faixa, o que os números ainda pedem de você'),
+        h('div', {class: 'decisoes'}, dec.slice(3).map(([tom, i, t]) => { const r = ROTA_DEC[i];
+          const corpo = [ic(i, 15), h('span', {}, t)];
+          return r ? h('a', {class: 'dec ' + tom, href: r}, corpo, ic('arrow-right', 14)) : h('div', {class: 'dec ' + tom}, corpo); }))) : null,
       h('div', {class: 'card'}, h('h2', {}, 'Clientes que pedem atenção'), h('div', {class: 'sub'}, 'Risco de saída, valor do contrato e o motivo principal'),
         h('div', {class: 'tabela'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Cliente'), h('th', {}, 'Situação'), h('th', {class: 'r'}, 'Contrato'), h('th', {}, 'Motivo'))),
           h('tbody', {}, ret.slice(0, 7).map((r) => h('tr', {class: 'clica', onclick: () => (location.hash = '#/carteira')},
@@ -534,7 +585,9 @@ function telaEquipe() {
       const max = Math.max(1, ...p.serie.map((s) => s.n));
       return h('div', {class: 'card pessoa', style: {'--c': corPessoa(p)}},
         h('div', {class: 'cab'}, h('div', {class: 'avatar'}, p.pessoa.split(' ').map((x) => x[0]).slice(0, 2).join('')),
-          h('div', {}, h('h3', {}, p.pessoa), h('div', {class: 'muted'}, p.papel))),
+          h('div', {}, h('h3', {}, p.pessoa), h('div', {class: 'muted'}, p.papel)),
+          (() => { const e = souGestaoReal() && equipeComAcesso().find((x) => (x.nome || '').split(' ')[0].toLowerCase() === p.pessoa.split(' ')[0].toLowerCase());
+            return e ? h('button', {class: 'btn sec vc-btn', title: 'Abrir o painel como ' + e.nome, onclick: () => verComoPessoa(e)}, ic('eye', 14), 'Ver como') : null; })()),
         h('div', {class: 'big num'}, p.destaque.valor, h('span', {class: 'muted', style: {fontSize: '15px', fontWeight: 500}}, ' ' + p.destaque.rotulo + ' em 30 dias')),
         h('dl', {class: 'metricas'}, p.metricas.flatMap((m) => [h('dt', {}, m.nome),
           h('dd', {class: 'num ' + (m.valor != null && m.ruim && m.ruim(m.valor) ? 'bad' : '')}, m.valor == null ? '—' : m.valor + (m.unidade === '%' ? '%' : ' ' + m.unidade))])),
@@ -2310,7 +2363,7 @@ function telaCaixa() {
 }
 
 // ---------- Jornada do Rafael: audiovisual e financeiro. Tarefas (as que a Cilene passa + as que nascem sozinhas), fechamento do dia e números dele ----------
-const souRafael = () => /rafael/i.test(estado.eu?.nome || '') || /^rafael@/i.test(estado.eu?.email || '');
+const souRafael = () => /rafael/i.test(quemSou().nome || '') || /^rafael@/i.test(quemSou().email || '');
 // Tarefas que nascem sozinhas do financeiro e do audiovisual (somem quando a coisa é feita)
 function tarefasAuto() {
   const hoje = estado.hoje, ate = L.mais(hoje, 2), xs = [];
