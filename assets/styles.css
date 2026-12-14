@@ -1126,17 +1126,17 @@ input,select,textarea{border-color:var(--line)}
 /* ===== Login personalizado e animado ===== */
 [hidden]{display:none!important}
 .login2{min-height:100vh;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(380px,.9fr);background:#fff;font-family:var(--f-ui)}
-.lg-marca{position:relative;overflow:hidden;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:48px}
+.lg-marca{position:relative;overflow:hidden;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:40px;padding:48px}
 .lg-marca-txt{display:flex;flex-direction:column;align-items:center;gap:2px;opacity:0;animation:lg-sobe .6s ease 1s forwards;position:relative;z-index:1}
 .lg-marca-txt b{font-family:var(--f-tit);font-size:28px;font-weight:700;letter-spacing:-.02em;color:var(--fg)}
 .lg-marca-txt span{font-size:14px;color:var(--muted)}
 .lg-palco{position:relative;width:min(340px,70vw);aspect-ratio:1;display:grid;place-items:center}
 .lg-faixas{position:absolute;inset:0}
-.lg-faixa{position:absolute;left:50%;top:50%;width:50%;height:12px;margin-top:-6px;border-radius:99px;background:var(--c);transform-origin:0 50%;
+.lg-faixa{position:absolute;left:50%;top:50%;width:30%;height:12px;margin-top:-6px;border-radius:99px;background:var(--c);transform-origin:0 50%;
   transform:rotate(var(--r)) translateX(210%);opacity:0;animation:lg-faixa .9s cubic-bezier(.2,.8,.2,1) var(--d) forwards,lg-respira 6s ease-in-out calc(var(--d) + .9s) infinite alternate}
 .lg-logo{position:relative;width:34%;height:auto;opacity:0;transform:scale(.3) rotate(-120deg);animation:lg-logo .8s cubic-bezier(.2,.9,.25,1.2) .55s forwards}
-@keyframes lg-faixa{to{opacity:1;transform:rotate(var(--r)) translateX(42%)}}
-@keyframes lg-respira{from{transform:rotate(var(--r)) translateX(42%)}to{transform:rotate(calc(var(--r) + 6deg)) translateX(52%)}}
+@keyframes lg-faixa{to{opacity:1;transform:rotate(var(--r)) translateX(70%)}}
+@keyframes lg-respira{from{transform:rotate(var(--r)) translateX(70%)}to{transform:rotate(calc(var(--r) + 6deg)) translateX(78%)}}
 @keyframes lg-logo{to{opacity:1;transform:none}}
 @keyframes lg-sobe{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .lg-lado{display:flex;align-items:center;justify-content:center;padding:48px 32px}
@@ -1192,7 +1192,7 @@ input,select,textarea{border-color:var(--line)}
 
 @media (prefers-reduced-motion:reduce){
   .lg-faixa,.lg-logo,.lg-marca-txt,.bv-txt{animation:none;opacity:1}
-  .lg-faixa{transform:rotate(var(--r)) translateX(42%)} .lg-logo{transform:none}
+  .lg-faixa{transform:rotate(var(--r)) translateX(70%)} .lg-logo{transform:none}
   .treme{animation:none}
 }
 
