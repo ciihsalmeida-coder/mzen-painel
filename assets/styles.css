@@ -1030,3 +1030,95 @@ body:not(.ver-valores) .fin-graf{filter:blur(7px);user-select:none;pointer-event
   .cb-l > .cb-doc:nth-child(2)::before{content:'Nota'} .cb-l > .cb-doc:nth-child(3)::before{content:'Boleto'} .cb-l > .cb-doc:nth-child(4)::before{content:'Pagamento'}
   .cb-ac{margin:0 0 0 auto}
 }
+
+/* ===== Visual 2026-12: fundo lilás, menu e blocos brancos flutuando, botões em pílula =====
+   Fica por último de propósito: muda os tokens e as superfícies sem mexer em cada tela. */
+:root{
+  --bg:#EEECF3;--sub:#F7F6FA;--hover:#F4F2F8;--line:#E7E4EE;--line2:#F1EFF5;
+  --fg:#1B1530;--muted:#5A5470;--muted2:#6B6580;
+  --r:18px;
+}
+body{background:var(--fundo,var(--bg))}
+a:focus-visible,button:focus-visible,.btn:focus-visible{outline:2px solid var(--roxo);outline-offset:2px}
+
+/* estrutura: o fundo escolhido cobre a tela toda; menu e conteúdo flutuam sobre ele */
+@media (min-width:861px){
+  .app{padding:14px;gap:14px;background:var(--fundo,var(--bg))}
+  .side{border:0;border-radius:24px;box-shadow:0 1px 2px rgba(27,21,48,.04)}
+  .area{background:transparent;height:calc(100vh - 28px)}
+  .topbar{background:transparent;border-bottom:0;padding:0 6px 0 10px;min-height:64px}
+  .main{padding:6px 10px 48px}
+}
+@media (max-width:860px){
+  .area{background:var(--fundo,var(--bg))}
+  .topbar{background:var(--panel);border-bottom:1px solid var(--line)}
+}
+
+/* menu */
+.ws{border-bottom:0}
+.ws-logo{border:0;border-radius:12px}
+.busca-side{border:0;background:var(--sub);border-radius:999px;color:var(--muted2)}
+.busca-side:hover{background:var(--hover)}
+.nav-sec{text-transform:none;letter-spacing:0;font-size:12px;color:var(--muted2)}
+.nav-i{border-radius:14px;color:#3D3752}
+.nav-i:hover{background:var(--hover)}
+.nav-i.on{box-shadow:0 4px 12px rgba(123,43,233,.22)}
+.side-pe{border-top:1px solid var(--line2)}
+.eu{background:var(--sub);border:0;border-radius:16px}
+
+/* topo: busca em pílula e Nova demanda sempre à mão */
+.bc{color:var(--muted2)}
+.busca-top{height:44px;width:300px;border:0;border-radius:999px;background:var(--panel);padding:0 8px 0 16px;color:var(--muted2);font-size:13.5px;box-shadow:0 1px 2px rgba(27,21,48,.04)}
+.busca-top:hover{background:var(--panel);box-shadow:0 0 0 1px var(--line)}
+.busca-top kbd{background:var(--sub);border:0}
+.top-acoes .btn,.top-nova{height:44px;padding:0 18px;font-size:13.5px}
+.top-acoes .btn.sec{border-color:transparent;background:var(--panel)}
+.top-acoes .btn.sec:hover{border-color:var(--line)}
+.top-nova{font-weight:600}
+.topbar>.av.so-desk{width:44px;height:44px;font-size:13px}
+@media (max-width:1360px){.top-nova span{display:none}.top-nova{width:44px;padding:0}}
+@media (max-width:860px){
+  .top-nova{height:36px;width:36px;padding:0}
+  .top-acoes .btn{height:36px;padding:0 12px}
+  .top-acoes .btn.sec{border-color:var(--line)}
+}
+
+/* títulos */
+.topo{margin-bottom:16px}
+.topo h1{font-size:24px;font-weight:600;letter-spacing:-.015em}
+.topo .sub{font-size:13.5px;color:var(--muted)}
+
+/* blocos */
+.grid{gap:14px}
+.card{border-color:transparent;border-radius:var(--r);padding:18px 20px;box-shadow:0 1px 2px rgba(27,21,48,.04)}
+.card .card,.modal .card,.paleta .card{border-color:var(--line);box-shadow:none}
+.card h2{font-size:15px}
+
+/* números do topo: sem a faixa colorida, um ponto na cor do assunto */
+.kpi{border-left:0;padding:16px 18px}
+.kpi .lbl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.kpi .lbl::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c,var(--roxo));flex:none}
+.kpi .val{font-family:var(--f-ui);font-size:28px;font-weight:600;letter-spacing:-.02em;margin-top:6px}
+@media (max-width:860px){.kpi .val{font-size:22px}}
+
+/* botões e campos */
+.btn{border-radius:999px;height:36px;padding:0 16px}
+.btn.sec{border-color:var(--line)}
+.ic-btn{border-radius:999px}
+input,select{border-radius:12px}
+textarea{border-radius:14px}
+input,select,textarea{border-color:var(--line)}
+
+/* alternadores (Quadro | Lista, Semana | Mês…) em pílula */
+.vistas,.ln-vistas{border-radius:999px}
+.vistas button,.ln-vistas button{border-radius:999px}
+.ln-nav,.ln-sel{border-radius:999px;border-color:transparent;box-shadow:0 1px 2px rgba(27,21,48,.04)}
+
+/* janelas */
+.modal{background:rgba(27,21,48,.42)}
+.modal .caixa{border-radius:24px}
+.paleta{border:0;border-radius:20px}
+.pl-i{border-radius:12px}
+.ln-vistas{background:var(--panel);box-shadow:0 1px 2px rgba(27,21,48,.04)}
+.ln-vistas button.on{background:var(--fg);color:#fff;box-shadow:none}
+.vistas button.on{background:var(--fg);color:#fff}

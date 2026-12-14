@@ -182,8 +182,9 @@ function casca(titulo, sub, acoes, ...conteudo) {
       h('header', {class: 'topbar'},
         h('button', {class: 'ic-btn so-cel', 'aria-label': 'Abrir menu', onclick: () => app.classList.add('menu-aberto')}, ic('menu', 18)),
         h('div', {class: 'bc'}, trilha),
-        h('button', {class: 'busca-top', onclick: () => paleta()}, ic('search'), h('span', {}, 'Buscar telas e clientes'), h('kbd', {}, 'Ctrl K')),
+        h('button', {class: 'busca-top', onclick: () => paleta()}, ic('search'), h('span', {}, 'Buscar peça ou cliente'), h('kbd', {}, 'Ctrl K')),
         h('div', {class: 'top-acoes'}, acoes || []),
+        ativo === '#/briefing' ? null : h('a', {href: '#/briefing', class: 'btn top-nova', title: 'Nova demanda', 'aria-label': 'Nova demanda'}, ic('plus', 16), h('span', {}, 'Nova demanda')),
         avatar(eu, 'so-desk')),
       h('main', {class: 'main'},
         DEMO ? h('div', {class: 'demo-aviso'}, ic('circle-alert', 14), 'Modo demonstração com a foto do Trello de 02/12. Nada é salvo nem enviado.') : null,
@@ -210,7 +211,7 @@ function quadro(colunas, cartao) {
 // ---------- Fundo da área de trabalho (cada pessoa escolhe o seu, fica salvo neste aparelho) ----------
 const svgUrl = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 const FUNDOS = [
-  {id: 'padrao', nome: 'Padrão', css: '#F8FAFC'},
+  {id: 'padrao', nome: 'Padrão', css: '#EEECF3'},
   {id: 'lilas', nome: 'Névoa lilás', css: '#F6F1FE'},
   {id: 'ceu', nome: 'Céu Mzen', css: '#EEF7FB'},
   {id: 'areia', nome: 'Areia', css: '#FAF6EF'},
@@ -226,7 +227,7 @@ const fundoAtual = () => { try { return localStorage.getItem('fundo') || 'padrao
 function aplicarFundo() {
   const id = fundoAtual(); let css = FUNDOS.find((f) => f.id === id)?.css;
   if (id === 'meu') { let img = null; try { img = localStorage.getItem('fundoImg'); } catch {} css = img ? `linear-gradient(rgba(248,250,252,.62), rgba(248,250,252,.62)), url("${img}") center/cover no-repeat` : null; }
-  document.documentElement.style.setProperty('--fundo', css || '#F8FAFC');
+  document.documentElement.style.setProperty('--fundo', css || '#EEECF3');
 }
 function escolherFundo() {
   const sel = fundoAtual();
@@ -337,14 +338,16 @@ function botaoPortal(cliente) {
   }}, ic('external-link', 14), 'Ver área do cliente');
 }
 
-// Busca rápida (Ctrl+K): telas e clientes
+// Busca rápida (Ctrl+K): peças, clientes e telas
 function paleta() {
   if ($('.paleta-fundo')) return;
   const itens = [...MENU.filter(([r]) => r !== '#/rafael' || souGestao()), ...(souGestao() ? MENU_GESTAO : [])].map(([r, t, i]) => ({t, sub: GRUPO[r], i, r}))
     .concat(estado.clientes.filter((c) => c.ativo !== false).map((c) => ({t: c.nome_exibicao || c.nome, sub: 'Cliente', i: 'building', r: '#/cliente/' + encodeURIComponent(c.nome)})));
+  itens.push(...(estado.cp || []).filter((c) => c.etapa !== 'Postado' && L.ehCliente(c.cliente)).map((c) => ({t: L.tituloPeca ? L.tituloPeca(c) : c.card,
+    sub: `${nomeCliente(c.cliente)} · ${c.etapa}`, i: 'image', r: null, acao: () => revisarCard(c)})));
   itens.push({t: 'Personalizar fundo', sub: 'Aparência', i: 'palette', r: null, acao: escolherFundo}, {t: 'Avisos no celular', sub: 'Aparelho', i: 'bell', r: null, acao: avisosNoCelular}, {t: 'Minha senha', sub: 'Conta', i: 'settings', r: null, acao: minhaSenha});
   let sel = 0, vis = itens;
-  const ent = h('input', {placeholder: 'Ir para tela ou cliente…', autocomplete: 'off'});
+  const ent = h('input', {placeholder: 'Buscar peça, cliente ou tela…', autocomplete: 'off'});
   const lista = h('div', {class: 'pl-lista'});
   const fechar = () => fundo.remove();
   const ir = (x) => { fechar(); if (x.acao) x.acao(); else location.hash = x.r; };
@@ -378,6 +381,13 @@ function listaAlertas(av, limite = 40) {
       h('div', {class: 'a'}, '→ ' + a.acao, h('span', {class: 'tag'}, a.quem), h('span', {class: 'tag ' + (a.nivel === 'alta' ? 'bad' : a.nivel === 'media' ? 'warn' : 'cinza')}, a.tipo))))));
 }
 
+// Título da Visão geral: cumprimento pela hora do dia e o primeiro nome de quem entrou
+function saudacao() {
+  const hora = new Date().getHours();
+  const nome = String(estado.eu?.nome || '').trim().split(/\s+/)[0];
+  return `${hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite'}, ${nome && !DEMO ? nome : 'equipe'}`;
+}
+
 function telaGeral() {
   const {cp, itens, hoje} = estado;
   const ind = L.indicadores(cp, itens, hoje);
@@ -390,9 +400,9 @@ function telaGeral() {
     [['executivo', 'Executivo', 'chart'], ['operacao', 'Operação', 'layout-dashboard']].map(([v, t, i]) => h('button', {class: v === aba ? 'on' : null, role: 'tab',
       onclick: () => { try { localStorage.setItem('vista-geral', v); } catch {} rotear(); }}, ic(i, 15), h('span', {}, t)))),
     h('span', {class: 'resumo'}, aba === 'executivo' ? 'Últimos 30 dias × 30 dias anteriores' : 'Fluxo de hoje')) : null;
-  if (aba === 'executivo') return casca('Visão geral', `Painel executivo da Mzen em ${L.fmtData(hoje)}`, [botaoOlho(),
+  if (aba === 'executivo') return casca(saudacao(), `Painel executivo da Mzen em ${L.fmtData(hoje)}`, [botaoOlho(),
       h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')], abas, recadosDaEquipe(), ...painelExecutivo());
-  return casca('Visão geral', `Fluxo da agência em ${L.fmtData(hoje)}`, [
+  return casca(saudacao(), `Fluxo da agência em ${L.fmtData(hoje)}`, [
       h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')], abas,
     h('div', {class: 'grid g4'},
       kpi('Pontualidade da equipe', pct(ind.pontualidade), 'entregas de 30 dias ÷ (entregas + atrasos da Mzen)', 'var(--grad)'),
