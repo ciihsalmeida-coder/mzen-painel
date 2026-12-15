@@ -142,8 +142,27 @@ export default async function handler(req, res) {
       const quadro = QUADROS_TRELLO[b.area] || QUADROS_TRELLO.Design;
       const lista = await listaDoQuadro(quadro, ['Demandas', 'A fazer', 'To do']);
       if (!lista) return json(res, 400, {erro: 'Não achei a lista "Demandas" no quadro.'});
-      const card = await trelloW('cards', {method: 'POST', params: {idList: lista.id, name: String(b.nome || 'Nova demanda').slice(0, 200), desc: String(b.desc || '').slice(0, 16000), pos: 'bottom'}});
-      return json(res, 200, {ok: true, url: card.shortUrl, lista: lista.name});
+      // prazo de entrega vira o "due" do card (18h de Brasília)
+      const due = /^\d{4}-\d{2}-\d{2}$/.test(b.entrega || '') ? `${b.entrega}T21:00:00.000Z` : undefined;
+      const card = await trelloW('cards', {method: 'POST', params: {idList: lista.id, name: String(b.nome || 'Nova demanda').slice(0, 200), desc: String(b.desc || '').slice(0, 16000), pos: 'bottom', ...(due ? {due} : {})}});
+      // No quadro do cliente: só título, datas e legenda (as instruções ficam no card da produção)
+      let doCliente = null;
+      if (b.espelhar && b.cliente) {
+        try {
+          const [cli] = await db(`clientes?nome=eq.${encodeURIComponent(b.cliente)}&select=trello_quadro`);
+          if (!cli?.trello_quadro) doCliente = {erro: 'Este cliente não tem quadro no Trello cadastrado.'};
+          else {
+            const lc = await listaDoQuadro(cli.trello_quadro, ['Em andamento', 'Em produção', 'Novas solicitações', 'Demandas', 'A fazer'])
+              || (await trelloW(`boards/${cli.trello_quadro}/lists`, {params: {fields: 'name', filter: 'open'}}))[0];
+            const fd = (d) => (d ? d.split('-').reverse().slice(0, 2).join('/') : '—');
+            const desc = [`Título: ${b.titulo || ''}`, `Formato: ${b.formato || ''}`, `Data de postagem: ${fd(b.data)}`, `Entrega da arte: ${fd(b.entrega)}`, '', 'Legenda:', b.legenda || '—'].join('\n');
+            const cc = await trelloW('cards', {method: 'POST', params: {idList: lc.id, name: String(b.nome || 'Nova demanda').slice(0, 200), desc: desc.slice(0, 16000), pos: 'top', ...(due ? {due} : {})}});
+            await db('espelhos', {method: 'POST', body: {card_origem: card.id, card_cliente: cc.id, cliente: b.cliente, quadro: cli.trello_quadro, url: cc.shortUrl}, headers: {Prefer: 'return=minimal'}});
+            doCliente = {url: cc.shortUrl, lista: lc.name};
+          }
+        } catch (e) { doCliente = {erro: e.message}; }
+      }
+      return json(res, 200, {ok: true, url: card.shortUrl, lista: lista.name, cliente: doCliente});
     }
     // checagem de configuração
     const k = trelloKey(), t = trelloToken();

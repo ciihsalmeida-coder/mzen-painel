@@ -773,7 +773,7 @@ export function mensagemTacita(cliente, cards, contato) {
 }
 
 export const MODELO_BRIEFING = (b) => [
-  `Título: ${b.titulo || ''}`, `Cliente: ${b.cliente || ''}`, `Formato: ${b.formato || ''}`, `Data de postagem: ${b.data ? fmtData(b.data) : ''}`,
+  `Título: ${b.titulo || ''}`, `Cliente: ${b.cliente || ''}`, `Formato: ${b.formato || ''}`, `Data de postagem: ${b.data ? fmtData(b.data) : ''}`, ...(b.entrega ? [`Entrega da arte: ${fmtData(b.entrega)}`] : []),
   `Objetivo: ${b.objetivo || ''}`, '', 'Texto da arte / roteiro:', b.texto || '', '', 'Legenda:', b.legenda || '', '',
   `Referência: ${b.referencia || '—'}`, `Observações: ${b.obs || '—'}`].join('\n');
 

@@ -1341,6 +1341,13 @@ function telaConciliacao() {
 
 // ---------------- Nova demanda (briefing padrão) ----------------
 const QUADROS = {Design: 'https://trello.com/b/UDMjk2MJ', 'Edição de vídeo': 'https://trello.com/b/0p3cFTU9/editor'};
+// Entrega padrão da arte: 2 dias úteis antes da postagem
+function entregaPadrao(data) {
+  if (!data) return '';
+  const d = new Date(data + 'T12:00:00Z'); let n = 0;
+  while (n < 2) { d.setUTCDate(d.getUTCDate() - 1); if (d.getUTCDay() % 6) n++; }
+  return d.toISOString().slice(0, 10);
+}
 function telaBriefing() {
   const b = (() => { try { return JSON.parse(localStorage.getItem('briefing-rascunho') || '{}'); } catch { return {}; } })();
   const guarda = () => { try { localStorage.setItem('briefing-rascunho', JSON.stringify(b)); } catch {} atualiza(); };
@@ -1371,6 +1378,10 @@ function telaBriefing() {
           h('div', {class: 'form duas'},
             h('label', {}, h('span', {}, 'Formato'), h('select', {onchange: (e) => { b.formato = e.target.value; guarda(); }}, ['', 'Post estático', 'Carrossel', 'Reels', 'Vídeo', 'Stories', 'E-mail', 'LinkedIn'].map((f) => h('option', {value: f, selected: f === (b.formato || '')}, f || '—')))),
             campo('data', 'Data de postagem', {type: 'date'})),
+          h('div', {class: 'form duas'},
+            campo('entrega', 'Entrega da arte (prazo no Trello)', {type: 'date'}),
+            h('label', {class: 'check', style: {alignSelf: 'end'}}, h('input', {type: 'checkbox', checked: b.espelhar !== false, onchange: (e) => { b.espelhar = e.target.checked; guarda(); }}),
+              h('span', {}, 'Criar também no Trello do cliente (título, datas e legenda)'))),
           campo('titulo', 'Título (vira o nome do card)', {ph: 'ex.: DUIMP: o sistema muda, a responsabilidade técnica fica'}),
           campo('objetivo', 'Objetivo da peça', {ph: 'ex.: educar sobre a DUIMP e gerar autoridade'}),
           campo('texto', 'Texto da arte / roteiro (final, revisado)', {area: 6, ph: 'Card 1: ...\nCard 2: ...'}),
@@ -1381,9 +1392,15 @@ function telaBriefing() {
             if (!pronto()) return toast(faltam.textContent);
             const bt = e.currentTarget; bt.disabled = true;
             try {
-              const j = await chamarApi('/api/diag?op=trello-card', {area: area(), nome: nomeCard.textContent, desc: L.MODELO_BRIEFING({...b, cliente: nomeCliente(b.cliente)})});
+              const entrega = b.entrega || entregaPadrao(b.data);
+              const temQuadro = !!estado.clientes.find((c) => c.nome === b.cliente)?.trello_quadro;
+              const j = await chamarApi('/api/diag?op=trello-card', {area: area(), nome: nomeCard.textContent, desc: L.MODELO_BRIEFING({...b, entrega, cliente: nomeCliente(b.cliente)}),
+                entrega, cliente: b.cliente, espelhar: b.espelhar !== false && temQuadro, titulo: b.titulo, formato: b.formato, data: b.data, legenda: b.legenda});
               localStorage.removeItem('briefing-rascunho'); rotear();
-              modalTexto('Card criado no Trello', `Entrou na lista "${j.lista}" do quadro ${area() === 'Design' ? 'da Débora' : 'do editor'}, com o briefing completo.`, j.url);
+              const cl = j.cliente;
+              modalTexto('Card criado no Trello', `Entrou na lista "${j.lista}" do quadro ${area() === 'Design' ? 'da Débora' : 'do editor'}, com o briefing completo e entrega em ${L.fmtData(entrega)}.`
+                + (cl?.url ? ` No Trello de ${nomeCliente(b.cliente)} entrou em "${cl.lista}" (título, datas e legenda): quando o arquivo chegar, anexe lá.` : cl?.erro ? ` Não criei no Trello do cliente: ${cl.erro}` : b.espelhar !== false && !temQuadro ? ' Este cliente não tem quadro no Trello cadastrado.' : ''),
+                j.url, cl?.url ? h('a', {class: 'btn sec', href: cl.url, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Card do cliente') : null);
             } catch (err) { toast(/TOKEN_ESCRITA|chave de escrita/i.test(err.message) ? 'Para criar direto, falta ligar a chave de escrita do Trello. Por enquanto, use "Copiar descrição".' : err.message); bt.disabled = false; }
           }}, ic('plus', 14), 'Criar card no Trello'),
           h('span', {class: 'muted f'}, 'ou'),

@@ -187,7 +187,16 @@ export async function espelharCards(cliente, ids) {
   if (!cli?.trello_quadro) return {erro: 'Este cliente não tem quadro no Trello cadastrado.'};
   const lista = await listaDoQuadro(cli.trello_quadro, LISTA_CLIENTE_APROVAR);
   if (!lista) return {erro: 'Não achei a lista "Para aprovação" no quadro do cliente.'};
-  const ja = new Set((await db(`espelhos?card_origem=in.(${ids.map((i) => `"${i}"`).join(',') || '""'})&select=card_origem`)).map((e) => e.card_origem));
+  const jaLig = await db(`espelhos?card_origem=in.(${ids.map((i) => `"${i}"`).join(',') || '""'})&select=card_origem,card_cliente`);
+  const ja = new Set(jaLig.map((e) => e.card_origem));
+  // card criado junto com a demanda (fica em "Em andamento" no quadro do cliente): agora sobe para aprovação
+  for (const e of jaLig) {
+    try {
+      const cc = await trelloW(`cards/${e.card_cliente}`, {params: {fields: 'idList,closed'}});
+      if (cc.closed || cc.idList === lista.id) continue;
+      await trelloW(`cards/${e.card_cliente}`, {method: 'PUT', params: {idList: lista.id, pos: 'top'}});
+    } catch {}
+  }
   // card com o mesmo nome já no quadro do cliente (colocado à mão): só liga os dois, não duplica
   const doQuadro = await trelloW(`boards/${cli.trello_quadro}/cards`, {params: {fields: 'name,shortUrl', filter: 'open'}});
   const porNome = new Map(doQuadro.map((c) => [chaveNome(c.name), c]));
