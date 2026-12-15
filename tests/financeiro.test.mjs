@@ -180,3 +180,8 @@ test('painel: post no Instagram ou no fechamento da Luana conta como postado; da
   assert.equal(r.c.vencido, true); assert.equal(r.c.fora_prazo, false);
   assert.equal(r.d.etapa, 'Aprovado, falta postar');
 });
+test('painel: card de e-mail não é confirmado por post do Instagram', () => {
+  const [c] = ajustarRealidade([{id: 'e', aberto: true, etapa: 'Aprovado, falta postar', cliente: 'FIRST', card: '19/11 FIRST · E-mail - Incoterms', data_post: '2026-12-09'}],
+    {posts: [{id: 1, cliente: 'FIRST', data: '2026-12-09T21:05:00Z'}], fechamentos: [], hoje: '2026-12-10'});
+  assert.equal(c.etapa, 'Aprovado, falta postar');
+});

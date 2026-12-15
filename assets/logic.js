@@ -1071,10 +1071,13 @@ export function ajustarRealidade(cards, {posts = [], fechamentos = [], hoje}) {
   const pend = cards.filter((c) => c.aberto && c.etapa === 'Aprovado, falta postar' && c.data_post && c.data_post <= hoje).sort((a, b) => a.data_post.localeCompare(b.data_post));
   const evid = {};
   for (const c of pend) {
-    const p = posts.find((x) => !usados.has(x.id || x.link) && x.cliente === c.cliente && diaSP(x.data) >= mais(c.data_post, -1) && diaSP(x.data) <= mais(c.data_post, 2));
+    // e-mail marketing não vai ao Instagram: só vale o fechamento que fala em e-mail
+    const ehEmail = /e-?mail|newsletter/i.test(`${c.card || ''} ${c.tipo || ''}`);
+    const p = ehEmail ? null : posts.find((x) => !usados.has(x.id || x.link) && x.cliente === c.cliente && diaSP(x.data) >= mais(c.data_post, -1) && diaSP(x.data) <= mais(c.data_post, 2));
     if (p) { usados.add(p.id || p.link); evid[c.id] = {fonte: 'instagram', quando: diaSP(p.data), link: p.link}; continue; }
     const nomes = APELIDOS[c.cliente] || [norm(c.cliente)];
-    const f = fechamentos.find((x) => /luana/i.test(x.pessoa || 'Luana') && x.data >= c.data_post && x.data <= mais(c.data_post, 2) && nomes.some((n) => norm(x.feito).includes(n)));
+    const f = fechamentos.find((x) => /luana/i.test(x.pessoa || 'Luana') && x.data >= c.data_post && x.data <= mais(c.data_post, 2) && nomes.some((n) => norm(x.feito).includes(n))
+      && (!ehEmail || /e-?mail/.test(norm(x.feito))));
     if (f) evid[c.id] = {fonte: 'fechamento', quando: f.data};
   }
   return cards.map((c) => {
