@@ -1069,7 +1069,7 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 const diaSP = (iso) => new Date(new Date(iso).getTime() - 3 * 3600e3).toISOString().slice(0, 10);
 export function ajustarRealidade(cards, {posts = [], fechamentos = [], hoje}) {
   const usados = new Set();
-  const pend = cards.filter((c) => c.aberto && c.etapa === 'Aprovado, falta postar' && c.data_post && c.data_post <= hoje).sort((a, b) => a.data_post.localeCompare(b.data_post));
+  const pend = cards.map((c) => (/\d{1,2}\/\d{1,2}/.test(c.cliente || '') ? {...c, cliente: cliente(c.card || c.cliente)} : c)).filter((c) => c.aberto && c.etapa === 'Aprovado, falta postar' && c.data_post && c.data_post <= hoje).sort((a, b) => a.data_post.localeCompare(b.data_post));
   const evid = {};
   for (const c of pend) {
     // e-mail marketing não vai ao Instagram: só vale o fechamento que fala em e-mail
@@ -1081,7 +1081,9 @@ export function ajustarRealidade(cards, {posts = [], fechamentos = [], hoje}) {
       && (!ehEmail || /e-?mail/.test(norm(x.feito))));
     if (f) evid[c.id] = {fonte: 'fechamento', quando: f.data};
   }
-  return cards.map((c) => {
+  return cards.map((c0) => {
+    // cliente gravado com a data junto ("11/12 HCX"): refaz pelo nome do card
+    const c = /\d{1,2}\/\d{1,2}/.test(c0.cliente || '') ? {...c0, cliente: cliente(c0.card || c0.cliente)} : c0;
     if (evid[c.id]) return {...c, etapa_trello: c.etapa, etapa: 'Postado', aberto: false, fora_prazo: false, trello_desatualizado: true, evidencia: evid[c.id]};
     // data do post já passou há mais de 3 semanas e o card continua esperando: é peça vencida (reagendar ou arquivar), não atraso do dia
     if (c.aberto && ['Aprovado, falta postar', 'Aguardando cliente'].includes(c.etapa) && c.data_post && c.data_post < mais(hoje, -21))
