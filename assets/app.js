@@ -1420,6 +1420,10 @@ function abrirPeca(p) {
   if (cardId) return revisarCard(card || {id: cardId, cliente: p.cliente, card: p.tema, etapa: p.status === 'aprovado' ? 'Aprovado, falta postar' : '', link: `https://trello.com/c/${cardId}`}, p);
   const copiar = (t, msg) => navigator.clipboard.writeText(t).then(() => toast(msg)).catch(() => prompt('Copie:', t));
   const leg = [p.legenda, p.hashtags].filter(Boolean).join('\n\n');
+  // peça sem card próprio (artigo, calendário importado): acha o card do Trello pelo título
+  const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^\W*t[ií]tulo\W*/, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const alvo = norm(p.tema).slice(0, 35);
+  const noTrello = alvo.length > 12 && (estado.cards || []).find((c) => c.cliente === p.cliente && norm(c.titulo || c.card).includes(alvo));
   const bloco = (titulo, txt) => h('details', {open: txt.length < 600}, h('summary', {}, titulo), h('pre', {style: {whiteSpace: 'pre-wrap', wordBreak: 'break-word'}}, txt));
   const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa rv'},
     h('div', {class: 'rv-cab'}, h('div', {}, h('div', {class: 'muted f'}, `${nomeCliente(p.cliente)} · ${p.formato || 'Peça'} · ${L.fmtData(p.data)}`), h('h2', {}, p.tema || 'Peça')),
@@ -1429,6 +1433,7 @@ function abrirPeca(p) {
       p.link_peca ? h('a', {class: 'btn', href: p.link_peca, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Abrir a arte') : null,
       p.texto ? h('button', {class: p.link_peca ? 'btn sec' : 'btn', onclick: () => copiar(p.texto, 'Texto copiado.')}, ic('copy', 14), 'Copiar texto') : null,
       leg ? h('button', {class: 'btn sec', onclick: () => copiar(leg, 'Legenda copiada.')}, ic('copy', 14), 'Copiar legenda') : null,
+      noTrello?.link ? h('a', {class: 'btn sec', href: noTrello.link, target: '_blank', rel: 'noopener', title: `No Trello: ${noTrello.etapa}`}, ic('external-link', 14), `Trello · ${noTrello.etapa}`) : h('span', {class: 'muted f'}, 'Sem card no Trello'),
       !p.link_peca && !p.texto ? h('div', {class: 'dec warn'}, ic('image-off', 15), h('span', {}, 'Esta peça não tem arte nem texto anexado.')) : null),
     p.texto ? bloco('Texto', p.texto) : null,
     leg ? bloco('Legenda', leg) : null));
