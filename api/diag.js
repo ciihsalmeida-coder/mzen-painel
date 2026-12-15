@@ -98,6 +98,12 @@ export default async function handler(req, res) {
       const etapa = {cliente: 'Aguardando cliente', ajuste: 'Ajustes', aprovado: 'Aprovado, falta postar'}[b.para];
       let espelho = null;
       if (b.para === 'cliente' && k) espelho = await espelharCards(k.cliente, [b.card]).catch(() => null);
+      if (b.para === 'cliente') {
+        // peça que o cliente pediu para ajustar volta no mesmo link, marcada como nova versão
+        const [cal] = await db(`calendario?id=eq.tr-${b.card}&select=status,versao,comentario_cliente`).catch(() => []);
+        if (cal && cal.status === 'ajuste') await db(`calendario?id=eq.tr-${b.card}`, {method: 'PATCH', headers: {Prefer: 'return=minimal'},
+          body: {status: 'enviado', versao: (cal.versao || 1) + 1, ajuste_anterior: cal.comentario_cliente || null, comentario_cliente: null, decidido_em: null, decidido_por: null, enviado_em: new Date().toISOString()}}).catch(() => null);
+      }
       if (b.para !== 'cliente') {
         // cópia no quadro do cliente e calendário do painel andam junto
         const [e] = await db(`espelhos?card_origem=eq.${b.card}&select=card_cliente`).catch(() => []);

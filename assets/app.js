@@ -812,7 +812,10 @@ function clienteDoTitulo(t) {
 }
 
 function telaCalendario(nome) {
-  const ps = estado.calendario.filter((p) => p.cliente === nome).sort((a, b) => (a.data < b.data ? -1 : 1));
+  const etapaDe = new Map((estado.cards || []).map((c) => [c.id, c.etapa]));
+  // peça do Trello que já foi ao ar não fica parada em "Pediu ajuste" ou "Esperando o cliente"
+  const ps = estado.calendario.filter((p) => p.cliente === nome).sort((a, b) => (a.data < b.data ? -1 : 1))
+    .map((p) => (String(p.id).startsWith('tr-') && etapaDe.get(p.id.slice(3)) === 'Postado' && p.status !== 'aprovado' ? {...p, status: 'publicado'} : p));
   const semanas = {};
   for (const p of ps) (semanas[p.semana || 'Semana'] ||= []).push(p);
   const badge = {rascunho: ['cinza', 'Rascunho'], enviado: ['', 'Esperando o cliente'], aprovado: ['ok', 'Aprovado'], ajuste: ['warn', 'Pediu ajuste'], publicado: ['ok', 'Publicado']};
@@ -827,11 +830,12 @@ function telaCalendario(nome) {
     p.observacoes ? h('details', {}, h('summary', {}, 'Observações'), h('pre', {}, p.observacoes)) : null);
   let vistaCal;
   if (vista === 'quadro') {
-    vistaCal = quadro([['rascunho', 'var(--muted2)'], ['enviado', 'var(--azul)'], ['ajuste', 'var(--warn)'], ['aprovado', 'var(--ok)']].map(([st, cor]) => ({titulo: badge[st][1], cor, itens: ps.filter((p) => p.status === st)})),
+    vistaCal = quadro([['rascunho', 'var(--muted2)'], ['enviado', 'var(--azul)'], ['ajuste', 'var(--warn)'], ['aprovado', 'var(--ok)']].map(([st, cor]) => ({titulo: st === 'aprovado' ? 'Aprovado / postado' : badge[st][1], cor, itens: ps.filter((p) => p.status === st || (st === 'aprovado' && p.status === 'publicado'))})),
       (p) => h('div', {class: 'kb-card', style: {cursor: 'pointer'}, title: 'Abrir a arte', onclick: () => abrirPeca(p)},
         h('div', {class: 'm'}, h('span', {class: 'd'}, `${L.fmtData(p.data)} · ${diaSem(p.data)}`), p.formato ? h('span', {class: 'tag cinza'}, p.formato) : null),
         h('div', {class: 't'}, p.tema || 'Peça'),
-        p.comentario_cliente ? h('div', {class: 'm', style: {color: 'var(--warn)'}}, ic('message-square', 13), p.comentario_cliente) : null,
+        p.status === 'publicado' ? h('div', {class: 'm'}, ic('check-check', 13), 'Já postado') : null,
+        p.comentario_cliente && p.status === 'ajuste' ? h('div', {class: 'm', style: {color: 'var(--warn)'}}, ic('message-square', 13), p.comentario_cliente.length > 140 ? p.comentario_cliente.slice(0, 140) + '…' : p.comentario_cliente) : null,
         p.decidido_por ? h('div', {class: 'm'}, ic('check', 13), p.decidido_por) : null));
   } else if (vista === 'lista') {
     vistaCal = h('div', {class: 'tabela-lista'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Data'), h('th', {}, 'Peça'), h('th', {}, 'Formato'), h('th', {}, 'Status'), h('th', {}, 'Comentário do cliente'))),
@@ -1471,6 +1475,20 @@ async function revisarCard(c, peca) {
         : para === 'aprovado' ? 'Aprovada. A Luana foi avisada no celular e no Trello.' : `Voltou para ${faz}, com o ajuste no card.`);
     } catch (e) { toast(/TOKEN_ESCRITA|escrita/i.test(e.message) ? 'Falta a chave de escrita do Trello.' : e.message); bt.disabled = false; }
   };
+  if (peca?.status === 'ajuste') {
+    const pedido = peca.comentario_cliente || '';
+    acoes.append(h('div', {class: 'dec warn', style: {width: '100%'}}, ic('message-square', 15), h('span', {}, h('b', {}, `${peca.decidido_por || 'Cliente'} pediu ajuste: `), pedido.length > 400 ? pedido.slice(0, 400) + '…' : pedido)));
+    if (c.etapa === 'Ajustes' || c.etapa === 'Em produção') acoes.append(h('div', {class: 'dec', style: {width: '100%'}}, ic('clock', 15),
+      h('span', {}, `O ajuste já está com ${faz} (Trello: ${c.etapa}). Quando ${faz === 'a Débora' ? 'ela' : 'ele'} anexar a nova arte, use "Aprovar e mandar para o cliente": vai como nova versão, no mesmo link.`)));
+    else if (c.etapa !== 'Postado') {
+      const txt = h('textarea', {rows: 3}, pedido);
+      acoes.append(h('details', {class: 'rv-ajuste', open: true}, h('summary', {class: 'btn warn'}, ic('refresh', 14), `Passar o ajuste para ${faz}`), txt,
+        h('button', {class: 'btn warn', onclick: async (e) => {
+          const bt = e.currentTarget; if (!txt.value.trim()) return toast('Escreva o ajuste.'); bt.disabled = true;
+          try { await chamarApi('/api/diag?op=mover-card', {card: c.id, para: 'ajuste', comentario: txt.value.trim(), doCliente: true}); fechar(); await recarregar(`Ajuste enviado para ${faz}. Quando voltar, mande a nova versão para o cliente.`); }
+          catch (err) { toast(err.message); bt.disabled = false; } }}, ic('send', 14), `Mandar só o ajuste para ${faz}`)));
+    }
+  }
   if (c.etapa === 'Aprovação interna' || c.etapa === 'Ajustes' || c.etapa === 'Na fila' || c.etapa === 'Em produção') acoes.append(
     h('button', {class: 'btn ok', onclick: (e) => mover('cliente', e.currentTarget)}, ic('send', 14), 'Aprovar e mandar para o cliente'),
     h('details', {class: 'rv-ajuste'}, h('summary', {class: 'btn sec'}, ic('pencil', 14), 'Pedir ajuste'), coment,
