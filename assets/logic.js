@@ -1067,6 +1067,8 @@ const APELIDOS = {FEADUANEIROS: ['fea', 'feaduaneiros'], LABCOMEX: ['labcomex', 
   TAURI: ['tauri'], ASCENSUS: ['ascensus'], BRACHMANN: ['brachmann'], LEVIDICA: ['levidica', 'leticia', 'letícia'], MOC: ['moc', 'mulheres do comex']};
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const diaSP = (iso) => new Date(new Date(iso).getTime() - 3 * 3600e3).toISOString().slice(0, 10);
+const PALAVRAS_VAZIAS = new Set(['para', 'como', 'com', 'que', 'dos', 'das', 'uma', 'por', 'mais', 'sobre', 'entre', 'onde', 'quem', 'precisa']);
+const palavrasTitulo = (t) => [...new Set(norm(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !PALAVRAS_VAZIAS.has(w)))];
 export function ajustarRealidade(cards, {posts = [], fechamentos = [], hoje}) {
   const usados = new Set();
   const pend = cards.map((c) => (/\d{1,2}\/\d{1,2}/.test(c.cliente || '') ? {...c, cliente: cliente(c.card || c.cliente)} : c)).filter((c) => c.aberto && c.etapa === 'Aprovado, falta postar' && c.data_post && c.data_post <= hoje).sort((a, b) => a.data_post.localeCompare(b.data_post));
@@ -1074,8 +1076,15 @@ export function ajustarRealidade(cards, {posts = [], fechamentos = [], hoje}) {
   for (const c of pend) {
     // e-mail marketing não vai ao Instagram: só vale o fechamento que fala em e-mail
     const ehEmail = /e-?mail|newsletter/i.test(`${c.card || ''} ${c.tipo || ''}`);
-    const p = ehEmail ? null : posts.find((x) => !usados.has(x.id || x.link) && x.cliente === c.cliente && diaSP(x.data) >= mais(c.data_post, -1) && diaSP(x.data) <= mais(c.data_post, 2));
-    if (p) { usados.add(p.id || p.link); evid[c.id] = {fonte: 'instagram', quando: diaSP(p.data), link: p.link}; continue; }
+    const ehLinkedin = /linkedin|artigo/i.test(`${c.card || ''} ${c.tipo || ''}`);
+    // 1) o texto do post repete o título da peça (vale em qualquer data depois da prevista, Instagram ou LinkedIn)
+    const tw = palavrasTitulo(c.titulo);
+    const porTexto = tw.length >= 3 && posts.find((x) => !usados.has(x.id || x.link) && x.cliente === c.cliente && diaSP(x.data) >= mais(c.data_post, -1)
+      && tw.filter((w) => norm(x.legenda).includes(w)).length / tw.length >= 0.6);
+    // 2) post da mesma rede perto da data prevista
+    const p = porTexto || (ehEmail ? null : posts.find((x) => !usados.has(x.id || x.link) && x.cliente === c.cliente && (x.rede || 'Instagram') === (ehLinkedin ? 'LinkedIn' : 'Instagram')
+      && diaSP(x.data) >= mais(c.data_post, -1) && diaSP(x.data) <= mais(c.data_post, 2)));
+    if (p) { usados.add(p.id || p.link); evid[c.id] = {fonte: (p.rede || 'Instagram').toLowerCase(), quando: diaSP(p.data), link: p.link}; continue; }
     const nomes = APELIDOS[c.cliente] || [norm(c.cliente)];
     const f = fechamentos.find((x) => /luana/i.test(x.pessoa || 'Luana') && x.data >= c.data_post && x.data <= mais(c.data_post, 2) && nomes.some((n) => norm(x.feito).includes(n))
       && (!ehEmail || /e-?mail/.test(norm(x.feito))));

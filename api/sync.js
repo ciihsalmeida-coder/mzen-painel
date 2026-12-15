@@ -115,6 +115,19 @@ async function sincronizarRedes(hoje) {
       if (l.organization_follower_count) o.seguidores = Math.max(o.seguidores || 0, +l.organization_follower_count);
     }
     log.push(`LinkedIn ok`);
+    // posts da página: servem de prova de que a peça foi ao ar (artigos e posts do LinkedIn)
+    const ps = await windsor('linkedin_organic', 'account_name,share_id,ugc_post_id,share_published_time,share_post_type,share_text,share_like_count,share_comment_count', mesAnt, hoje).catch(() => []);
+    const vistosLi = new Set(); const postsLi = [];
+    for (const l of ps) {
+      const id = String(l.ugc_post_id || l.share_id || ''); const cli = acha(l.account_name);
+      if (!id || !cli || !l.share_published_time || vistosLi.has(id)) continue; vistosLi.add(id);
+      postsLi.push({id: 'li-' + id, cliente: cli, rede: 'LinkedIn', conta: l.account_name, data: new Date(l.share_published_time).toISOString(),
+        tipo: l.share_post_type === 'reference' ? 'Artigo' : l.share_post_type || 'Post', link: `https://www.linkedin.com/feed/update/${id.startsWith('urn:') ? id : 'urn:li:share:' + id}`,
+        legenda: String(l.share_text || '').replace(/\{hashtag\|\\?#\|([^}]*)\}/g, '#$1').replace(/@\[([^\]]*)\]\([^)]*\)/g, '$1').slice(0, 300) || null,
+        curtidas: +l.share_like_count || 0, comentarios: +l.share_comment_count || 0, lido_em: new Date().toISOString()});
+    }
+    if (postsLi.length) await upsert('posts_redes', postsLi).catch((e) => log.push('posts LinkedIn: ' + e.message.slice(0, 60)));
+    log.push(`LinkedIn ${postsLi.length} posts`);
   } catch (e) { log.push('LinkedIn: ' + e.message.slice(0, 60)); }
 
   // não apaga seguidores já gravados do mês anterior com null
@@ -211,7 +224,7 @@ export default async function handler(req, res) {
       }
     } else if (cron && process.env.EMAIL_AVISOS) {
       const d14 = mais(r.hoje, -14);
-      const [posts, fechamentos] = await Promise.all([db(`posts_redes?data=gte.${d14}&select=id,cliente,data,link`).catch(() => []), db(`fechamentos?data=gte.${d14}&select=data,pessoa,feito`).catch(() => [])]);
+      const [posts, fechamentos] = await Promise.all([db(`posts_redes?data=gte.${d14}&select=id,cliente,rede,data,link,legenda`).catch(() => []), db(`fechamentos?data=gte.${d14}&select=data,pessoa,feito`).catch(() => [])]);
       const {html, urgentes} = emailAvisos({...r, posts, fechamentos}, process.env.APP_URL);
       await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
         assunto: urgentes ? `⚠️ Mzen · ${urgentes} avisos urgentes · ${fmtData(r.hoje)}` : `Mzen · Tudo no prazo · ${fmtData(r.hoje)}`, html});

@@ -185,3 +185,13 @@ test('painel: card de e-mail não é confirmado por post do Instagram', () => {
     {posts: [{id: 1, cliente: 'FIRST', data: '2026-12-09T21:05:00Z'}], fechamentos: [], hoje: '2026-12-10'});
   assert.equal(c.etapa, 'Aprovado, falta postar');
 });
+
+test('fidelidade: artigo postado no LinkedIn em outra data é reconhecido pelo título', async () => {
+  const L = await import('../assets/logic.js');
+  const cards = [{id: 'a', cliente: 'FEADUANEIROS', card: '11/11 FEADUANEIROS', tipo: 'Estático', titulo: 'DUIMP: o sistema muda, a responsabilidade técnica fica', etapa: 'Aprovado, falta postar', aberto: true, data_post: '2026-11-11'},
+    {id: 'b', cliente: 'FEADUANEIROS', card: '14/12 FEADUANEIROS', titulo: 'Porto e aeroporto: onde a carga espera', etapa: 'Aprovado, falta postar', aberto: true, data_post: '2026-12-14'}];
+  const posts = [{id: 'li-1', cliente: 'FEADUANEIROS', rede: 'LinkedIn', data: '2026-12-15T13:00:00Z', link: 'x', legenda: 'No artigo "O sistema muda, a responsabilidade técnica fica", Rita Fernandes fala sobre o papel do despachante'}];
+  const r = L.ajustarRealidade(cards, {posts, fechamentos: [], hoje: '2026-12-15'});
+  assert.equal(r[0].etapa, 'Postado'); assert.equal(r[0].evidencia.fonte, 'linkedin');
+  assert.equal(r[1].etapa, 'Aprovado, falta postar');   // post do LinkedIn não marca peça de Instagram por data
+});

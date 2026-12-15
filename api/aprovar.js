@@ -151,7 +151,7 @@ async function portal(cliente) {
   const [cal, met, posts, env, cli, cards] = await Promise.all([
     db(`calendario?cliente=eq.${c}&grupo=is.null&data=gte.${ini}&data=lte.${fimProx}&select=id,data,semana,formato,publico,pilar,tema,texto,legenda,hashtags,observacoes,status&order=data.asc`).catch(() => []),
     db(`social_metricas?cliente=eq.${c}&mes=gte.${seisMeses}&select=rede,mes,seguidores,novos_seguidores,alcance,impressoes,engajamento,posts&order=mes.asc`).catch(() => []),
-    db(`posts_redes?cliente=eq.${c}&data=gte.${encodeURIComponent(trinta)}&select=data,tipo,link,legenda,curtidas,comentarios&order=data.desc&limit=30`).catch(() => []),
+    db(`posts_redes?cliente=eq.${c}&rede=eq.Instagram&data=gte.${encodeURIComponent(trinta)}&select=data,tipo,link,legenda,curtidas,comentarios&order=data.desc&limit=30`).catch(() => []),
     db(`envios?cliente=eq.${c}&tipo=eq.relatorio&select=enviado_em,periodo&order=enviado_em.desc&limit=6`).catch(() => []),
     db(`clientes?nome=eq.${c}&select=estrategia,inicio`).catch(() => []),
     db(`cards?cliente=eq.${c}&select=etapa,data_post,desde`).catch(() => [])]);
