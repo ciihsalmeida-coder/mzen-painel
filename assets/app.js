@@ -818,7 +818,7 @@ function telaCalendario(nome) {
   const badge = {rascunho: ['cinza', 'Rascunho'], enviado: ['', 'Esperando o cliente'], aprovado: ['ok', 'Aprovado'], ajuste: ['warn', 'Pediu ajuste'], publicado: ['ok', 'Publicado']};
   const diaSem = (d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][L.dia(d).getUTCDay()];
   const vista = vistaDe('calendario', 'quadro');
-  const cartao = (p) => h('div', {class: 'post'},
+  const cartao = (p) => h('div', {class: 'post', style: {cursor: 'pointer'}, onclick: (e) => { if (!e.target.closest('details')) abrirPeca(p); }},
     h('div', {class: 'topo-p'}, h('span', {class: 'data num'}, `${L.fmtData(p.data)} · ${diaSem(p.data)}`), h('span', {class: 'tag ' + badge[p.status][0]}, badge[p.status][1])),
     h('div', {class: 'tema'}, p.tema), h('div', {class: 'fmt'}, [p.formato, p.pilar, p.publico].filter(Boolean).join(' · ')),
     p.comentario_cliente ? h('div', {class: 'coment'}, h('b', {}, `${p.decidido_por || 'Cliente'}: `), p.comentario_cliente) : null,
@@ -828,7 +828,7 @@ function telaCalendario(nome) {
   let vistaCal;
   if (vista === 'quadro') {
     vistaCal = quadro([['rascunho', 'var(--muted2)'], ['enviado', 'var(--azul)'], ['ajuste', 'var(--warn)'], ['aprovado', 'var(--ok)']].map(([st, cor]) => ({titulo: badge[st][1], cor, itens: ps.filter((p) => p.status === st)})),
-      (p) => h('div', {class: 'kb-card', onclick: (e) => e.currentTarget.querySelector('details')?.toggleAttribute('open')},
+      (p) => h('div', {class: 'kb-card', style: {cursor: 'pointer'}, title: 'Abrir a arte', onclick: () => abrirPeca(p)},
         h('div', {class: 'm'}, h('span', {class: 'd'}, `${L.fmtData(p.data)} · ${diaSem(p.data)}`), p.formato ? h('span', {class: 'tag cinza'}, p.formato) : null),
         h('div', {class: 't'}, p.tema || 'Peça'),
         p.comentario_cliente ? h('div', {class: 'm', style: {color: 'var(--warn)'}}, ic('message-square', 13), p.comentario_cliente) : null,
@@ -1413,7 +1413,24 @@ async function anexosCard(card) {
 }
 const imgArte = (card, anexo, w, cls) => { const img = h('img', {class: cls, alt: '', loading: 'lazy'}); urlArte(card, anexo, w).then((u) => (img.src = u)).catch(() => img.replaceWith(h('div', {class: 'arte-falha'}, ic('image-off', 18)))); return img; };
 // Abre a arte de um card para revisar, com as ações da etapa
-async function revisarCard(c) {
+// Peça do calendário: abre a arte (card do Trello) ou o link da peça, com a legenda para copiar e agendar
+function abrirPeca(p) {
+  const cardId = String(p.id).startsWith('tr-') ? p.id.slice(3) : null;
+  const card = cardId && (estado.cp || estado.cards || []).find((c) => c.id === cardId);
+  if (cardId) return revisarCard(card || {id: cardId, cliente: p.cliente, card: p.tema, etapa: p.status === 'aprovado' ? 'Aprovado, falta postar' : '', link: `https://trello.com/c/${cardId}`}, p);
+  const copiar = (t, msg) => navigator.clipboard.writeText(t).then(() => toast(msg)).catch(() => prompt('Copie:', t));
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa rv'},
+    h('div', {class: 'rv-cab'}, h('div', {}, h('div', {class: 'muted f'}, `${nomeCliente(p.cliente)} · ${p.formato || 'Peça'} · ${L.fmtData(p.data)}`), h('h2', {}, p.tema || 'Peça')),
+      h('button', {class: 'ic-btn', onclick: () => m.remove()}, ic('x'))),
+    p.decidido_por ? h('p', {class: 'muted'}, ic('check', 13), ' ', p.decidido_por) : null,
+    p.texto ? h('details', {open: true}, h('summary', {}, 'Texto da arte'), h('pre', {}, p.texto)) : null,
+    p.legenda ? h('details', {open: true}, h('summary', {}, 'Legenda'), h('pre', {}, [p.legenda, p.hashtags].filter(Boolean).join('\n\n'))) : null,
+    h('div', {class: 'rv-acoes'},
+      p.link_peca ? h('a', {class: 'btn', href: p.link_peca, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Abrir a arte') : h('div', {class: 'dec warn'}, ic('image-off', 15), h('span', {}, 'Esta peça não tem link da arte.')),
+      p.legenda ? h('button', {class: 'btn sec', onclick: () => copiar([p.legenda, p.hashtags].filter(Boolean).join('\n\n'), 'Legenda copiada.')}, ic('copy', 14), 'Copiar legenda') : null)));
+  document.body.append(m);
+}
+async function revisarCard(c, peca) {
   const corpo = h('div', {class: 'rv-arte'}, h('p', {class: 'muted'}, h('i', {class: 'cata'}), ' Carregando a arte…'));
   const coment = h('textarea', {rows: 3, placeholder: 'O que a Débora precisa ajustar?'});
   const acoes = h('div', {class: 'rv-acoes'});
@@ -1443,6 +1460,11 @@ async function revisarCard(c) {
   }
   const drive = estado.clientes.find((x) => x.nome === c.cliente)?.drive_pasta;
   if (drive) acoes.append(h('a', {class: 'btn sec', href: drive, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Drive do cliente'));
+  if (peca?.legenda) acoes.append(h('button', {class: 'btn sec', onclick: () => navigator.clipboard.writeText([peca.legenda, peca.hashtags].filter(Boolean).join('\n\n')).then(() => toast('Legenda copiada.')).catch(() => {})}, ic('copy', 14), 'Copiar legenda'));
+  if (c.etapa === 'Aprovado, falta postar' || (peca && peca.status === 'aprovado')) acoes.append(h('button', {class: 'btn ok', onclick: async (e) => {
+    e.currentTarget.disabled = true;
+    try { await chamarApi('/api/diag?op=mover-card', {card: c.id, para: 'postado'}); fechar(); await recarregar('Marcada como postada e movida para Postados no Trello.'); }
+    catch (err) { toast(err.message); e.currentTarget.disabled = false; } }}, ic('check-check', 14), 'Já agendei / postei'));
   acoes.append(c.link ? h('a', {class: 'btn sec', href: c.link, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Abrir no Trello') : null);
   const m = h('div', {class: 'modal', onclick: (e) => e.target === m && fechar()}, h('div', {class: 'caixa rv'},
     h('div', {class: 'rv-cab'}, h('div', {}, h('div', {class: 'muted f'}, `${nomeCliente(c.cliente)} · ${c.formato || c.tipo || c.area} · ${c.etapa}`), h('h2', {}, L.tituloPeca ? L.tituloPeca(c) : c.card)),
