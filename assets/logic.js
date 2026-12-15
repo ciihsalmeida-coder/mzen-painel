@@ -41,7 +41,7 @@ export const NAO_CLIENTE = new Set(['E-MAIL', 'DESTAQUES', 'OUTROS']);
 export const ehCliente = (n) => !NAO_CLIENTE.has(n);
 
 export function cliente(nome) {
-  nome = String(nome || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, ''); // caracteres invisíveis que o Trello às vezes guarda no nome
+  nome = String(nome || '').replace(/\p{Cf}/gu, ''); // caracteres invisíveis que o Trello às vezes guarda no nome
   const m = /^\s*(?:\d{1,2}\/\d{1,2}\s*[-–]?\s*)+(.*)$/.exec(nome);
   const resto = (m ? m[1] : nome).toUpperCase().replace(/^[\s·•\-–]+/, '').trim();
   for (const [k, v] of ALIAS) if (resto.startsWith(k)) return v;
