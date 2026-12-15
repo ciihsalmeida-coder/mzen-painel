@@ -1380,7 +1380,7 @@ function telaBriefing() {
             campo('data', 'Data de postagem', {type: 'date'})),
           h('div', {class: 'form duas'},
             campo('entrega', 'Entrega da arte (prazo no Trello)', {type: 'date'}),
-            h('label', {class: 'check', style: {alignSelf: 'end'}}, h('input', {type: 'checkbox', checked: b.espelhar !== false, onchange: (e) => { b.espelhar = e.target.checked; guarda(); }}),
+            h('label', {class: 'check', style: {alignSelf: 'end', display: 'flex', flexDirection: 'row', gap: '8px', alignItems: 'center', paddingBottom: '8px'}}, h('input', {type: 'checkbox', style: {width: 'auto'}, checked: b.espelhar !== false, onchange: (e) => { b.espelhar = e.target.checked; guarda(); }}),
               h('span', {}, 'Criar também no Trello do cliente (título, datas e legenda)'))),
           campo('titulo', 'Título (vira o nome do card)', {ph: 'ex.: DUIMP: o sistema muda, a responsabilidade técnica fica'}),
           campo('objetivo', 'Objetivo da peça', {ph: 'ex.: educar sobre a DUIMP e gerar autoridade'}),
