@@ -1,6 +1,6 @@
 // Monta o relatório de um cliente a partir do banco (usado pelo e-mail, pelo WhatsApp e pelo link público)
 import {db, hojeSP} from './_util.js';
-import {relatorioCliente, comPrazo, insightsCliente, mais} from '../assets/logic.js';
+import {relatorioCliente, comPrazo, ajustarRealidade, insightsCliente, mais} from '../assets/logic.js';
 import {htmlRelatorio} from '../assets/relatorio-email.js';
 
 export async function montarRelatorio(cliente, {dias = 30, periodo, base, token} = {}) {
@@ -12,7 +12,8 @@ export async function montarRelatorio(cliente, {dias = 30, periodo, base, token}
     db(`clientes?nome=eq.${c}&select=nome,nome_exibicao`), db(`relatorio_notas?cliente=eq.${c}&periodo=eq.${encodeURIComponent(periodo || hoje.slice(0, 7))}`),
     db(`posts_redes?cliente=eq.${c}&data=gte.${desde}&select=cliente,rede,data,tipo,link,legenda,curtidas,comentarios`).catch(() => []),
     db(`calendario?cliente=eq.${c}&decidido_em=gte.${desde}&select=cliente,status,enviado_em,decidido_em,comentario_cliente`).catch(() => [])]);
-  const cp = comPrazo(cards);
+  const fech = await db(`fechamentos?data=gte.${desde}&select=data,pessoa,feito`).catch(() => []);
+  const cp = ajustarRealidade(comPrazo(cards), {posts, fechamentos: fech, hoje});
   const rel = relatorioCliente(cliente, cp, itens.map((i) => ({...i, feito: !!i.feito})), redes, hoje, +dias);
   rel.ins = insightsCliente({nome: cliente, cards: cp, posts, metricas: redes, calendario: cal, hoje, dias: +dias});
   const html = htmlRelatorio(rel, {nomeExibicao: cli?.nome_exibicao, notas, logoUrl: base ? `${base}/assets/logo.png` : null,

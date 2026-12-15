@@ -4,7 +4,7 @@ import {avisar} from './_push.js';
 // Roda sozinho pela Vercel (vercel.json → crons) e pelo botão "Atualizar agora" do app.
 import {montarDiario} from './_diario.js';
 import {db, upsert, usuarioDaEquipe, enviarEmail, enviarWhatsapp, hojeSP, esc, json, precisa, emailsFinanceiro} from './_util.js';
-import {transformarTrello, transformarChecklists, comPrazo, indicadores, alertas, pessoas, fmtData, tiraData, contasDoMes, lembretesCaixa, retiradasMes, faturamentoMzen, somaMesL} from '../assets/logic.js';
+import {transformarTrello, transformarChecklists, comPrazo, ajustarRealidade, mais, indicadores, alertas, pessoas, fmtData, tiraData, contasDoMes, lembretesCaixa, retiradasMes, faturamentoMzen, somaMesL} from '../assets/logic.js';
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
@@ -140,8 +140,8 @@ export async function sincronizar() {
   return {hoje, cards, acoes, itens, redes};
 }
 
-function emailAvisos({hoje, cards, acoes, itens}, appUrl) {
-  const cp = comPrazo(cards);
+function emailAvisos({hoje, cards, acoes, itens, posts = [], fechamentos = []}, appUrl) {
+  const cp = ajustarRealidade(comPrazo(cards), {posts, fechamentos, hoje});
   const ind = indicadores(cp, itens, hoje);
   const av = alertas(cp, itens, hoje);
   const pe = pessoas(acoes, cp, itens, hoje);
@@ -210,7 +210,9 @@ export default async function handler(req, res) {
         if (!fech.length) { const n = await avisar({nomes: ['luana']}, {titulo: 'Falta fechar o dia', texto: 'Até 17h30: marque o que foi ao ar, o que foi reagendado e o que não saiu.', url: '/#/luana', tag: 'fechamento'}); email += n ? ' · lembrete no celular' : ''; }
       }
     } else if (cron && process.env.EMAIL_AVISOS) {
-      const {html, urgentes} = emailAvisos(r, process.env.APP_URL);
+      const d14 = mais(r.hoje, -14);
+      const [posts, fechamentos] = await Promise.all([db(`posts_redes?data=gte.${d14}&select=id,cliente,data,link`).catch(() => []), db(`fechamentos?data=gte.${d14}&select=data,pessoa,feito`).catch(() => [])]);
+      const {html, urgentes} = emailAvisos({...r, posts, fechamentos}, process.env.APP_URL);
       await enviarEmail({para: process.env.EMAIL_AVISOS.split(',').map((s) => s.trim()),
         assunto: urgentes ? `⚠️ Mzen · ${urgentes} avisos urgentes · ${fmtData(r.hoje)}` : `Mzen · Tudo no prazo · ${fmtData(r.hoje)}`, html});
       email = 'enviado';

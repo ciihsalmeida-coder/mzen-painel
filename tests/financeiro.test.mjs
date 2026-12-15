@@ -162,3 +162,21 @@ test('extrato: pix que já estão somados num lançamento único se juntam a ele
   // sem saldo livre no lançamento: volta a sugerir criar a retirada
   assert.equal(sugerirConciliacao({data: '2026-12-04', valor: -250, descricao: 'Rafael Octavio'}, [viagem], {socios: ['Rafael'], ligados: {7: 1200}}).par, null);
 });
+
+// ---------- Fidelidade do painel ----------
+import {ajustarRealidade, cliente as clienteDoCard} from '../assets/logic.js';
+test('painel: data repetida no nome do card não vira cliente', () => {
+  assert.equal(clienteDoCard('11/12 11/12 HCX - Especialização'), 'HCX');
+});
+test('painel: post no Instagram ou no fechamento da Luana conta como postado; data vencida há 3 semanas sai dos atrasos', () => {
+  const cards = [{id: 'a', aberto: true, etapa: 'Aprovado, falta postar', cliente: 'FIRST', data_post: '2026-12-09'},
+    {id: 'b', aberto: true, etapa: 'Aprovado, falta postar', cliente: 'LABCOMEX', data_post: '2026-12-08'},
+    {id: 'c', aberto: true, etapa: 'Aguardando cliente', cliente: 'OCANA', data_post: '2026-10-13', fora_prazo: true},
+    {id: 'd', aberto: true, etapa: 'Aprovado, falta postar', cliente: 'MONNIKE', data_post: '2026-12-12'}];
+  const r = Object.fromEntries(ajustarRealidade(cards, {posts: [{id: 1, cliente: 'FIRST', data: '2026-12-09T21:05:00Z'}],
+    fechamentos: [{pessoa: 'Luana', data: '2026-12-08', feito: 'subiu post ocana, labcomex e moc'}], hoje: '2026-12-15'}).map((c) => [c.id, c]));
+  assert.equal(r.a.evidencia.fonte, 'instagram'); assert.equal(r.a.etapa, 'Postado');
+  assert.equal(r.b.evidencia.fonte, 'fechamento');
+  assert.equal(r.c.vencido, true); assert.equal(r.c.fora_prazo, false);
+  assert.equal(r.d.etapa, 'Aprovado, falta postar');
+});

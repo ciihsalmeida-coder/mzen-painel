@@ -77,7 +77,8 @@ async function carregarDados() {
       estado.g = {contratos, fornecedores, alocacao, despesas, reunioes, eventos, envios, jobs, bonus, videos, lancamentos, extrato, tarefas, precos: Object.fromEntries(precos.map((x) => [x.cliente, x.precos_video || {}])), parametros: Object.fromEntries(params.map((p) => [p.chave, p.valor == null ? null : +p.valor]))};
     }
   }
-  estado.cp = L.comPrazo(estado.cards);
+  // o que o Trello diz + o que de fato foi ao ar (Instagram e fechamento da Luana): o painel conta o real
+  estado.cp = L.ajustarRealidade(L.comPrazo(estado.cards), {posts: estado.posts || [], fechamentos: estado.fechamentos || [], hoje: estado.hoje});
 }
 async function chamarApi(caminho, corpo) {
   if (DEMO) throw new Error('No modo demonstração isso fica desligado.');
@@ -1571,6 +1572,24 @@ async function espelharCliente(cliente, quadro, bt) {
 let quadroProd = 'Design';
 // Limpeza: cards parados há mais de 30 dias na mesma etapa. Não contam nos atrasos; aqui dá para abrir ou arquivar no Trello.
 let verEsquecidos = false;
+// Cards que já foram ao ar (há post no Instagram ou a Luana registrou no fechamento) mas continuam em "Aprovado" no Trello
+function blocoTrelloDesatualizado() {
+  const lista = estado.cp.filter((c) => c.trello_desatualizado).sort((a, b) => a.data_post.localeCompare(b.data_post));
+  if (!lista.length) return null;
+  const mover = async (c, bt) => {
+    bt.disabled = true;
+    try { await chamarApi('/api/diag?op=mover-card', {card: c.id, para: 'postado'}); c.trello_desatualizado = false; toast('Movido para Postados no Trello.'); rotear(); }
+    catch (e) { bt.disabled = false; toast(e.message); }
+  };
+  return h('div', {class: 'card sec esquecidos'},
+    h('div', {class: 'esq-cab'}, h('div', {}, h('h2', {}, ic('check-check', 16), `Já foram ao ar, mas o Trello não sabe (${lista.length})`),
+      h('div', {class: 'sub'}, 'O painel achou o post no Instagram do cliente ou o registro no fechamento da Luana, então já conta como postado. Falta só mover o card no Trello.'))),
+    lista.map((c) => h('div', {class: 'sug'}, h('div', {}, h('b', {}, `${nomeCliente(c.cliente)} · ${L.fmtData(c.data_post)}`),
+      h('div', {class: 'muted f'}, c.evidencia.fonte === 'instagram' ? `post no Instagram em ${L.fmtData(c.evidencia.quando)}` : `a Luana registrou no fechamento de ${L.fmtData(c.evidencia.quando)} (no Instagram deste cliente o painel não lê)`)),
+      h('div', {style: {display: 'flex', gap: '6px', alignItems: 'center'}}, c.evidencia.link ? h('a', {class: 'link', href: c.evidencia.link, target: '_blank', rel: 'noopener'}, 'ver post') : null,
+        c.link ? h('a', {class: 'link', href: c.link, target: '_blank', rel: 'noopener'}, 'card') : null,
+        h('button', {class: 'btn sec pq', onclick: (e) => mover(c, e.currentTarget)}, 'Mover para Postados')))));
+}
 function blocoEsquecidos() {
   const lista = estado.cp.filter((c) => c.esquecido && L.ehCliente(c.cliente)).sort((a, b) => (b.dias_na_etapa || 0) - (a.dias_na_etapa || 0));
   if (!lista.length) return null;
@@ -1582,7 +1601,7 @@ function blocoEsquecidos() {
   };
   return h('div', {class: 'card sec esquecidos'},
     h('div', {class: 'esq-cab'}, h('div', {}, h('h2', {}, ic('archive', 16), `Cards esquecidos no Trello (${lista.length})`),
-      h('div', {class: 'sub'}, 'Parados há mais de 30 dias na mesma etapa. Eles não entram mais na contagem de atrasos. Confira: se já saiu, mova no Trello; se não vai sair, arquive.')),
+      h('div', {class: 'sub'}, 'Parados há mais de 30 dias na mesma etapa, ou com a data do post vencida há mais de 3 semanas esperando o cliente. Não entram na contagem de atrasos. Se já saiu, mova no Trello; se não vai sair, arquive; se ainda vai, mude a data no nome do card.')),
       h('button', {class: 'btn sec', onclick: () => { verEsquecidos = !verEsquecidos; rotear(); }}, verEsquecidos ? 'Esconder' : 'Ver a lista')),
     verEsquecidos ? h('div', {class: 'tabela-lista'}, h('table', {}, h('tbody', {}, lista.map((c) => h('tr', {},
       h('td', {}, h('b', {}, nomeCliente(c.cliente)), h('small', {class: 'muted', style: {display: 'block'}}, `${c.etapa} · há ${c.dias_na_etapa} dias`)),
@@ -1606,6 +1625,7 @@ function telaProducao() {
   return casca('Produção', 'O que está nos quadros da Débora e do editor, sem abrir o Trello', [
       h('div', {class: 'vistas'}, ['Design', 'Edição de vídeo', 'Todos'].map((q) => h('button', {class: q === quadroProd ? 'on' : null, onclick: () => { quadroProd = q; rotear(); }}, h('span', {}, q === 'Design' ? 'Débora (design)' : q === 'Edição de vídeo' ? 'Editor (vídeo)' : 'Todos')))),
       h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
+    blocoTrelloDesatualizado(),
     blocoEsquecidos(),
     revisar.length ? h('div', {class: 'card rv-fila'}, h('h2', {}, ic('eye', 16), `Para você revisar (${revisar.length})`),
       h('div', {class: 'sub'}, 'Prontas na "Aprovação interna". Abra, veja a arte e mande para o cliente ou devolva com o ajuste.'),

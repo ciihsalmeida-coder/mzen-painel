@@ -41,7 +41,7 @@ export const NAO_CLIENTE = new Set(['E-MAIL', 'DESTAQUES', 'OUTROS']);
 export const ehCliente = (n) => !NAO_CLIENTE.has(n);
 
 export function cliente(nome) {
-  const m = /^\s*\d{1,2}\/\d{1,2}\s*[-–]?\s*(.*)$/.exec(nome);
+  const m = /^\s*(?:\d{1,2}\/\d{1,2}\s*[-–]?\s*)+(.*)$/.exec(nome);
   const resto = (m ? m[1] : nome).toUpperCase().replace(/^[\s·•\-–]+/, '').trim();
   for (const [k, v] of ALIAS) if (resto.startsWith(k)) return v;
   return resto.split(/\s[-–|]\s|\s\d/)[0].trim() || 'OUTROS';
@@ -1058,3 +1058,30 @@ export function sugerirConciliacao(linha, contas, {socios = [], usados = new Set
 }
 
 export const distDiasApp = (a, b) => Math.abs((Date.parse(a) - Date.parse(b)) / 864e5);
+
+// ---------- Fidelidade: o que de fato aconteceu, além do que está no Trello ----------
+// Um card "Aprovado, falta postar" pode já estar no ar e só não ter sido movido no Trello. Prova, em ordem de força:
+// 1) um post real no Instagram do cliente entre a véspera e 2 dias depois da data do card; 2) o fechamento do dia da Luana citando o cliente.
+const APELIDOS = {FEADUANEIROS: ['fea', 'feaduaneiros'], LABCOMEX: ['labcomex', 'lab comex', 'labcomec'], MONNIKE: ['monnike', 'labcomex', 'lab comex'], FIRST: ['first'], OCANA: ['ocana'],
+  TAURI: ['tauri'], ASCENSUS: ['ascensus'], BRACHMANN: ['brachmann'], LEVIDICA: ['levidica', 'leticia', 'letícia'], MOC: ['moc', 'mulheres do comex']};
+const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const diaSP = (iso) => new Date(new Date(iso).getTime() - 3 * 3600e3).toISOString().slice(0, 10);
+export function ajustarRealidade(cards, {posts = [], fechamentos = [], hoje}) {
+  const usados = new Set();
+  const pend = cards.filter((c) => c.aberto && c.etapa === 'Aprovado, falta postar' && c.data_post && c.data_post <= hoje).sort((a, b) => a.data_post.localeCompare(b.data_post));
+  const evid = {};
+  for (const c of pend) {
+    const p = posts.find((x) => !usados.has(x.id || x.link) && x.cliente === c.cliente && diaSP(x.data) >= mais(c.data_post, -1) && diaSP(x.data) <= mais(c.data_post, 2));
+    if (p) { usados.add(p.id || p.link); evid[c.id] = {fonte: 'instagram', quando: diaSP(p.data), link: p.link}; continue; }
+    const nomes = APELIDOS[c.cliente] || [norm(c.cliente)];
+    const f = fechamentos.find((x) => /luana/i.test(x.pessoa || 'Luana') && x.data >= c.data_post && x.data <= mais(c.data_post, 2) && nomes.some((n) => norm(x.feito).includes(n)));
+    if (f) evid[c.id] = {fonte: 'fechamento', quando: f.data};
+  }
+  return cards.map((c) => {
+    if (evid[c.id]) return {...c, etapa_trello: c.etapa, etapa: 'Postado', aberto: false, fora_prazo: false, trello_desatualizado: true, evidencia: evid[c.id]};
+    // data do post já passou há mais de 3 semanas e o card continua esperando: é peça vencida (reagendar ou arquivar), não atraso do dia
+    if (c.aberto && ['Aprovado, falta postar', 'Aguardando cliente'].includes(c.etapa) && c.data_post && c.data_post < mais(hoje, -21))
+      return {...c, esquecido: true, vencido: true, fora_prazo: false};
+    return c;
+  });
+}

@@ -80,11 +80,15 @@ export default async function handler(req, res) {
     if (op === 'mover-card') {   // revisão: manda para o cliente, devolve para ajuste ou registra que o cliente aprovou
       const b = await corpo(req);
       if (!/^[0-9a-f]{24}$/i.test(b.card || '')) return json(res, 400, {erro: 'Card inválido'});
-      const destino = {cliente: ['Aprovação do Cliente'], ajuste: ['Ajustes e Alteração', 'Ajustes'], aprovado: ['Aprovado pelo cliente', 'Aprovados']}[b.para];
+      const destino = {cliente: ['Aprovação do Cliente'], ajuste: ['Ajustes e Alteração', 'Ajustes'], aprovado: ['Aprovado pelo cliente', 'Aprovados'], postado: ['Postados ou Concluídos', 'Postados', 'Concluídos']}[b.para];
       if (!destino) return json(res, 400, {erro: 'Destino inválido'});
       const quem = String(u.nome || 'Cilene').split(' ')[0];
       const [k] = await db(`cards?id=eq.${b.card}&select=cliente,area,card`).catch(() => []);
       const lista = await moverCard(b.card, destino);
+      if (b.para === 'postado') {   // limpeza: já foi ao ar, só o Trello estava atrasado
+        await db(`cards?id=eq.${b.card}`, {method: 'PATCH', body: {etapa: 'Postado', aberto: false}, headers: {Prefer: 'return=minimal'}}).catch(() => null);
+        return json(res, 200, {ok: true, lista});
+      }
       const nota = String(b.comentario || '').slice(0, 3000);
       // Quem faz a peça é marcado no Trello (o Trello avisa); a Luana é marcada quando a peça é aprovada
       const faz = k?.area === 'Edição de vídeo' ? process.env.TRELLO_USUARIO_EDITOR : (process.env.TRELLO_USUARIO_DESIGN || 'deborasamiarodriguessantana');
