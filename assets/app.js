@@ -1700,7 +1700,7 @@ function agendarPeca(item, ag) {
   const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa'},
     h('h2', {}, a.id ? 'Mudar agendamento' : 'Agendar postagem'), h('p', {class: 'muted'}, `${nomeCliente(item.cliente)} · ${item.titulo || ''}`),
     h('div', {class: 'form duas'}, h('label', {}, 'Dia', dia), h('label', {}, 'Hora', hora)),
-    h('label', {}, 'Rede', rede), h('label', {}, 'Legenda final', leg), h('label', {}, 'Arquivo final', arq),
+    h('div', {class: 'form'}, h('label', {}, 'Rede', rede), h('label', {}, 'Legenda final', leg), h('label', {}, 'Arquivo final', arq)),
     h('p', {class: 'muted f'}, 'No horário, o painel avisa no celular quem posta. A peça fica em "Postagens" até ser marcada como postada.'),
     h('div', {class: 'rv-acoes'},
       a.id ? h('button', {class: 'btn sec', onclick: async () => { await sb.from('agendamentos').update({status: 'cancelado'}).eq('id', a.id); m.remove(); await recarregar('Agendamento cancelado.'); }}, 'Cancelar agendamento') : null,
