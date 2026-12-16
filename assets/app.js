@@ -58,16 +58,16 @@ async function carregarDados() {
     estado.posts = await j('posts'); estado.fechamentos = []; estado.checkins = [];
   } else {
     const desde = new Date(Date.now() - 40 * 864e5).toISOString();
-    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins, envios] = await Promise.all([
+    const [cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins, envios, agendamentos] = await Promise.all([
       tudo('cards'), tudo('acoes', (q) => q.gte('data', desde)), tudo('checklist_itens'), tudo('clientes'), tudo('social_metricas'),
       tudo('relatorio_notas'), tudo('calendario'), sb.from('sincronizacoes').select('*').order('em', {ascending: false}).limit(1).then((r) => r.data?.[0]),
       tudo('recados', (q) => q.order('criado_em', {ascending: false})).catch(() => []), tudo('equipe').catch(() => []),
       tudo('posts_redes', (q) => q.gte('data', new Date(Date.now() - 62 * 864e5).toISOString())).catch(() => []),
       tudo('fechamentos', (q) => q.gte('data', new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10))).catch(() => []),
       tudo('checkins', (q) => q.gte('data', new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10))).catch(() => []),
-      tudo('envios').catch(() => [])]);
+      tudo('envios').catch(() => []), tudo('agendamentos', (q) => q.gte('quando', new Date(Date.now() - 30 * 864e5).toISOString())).catch(() => [])]);
     const meuEmail = (sessao?.user?.email || '').toLowerCase();
-    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins, envios,
+    Object.assign(estado, {cards, acoes, itens, clientes, redes, notas, calendario, sinc, recados, equipe, posts, fechamentos, checkins, envios, agendamentos,
       eu: equipe.find((e) => e.email.toLowerCase() === meuEmail) || {email: meuEmail, nome: meuEmail},
       hoje: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)});
     if (souGestaoReal()) {
@@ -131,7 +131,7 @@ function donut(dados) {
 }
 
 // ---------------- telas ----------------
-const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/rafael', 'Jornada do Rafael', 'video'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/producao', 'Produção', 'kanban'], ['#/linha', 'Linha do tempo', 'gantt'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
+const MENU = [['#/', 'Visão geral', 'layout-dashboard'], ['#/luana', 'Jornada da Luana', 'gamepad'], ['#/rafael', 'Jornada do Rafael', 'video'], ['#/diario', 'Resumo do dia', 'clipboard-list'], ['#/producao', 'Produção', 'kanban'], ['#/postagens', 'Postagens', 'send'], ['#/linha', 'Linha do tempo', 'gantt'], ['#/conciliacao', 'Conciliação', 'check-check'], ['#/briefing', 'Nova demanda', 'square-pen'], ['#/equipe', 'Equipe', 'users'], ['#/clientes', 'Clientes', 'building'], ['#/calendarios', 'Calendários', 'calendar'],
   ['#/semana', 'Programação da semana', 'calendar-days'], ['#/envios', 'Relatórios e envios', 'send'], ['#/config', 'Configurações', 'settings']];
 // "Ver como": a gestão confere o painel com os olhos de cada pessoa. Só esconde telas, nunca abre.
 let verComo = null;
@@ -153,7 +153,7 @@ const ehFin = (r) => FIN_ABAS.some(([x]) => r.startsWith(x));
 const MENU_GESTAO = [['#/saude', 'Finanças', 'wallet'], ['#/caixa', 'Fluxo de caixa', 'trending-up'], ['#/receber', 'Contas a receber', 'arrow-up'], ['#/pagar', 'Contas a pagar', 'arrow-up'], ['#/contabil', 'Contábil', 'file-text'], ['#/banco', 'Conciliação bancária', 'check-check'], ['#/videos', 'Vídeos e notas', 'video'], ['#/financeiro', 'Resultado do mês', 'chart'], ['#/carteira', 'Carteira e retenção', 'shield'], ['#/rentabilidade', 'Rentabilidade', 'dollar'], ['#/produtora', 'Produtora', 'clapperboard'], ['#/historico', 'Histórico', 'history']];
 const souLuana = () => /luana/i.test(quemSou().nome || '') || /luana/i.test(quemSou().email || '');
 
-const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/rafael': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
+const GRUPO = {'#/': 'Operação', '#/luana': 'Operação', '#/rafael': 'Operação', '#/diario': 'Operação', '#/conciliacao': 'Operação', '#/producao': 'Operação', '#/postagens': 'Operação', '#/linha': 'Operação', '#/briefing': 'Operação', '#/equipe': 'Operação',
   '#/clientes': 'Clientes', '#/calendarios': 'Clientes', '#/semana': 'Clientes', '#/envios': 'Clientes', '#/config': 'Sistema',
   '#/saude': 'Gestão', '#/caixa': 'Gestão', '#/receber': 'Gestão', '#/pagar': 'Gestão', '#/contabil': 'Gestão', '#/banco': 'Gestão', '#/videos': 'Gestão', '#/financeiro': 'Gestão', '#/carteira': 'Gestão', '#/rentabilidade': 'Gestão', '#/produtora': 'Gestão', '#/historico': 'Gestão'};
 const iniciais = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
@@ -399,9 +399,19 @@ window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.ke
 function kpi(rotulo, valor, nota, cor, cls) {
   return h('div', {class: 'card kpi', style: {'--c': cor}}, h('div', {class: 'lbl'}, rotulo), h('div', {class: 'val num ' + (cls || '')}, valor), h('div', {class: 'nota'}, nota));
 }
+// Para onde cada aviso leva: a tela onde a tarefa se resolve
+function rotaAviso(a) {
+  if (a.tipo === 'Postagem esquecida') return '#/postagens';
+  if (a.tipo === 'Cliente sem aprovar' && a.cliente) return '#/calendario/' + encodeURIComponent(a.cliente);
+  if (a.tipo === 'Checklist do dia') return '#/luana';
+  const area = (a.cards || [])[0]?.area;
+  if (a.tipo === 'Prazo estourado') return /aprova/i.test(a.acao || '') ? '#/producao/Todos' : area ? '#/producao/' + encodeURIComponent(area) : '#/producao';
+  return (a.cards || []).length ? '#/producao' : null;
+}
 function listaAlertas(av, limite = 40) {
   if (!av.length) return h('p', {class: 'muted'}, 'Nenhum aviso. Tudo no prazo. 🎉');
-  return h('div', {}, av.slice(0, limite).map((a) => h('div', {class: 'alerta'}, h('span', {class: 'ponto', style: {background: corNivel[a.nivel]}}),
+  return h('div', {}, av.slice(0, limite).map((a) => h('div', {class: 'alerta', style: rotaAviso(a) ? {cursor: 'pointer'} : null, title: rotaAviso(a) ? 'Abrir a tarefa' : null,
+      onclick: () => { const r = rotaAviso(a); if (r) location.hash = r; }}, h('span', {class: 'ponto', style: {background: corNivel[a.nivel]}}),
     h('div', {}, h('div', {class: 't'}, h('b', {}, a.cliente ? nomeCliente(a.cliente) : a.quem), ' · ', a.texto),
       h('div', {class: 'a'}, '→ ' + a.acao, h('span', {class: 'tag'}, a.quem), h('span', {class: 'tag ' + (a.nivel === 'alta' ? 'bad' : a.nivel === 'media' ? 'warn' : 'cinza')}, a.tipo))))));
 }
@@ -451,7 +461,7 @@ function telaGeral() {
       titulo: `${av.length} ${av.length === 1 ? 'aviso pede' : 'avisos pedem'} você hoje`,
       calmo: 'Fluxo em dia',
       itens: av.map((a) => ({tom: a.nivel === 'alta' ? 'bad' : a.nivel === 'media' ? 'warn' : 'cinza', icone: 'alert',
-        texto: `${a.cliente ? nomeCliente(a.cliente) : a.quem} · ${a.texto}`, nota: a.acao})),
+        texto: `${a.cliente ? nomeCliente(a.cliente) : a.quem} · ${a.texto}`, nota: a.acao, rota: rotaAviso(a)})),
       tiles: [
         {rotulo: 'Pontualidade da equipe', valor: pct(ind.pontualidade)},
         {rotulo: 'Fora do prazo', valor: ind.fora_mzen, tom: ind.fora_mzen ? 'bad' : 'ok'},
@@ -1505,6 +1515,7 @@ async function revisarCard(c, peca) {
   const drive = estado.clientes.find((x) => x.nome === c.cliente)?.drive_pasta;
   if (drive) acoes.append(h('a', {class: 'btn sec', href: drive, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Drive do cliente'));
   if (peca?.legenda) acoes.append(h('button', {class: 'btn sec', onclick: () => navigator.clipboard.writeText([peca.legenda, peca.hashtags].filter(Boolean).join('\n\n')).then(() => toast('Legenda copiada.')).catch(() => {})}, ic('copy', 14), 'Copiar legenda'));
+  if (c.etapa === 'Aprovado, falta postar' || (peca && peca.status === 'aprovado')) acoes.append(h('button', {class: 'btn', onclick: () => { fechar(); agendarPeca({ref: c.id, cliente: c.cliente, titulo: L.tituloPeca ? L.tituloPeca(c) : c.card, legenda: peca?.legenda || '', arquivo: c.link || ''}); }}, ic('calendar', 14), 'Agendar postagem'));
   if (c.etapa === 'Aprovado, falta postar' || (peca && peca.status === 'aprovado')) acoes.append(h('button', {class: 'btn ok', onclick: async (e) => {
     e.currentTarget.disabled = true;
     try { await chamarApi('/api/diag?op=mover-card', {card: c.id, para: 'postado'}); fechar(); await recarregar('Marcada como postada e movida para Postados no Trello.'); }
@@ -1674,6 +1685,77 @@ function blocoEsquecidos() {
       h('td', {class: 'quebra'}, L.tituloPeca ? L.tituloPeca(c) : c.card, c.data_post ? h('small', {class: 'muted', style: {display: 'block'}}, `postagem marcada para ${L.fmtData(c.data_post)}`) : null),
       h('td', {class: 'r', style: {whiteSpace: 'nowrap'}}, c.link ? h('a', {class: 'btn sec', href: c.link, target: '_blank', rel: 'noopener'}, ic('external-link', 14), 'Trello') : null, ' ',
         souGestao() ? h('button', {class: 'btn sec', onclick: (e) => arquivar(c, e.currentTarget)}, ic('archive', 14), 'Arquivar') : null)))))) : null);
+}
+
+// ---------------- Postagens: aprovado → agendado → postado ----------------
+const fmtHora = (iso) => new Date(iso).toLocaleString('pt-BR', {timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+function agendarPeca(item, ag) {
+  const a = ag || (estado.agendamentos || []).find((x) => x.ref === item.ref && x.status === 'agendado') || {};
+  const local = a.quando ? new Date(new Date(a.quando).getTime() - 3 * 3600e3).toISOString() : '';
+  const dia = h('input', {type: 'date', value: local.slice(0, 10) || estado.hoje});
+  const hora = h('input', {type: 'time', value: local.slice(11, 16) || '11:30'});
+  const rede = h('select', {}, ['Instagram', 'Instagram (Stories)', 'LinkedIn', 'Facebook', 'TikTok', 'E-mail', 'Site'].map((r) => h('option', {selected: (a.rede || 'Instagram') === r}, r)));
+  const leg = h('textarea', {rows: 6, placeholder: 'Legenda final, como vai ao ar'}, a.legenda ?? item.legenda ?? '');
+  const arq = h('input', {type: 'url', placeholder: 'Link do arquivo final (Drive, Trello…)', value: a.arquivo ?? item.arquivo ?? ''});
+  const m = h('div', {class: 'modal', onclick: (e) => e.target === m && m.remove()}, h('div', {class: 'caixa'},
+    h('h2', {}, a.id ? 'Mudar agendamento' : 'Agendar postagem'), h('p', {class: 'muted'}, `${nomeCliente(item.cliente)} · ${item.titulo || ''}`),
+    h('div', {class: 'form duas'}, h('label', {}, 'Dia', dia), h('label', {}, 'Hora', hora)),
+    h('label', {}, 'Rede', rede), h('label', {}, 'Legenda final', leg), h('label', {}, 'Arquivo final', arq),
+    h('p', {class: 'muted f'}, 'No horário, o painel avisa no celular quem posta. A peça fica em "Postagens" até ser marcada como postada.'),
+    h('div', {class: 'rv-acoes'},
+      a.id ? h('button', {class: 'btn sec', onclick: async () => { await sb.from('agendamentos').update({status: 'cancelado'}).eq('id', a.id); m.remove(); await recarregar('Agendamento cancelado.'); }}, 'Cancelar agendamento') : null,
+      h('button', {class: 'btn', onclick: async (e) => {
+        if (!dia.value || !hora.value) return toast('Escolha dia e hora.');
+        const quando = new Date(`${dia.value}T${hora.value}:00-03:00`).toISOString();
+        if (new Date(quando) < Date.now() - 5 * 60e3) return toast('Esse horário já passou.');
+        e.currentTarget.disabled = true;
+        const linha = {ref: item.ref, cliente: item.cliente, titulo: item.titulo, rede: rede.value, quando, legenda: leg.value.trim() || null, arquivo: arq.value.trim() || null, status: 'agendado', avisado: false, criado_por: String(quemSou().nome || '').split(' ')[0]};
+        const {error} = a.id ? await sb.from('agendamentos').update(linha).eq('id', a.id) : await sb.from('agendamentos').insert(linha);
+        if (error) { toast(error.message); e.currentTarget.disabled = false; return; }
+        m.remove(); await recarregar(`Agendado para ${fmtHora(quando)}.`);
+      }}, ic('calendar', 14), 'Salvar agendamento'))));
+  document.body.append(m);
+}
+function telaPostagens() {
+  const ags = (estado.agendamentos || []).filter((a) => a.status !== 'cancelado');
+  const agDe = (ref) => ags.find((a) => a.ref === ref && a.status === 'agendado');
+  // tudo aprovado que ainda não foi ao ar: cards do Trello e itens do calendário que não têm card
+  const doTrello = estado.cp.filter((c) => L.ehCliente(c.cliente) && c.aberto && c.etapa === 'Aprovado, falta postar')
+    .map((c) => ({ref: c.id, cliente: c.cliente, titulo: L.tituloPeca ? L.tituloPeca(c) : c.card, data: c.data_post, card: c, legenda: (estado.calendario.find((p) => p.id === 'tr-' + c.id) || {}).legenda || ''}));
+  const doCal = estado.calendario.filter((p) => p.status === 'aprovado' && !String(p.id).startsWith('tr-') && p.data >= L.mais(estado.hoje, -14) && !ags.some((a) => a.ref === p.id && a.status === 'postado'))
+    .map((p) => ({ref: p.id, cliente: p.cliente, titulo: p.tema, data: p.data, peca: p, legenda: [p.legenda, p.hashtags].filter(Boolean).join('\n\n'), arquivo: p.link_peca || ''}));
+  const todos = [...doTrello, ...doCal];
+  const agendados = todos.filter((i) => agDe(i.ref)).sort((a, b) => agDe(a.ref).quando.localeCompare(agDe(b.ref).quando));
+  const semData = todos.filter((i) => !agDe(i.ref)).sort((a, b) => (a.data || '9').localeCompare(b.data || '9'));
+  const abrir = (i) => (i.card ? revisarCard(i.card, estado.calendario.find((p) => p.id === 'tr-' + i.ref)) : abrirPeca(i.peca));
+  const postado = async (i, bt) => {
+    bt.disabled = true;
+    try {
+      if (i.card) await chamarApi('/api/diag?op=mover-card', {card: i.ref, para: 'postado'});
+      const a = agDe(i.ref); if (a) await sb.from('agendamentos').update({status: 'postado'}).eq('id', a.id);
+      else await sb.from('agendamentos').insert({ref: i.ref, cliente: i.cliente, titulo: i.titulo, quando: new Date().toISOString(), status: 'postado', criado_por: String(quemSou().nome || '').split(' ')[0]});
+      await recarregar('Marcada como postada.');
+    } catch (e) { toast(e.message); bt.disabled = false; }
+  };
+  const linha = (i) => { const a = agDe(i.ref); const atrasado = a && new Date(a.quando) < Date.now();
+    return h('div', {class: 'alerta', style: {alignItems: 'center'}},
+      h('span', {class: 'ponto', style: {background: a ? (atrasado ? 'var(--bad)' : 'var(--ok)') : 'var(--warn)'}}),
+      h('div', {style: {flex: 1, cursor: 'pointer'}, onclick: () => abrir(i)},
+        h('div', {class: 't'}, h('b', {}, nomeCliente(i.cliente)), ' · ', i.titulo || 'Peça'),
+        h('div', {class: 'a'}, a ? `${atrasado ? 'Passou do horário: ' : ''}${fmtHora(a.quando)} · ${a.rede}${a.legenda ? '' : ' · sem legenda'}${a.arquivo ? '' : ' · sem arquivo'}`
+          : `Sem dia e hora${i.data ? ' · previsto ' + L.fmtData(i.data) : ''}`)),
+      h('button', {class: 'btn ' + (a ? 'sec' : ''), onclick: () => agendarPeca(i)}, ic('calendar', 14), a ? 'Mudar' : 'Agendar'),
+      h('button', {class: 'btn ok', onclick: (e) => postado(i, e.currentTarget)}, ic('check-check', 14), 'Postado')); };
+  const proximos = ags.filter((a) => a.status === 'postado').sort((a, b) => b.quando.localeCompare(a.quando)).slice(0, 8);
+  return casca('Postagens', 'Tudo que o cliente aprovou: dê dia, hora e legenda final, e marque quando for ao ar', [
+      h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
+    h('div', {class: 'grid g2 sec'},
+      h('div', {class: 'card'}, h('h2', {}, ic('alert', 16), `Aprovadas sem dia e hora (${semData.length})`), h('div', {class: 'sub'}, 'Clique na peça para ver a arte; "Agendar" define dia, hora, rede e legenda final'),
+        semData.length ? h('div', {}, semData.map(linha)) : h('p', {class: 'muted'}, 'Nada aprovado esperando data. 🎉')),
+      h('div', {class: 'card'}, h('h2', {}, ic('calendar', 16), `Agendadas (${agendados.length})`), h('div', {class: 'sub'}, 'Na hora marcada o painel avisa no celular. Depois de postar, clique em "Postado"'),
+        agendados.length ? h('div', {}, agendados.map(linha)) : h('p', {class: 'muted'}, 'Nenhuma postagem agendada.'))),
+    proximos.length ? h('div', {class: 'card sec'}, h('h2', {}, 'Postadas recentemente'), h('div', {}, proximos.map((a) => h('div', {class: 'alerta'}, h('span', {class: 'ponto', style: {background: 'var(--muted2)'}}),
+      h('div', {}, h('div', {class: 't'}, h('b', {}, nomeCliente(a.cliente)), ' · ', a.titulo || ''), h('div', {class: 'a'}, `${fmtHora(a.quando)}${a.rede ? ' · ' + a.rede : ''}`)))))) : null);
 }
 
 function telaProducao() {
@@ -3811,7 +3893,8 @@ function rotear() {
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (r === '#/' && souRafael() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/rafael'); return; }
   else if (MENU_GESTAO.some(([x]) => x === r) && !souGestao()) tela = telaGeral();
-  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/saude': telaSaude, '#/caixa': telaCaixa, '#/receber': () => telaContas('entra'), '#/pagar': () => telaContas('sai'), '#/contabil': telaContabil, '#/banco': telaBanco, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/rafael': telaRafael, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
+  else if (r.startsWith('#/producao/')) { quadroProd = r.slice(11); tela = telaProducao(); }
+  else tela = ({'#/briefing': telaBriefing, '#/producao': telaProducao, '#/postagens': telaPostagens, '#/linha': telaLinha, '#/conciliacao': telaConciliacao, '#/diario': telaDiario, '#/videos': telaVideos, '#/financeiro': telaFinanceiro, '#/saude': telaSaude, '#/caixa': telaCaixa, '#/receber': () => telaContas('entra'), '#/pagar': () => telaContas('sai'), '#/contabil': telaContabil, '#/banco': telaBanco, '#/carteira': telaCarteira, '#/rentabilidade': telaRentabilidade, '#/produtora': telaProdutora, '#/historico': telaHistorico, '#/luana': telaLuana, '#/rafael': telaRafael, '#/semana': telaSemana, '#/equipe': telaEquipe, '#/clientes': telaClientes, '#/calendarios': telaCalendarios, '#/envios': telaEnvios, '#/config': telaConfig}[r] || telaGeral)();
   document.body.classList.toggle('ver-valores', verValores());
   if (MENU_GESTAO.some(([x]) => r.startsWith(x)) || (r === '#/' && souGestao())) marcarValores(tela);
   trocarEmojis(tela);

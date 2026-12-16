@@ -191,6 +191,16 @@ export default async function handler(req, res) {
     // regra das 48h úteis no calendário: o que foi enviado e não teve resposta vira aprovado
     let tacitas = 0;
     if (trelloTokenEscrita()) await sincronizarEspelhos().catch(() => 0);   // o que o cliente decidiu no quadro dele vem antes da regra das 48h
+    // Postagens agendadas para a próxima hora e meia: avisa no celular quem posta (uma vez por postagem)
+    try {
+      const ate = new Date(Date.now() + 90 * 60e3).toISOString();
+      const prox = await db(`agendamentos?status=eq.agendado&avisado=eq.false&quando=lte.${ate}&select=id,cliente,titulo,rede,quando`);
+      for (const a of prox) {
+        const hora = new Date(a.quando).toLocaleTimeString('pt-BR', {timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit'});
+        await avisar({nomes: ['luana'], gestao: true}, {titulo: `Postar às ${hora}: ${a.cliente}`, texto: `${String(a.titulo || 'Peça').slice(0, 90)} · ${a.rede}`, url: '/#/postagens', tag: 'post-' + a.id}).catch(() => 0);
+        await db(`agendamentos?id=eq.${a.id}`, {method: 'PATCH', body: {avisado: true}, headers: {Prefer: 'return=minimal'}});
+      }
+    } catch {}
     const horas = +(process.env.APROVACAO_TACITA_HORAS ?? 48);
     if (horas) {
       let lim = new Date(); let uteis = 0; while (uteis < Math.ceil(horas / 24)) { lim = new Date(lim.getTime() - 864e5); const w = lim.getUTCDay(); if (w && w !== 6) uteis++; }
