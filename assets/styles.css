@@ -1288,3 +1288,9 @@ tr.clica:hover td{background:var(--hover)}
 .pessoa .cab .vc-btn{margin-left:auto;height:32px;padding:0 12px;font-size:12.5px}
 @media (max-width:860px){.vc-barra{margin:8px 0 0;border-radius:14px}.vc-barra .btn{width:100%;justify-content:center}}
 .foco-nums.tres{grid-template-columns:1fr}
+
+.lg-google{height:50px;width:100%;font-size:15px;font-weight:600;gap:10px;background:#fff;color:#1f1f1f;border:1px solid #dadce0}
+.lg-google:hover{background:#f7f8f8;border-color:#c6c9cc}
+.lg-g{display:inline-flex}
+.lg-ou{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px;margin:2px 0}
+.lg-ou::before,.lg-ou::after{content:"";flex:1;height:1px;background:var(--linha,#e6e3ee)}
