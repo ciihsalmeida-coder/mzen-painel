@@ -1100,3 +1100,52 @@ export function ajustarRealidade(cards, {posts = [], fechamentos = [], hoje}) {
     return c;
   });
 }
+
+// ---------------- Status único da peça ----------------
+// Uma regra só para "em que pé está" cada peça: junta o card do Trello (já ajustado pelo que foi ao ar),
+// o item do calendário (link de aprovação), o agendamento e o post. Todas as telas perguntam aqui.
+export const ETAPAS_PECA = [
+  {k: 'Planejada', cor: 'var(--muted2)', dono: 'Mzen'},
+  {k: 'Em produção', cor: 'var(--azul, #3b82f6)', dono: 'Produção'},
+  {k: 'Com a Cilene', cor: 'var(--roxo)', dono: 'Cilene'},
+  {k: 'Com o cliente', cor: 'var(--warn)', dono: 'Cliente'},
+  {k: 'Ajuste', cor: '#ea580c', dono: 'Produção'},
+  {k: 'Aprovada sem data', cor: '#0891b2', dono: 'Mzen'},
+  {k: 'Agendada', cor: 'var(--ok)', dono: 'Mzen'},
+  {k: 'Atrasada', cor: 'var(--bad)', dono: 'Mzen'},
+  {k: 'Postada', cor: 'var(--muted)', dono: '—'},
+];
+export function statusPeca({card, cal, ag, agora = new Date().toISOString()} = {}) {
+  const et = card?.etapa;
+  const st = cal?.status;
+  const agAtivo = ag && ag.status === 'agendado' ? ag : null;
+  if (et === 'Postado' || st === 'publicado' || ag?.status === 'postado') return 'Postada';
+  if (agAtivo) return agAtivo.quando < agora ? 'Atrasada' : 'Agendada';
+  if (st === 'ajuste') return 'Ajuste';
+  if (st === 'aprovado' || et === 'Aprovado, falta postar') return 'Aprovada sem data';
+  if (st === 'enviado' || et === 'Aguardando cliente') return 'Com o cliente';
+  if (et === 'Aprovação interna') return 'Com a Cilene';
+  if (et === 'Ajustes') return 'Ajuste';
+  if (et === 'Na fila' || et === 'Em produção') return 'Em produção';
+  if (card) return card.aberto === false ? 'Postada' : 'Em produção';
+  return 'Planejada';
+}
+// Lista única de peças dos clientes: cards do Trello + itens do calendário sem card, cada uma com o seu status
+export function pecasDoPainel({cards = [], calendario = [], agendamentos = [], agora = new Date().toISOString()} = {}) {
+  const calPor = new Map(calendario.map((p) => [String(p.id), p]));
+  const agPor = new Map();
+  for (const a of [...agendamentos].filter((a) => a.status !== 'cancelado').sort((x, y) => (x.criado_em || '').localeCompare(y.criado_em || '')))
+    agPor.set(String(a.ref), a);   // fica o mais recente
+  const out = [];
+  for (const c of cards) {
+    if (!ehCliente(c.cliente)) continue;
+    const cal = calPor.get('tr-' + c.id) || null; const ag = agPor.get(String(c.id)) || null;
+    out.push({ref: c.id, cliente: c.cliente, titulo: tituloPeca(c), data: c.data_post || cal?.data || null, card: c, cal, ag, etapa: statusPeca({card: c, cal, ag, agora})});
+  }
+  for (const p of calendario) {
+    if (String(p.id).startsWith('tr-') || !ehCliente(p.cliente)) continue;
+    const ag = agPor.get(String(p.id)) || null;
+    out.push({ref: p.id, cliente: p.cliente, titulo: p.tema, data: p.data || null, card: null, cal: p, ag, etapa: statusPeca({cal: p, ag, agora})});
+  }
+  return out;
+}

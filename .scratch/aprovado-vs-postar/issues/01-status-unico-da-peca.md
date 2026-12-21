@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Uma peça aprovada pelo link (ou pelas 48h) aparece como Aprovada sem data mesmo se o Trello ainda disser Aguardando cliente
-- [ ] Peça com agendamento futuro aparece como Agendada; com horário vencido e sem post, como Atrasada
-- [ ] Peça com post encontrado no Instagram ou LinkedIn (ou marcada como postada) aparece como Postada
-- [ ] Testes automáticos cobrem cada etapa, incluindo os casos de divergência entre Trello e calendário
+- [x] Uma peça aprovada pelo link (ou pelas 48h) aparece como Aprovada sem data mesmo se o Trello ainda disser Aguardando cliente
+- [x] Peça com agendamento futuro aparece como Agendada; com horário vencido e sem post, como Atrasada
+- [x] Peça com post encontrado no Instagram ou LinkedIn (ou marcada como postada) aparece como Postada
+- [x] Testes automáticos cobrem cada etapa, incluindo os casos de divergência entre Trello e calendário

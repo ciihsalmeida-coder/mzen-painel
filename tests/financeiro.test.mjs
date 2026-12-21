@@ -195,3 +195,24 @@ test('fidelidade: artigo postado no LinkedIn em outra data é reconhecido pelo t
   assert.equal(r[0].etapa, 'Postado'); assert.equal(r[0].evidencia.fonte, 'linkedin');
   assert.equal(r[1].etapa, 'Aprovado, falta postar');   // post do LinkedIn não marca peça de Instagram por data
 });
+
+test('status único: cada fonte leva à etapa certa e o Trello atrasado não engana', async () => {
+  const {statusPeca, pecasDoPainel} = await import('../assets/logic.js');
+  const agora = '2026-12-21T15:00:00.000Z';
+  const card = (etapa, extra = {}) => ({id: 'c1', cliente: 'FIRST', card: '22/12 FIRST', etapa, aberto: etapa !== 'Postado', ...extra});
+  assert.equal(statusPeca({card: card('Na fila')}), 'Em produção');
+  assert.equal(statusPeca({card: card('Aprovação interna')}), 'Com a Cilene');
+  assert.equal(statusPeca({card: card('Aguardando cliente'), cal: {status: 'enviado'}}), 'Com o cliente');
+  assert.equal(statusPeca({card: card('Aguardando cliente'), cal: {status: 'aprovado'}}), 'Aprovada sem data');   // 48h ou link: Trello ainda não andou
+  assert.equal(statusPeca({card: card('Aprovado, falta postar'), cal: {status: 'enviado'}}), 'Aprovada sem data'); // aprovou no quadro dele
+  assert.equal(statusPeca({card: card('Ajustes'), cal: {status: 'ajuste'}}), 'Ajuste');
+  assert.equal(statusPeca({card: card('Aprovado, falta postar'), ag: {status: 'agendado', quando: '2026-12-22T14:30:00.000Z'}, agora}), 'Agendada');
+  assert.equal(statusPeca({card: card('Aprovado, falta postar'), ag: {status: 'agendado', quando: '2026-12-20T14:30:00.000Z'}, agora}), 'Atrasada');
+  assert.equal(statusPeca({card: card('Aprovado, falta postar'), ag: {status: 'postado', quando: '2026-12-20T14:30:00.000Z'}, agora}), 'Postada');
+  assert.equal(statusPeca({card: card('Postado'), cal: {status: 'ajuste'}}), 'Postada');   // foi ao ar: vale o real
+  assert.equal(statusPeca({cal: {status: 'rascunho'}}), 'Planejada');
+  const ps = pecasDoPainel({agora, cards: [card('Aguardando cliente'), {id: 'x', cliente: 'OUTROS', etapa: 'Na fila', aberto: true}],
+    calendario: [{id: 'tr-c1', cliente: 'FIRST', status: 'aprovado'}, {id: 'k9', cliente: 'FIRST', status: 'aprovado', tema: 'Artigo', data: '2026-12-23'}],
+    agendamentos: [{ref: 'k9', status: 'cancelado', quando: '2026-12-23T12:00:00Z'}, {ref: 'k9', status: 'agendado', quando: '2026-12-23T13:00:00Z', criado_em: '2026-12-21'}]});
+  assert.deepEqual(ps.map((p) => [p.ref, p.etapa]), [['c1', 'Aprovada sem data'], ['k9', 'Agendada']]);   // peça genérica fora; cancelado ignorado
+});

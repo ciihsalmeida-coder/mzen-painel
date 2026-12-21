@@ -79,6 +79,8 @@ async function carregarDados() {
   }
   // o que o Trello diz + o que de fato foi ao ar (Instagram e fechamento da Luana): o painel conta o real
   estado.cp = L.ajustarRealidade(L.comPrazo(estado.cards), {posts: estado.posts || [], fechamentos: estado.fechamentos || [], hoje: estado.hoje});
+  // status único de cada peça: todas as telas perguntam aqui
+  estado.pecas = L.pecasDoPainel({cards: estado.cp, calendario: estado.calendario || [], agendamentos: estado.agendamentos || []});
 }
 async function chamarApi(caminho, corpo) {
   if (DEMO) throw new Error('No modo demonstração isso fica desligado.');
@@ -1718,16 +1720,12 @@ function agendarPeca(item, ag) {
 }
 function telaPostagens() {
   const ags = (estado.agendamentos || []).filter((a) => a.status !== 'cancelado');
-  const agDe = (ref) => ags.find((a) => a.ref === ref && a.status === 'agendado');
-  // tudo aprovado que ainda não foi ao ar: cards do Trello e itens do calendário que não têm card
-  const doTrello = estado.cp.filter((c) => L.ehCliente(c.cliente) && c.aberto && c.etapa === 'Aprovado, falta postar')
-    .map((c) => ({ref: c.id, cliente: c.cliente, titulo: L.tituloPeca ? L.tituloPeca(c) : c.card, data: c.data_post, card: c, legenda: (estado.calendario.find((p) => p.id === 'tr-' + c.id) || {}).legenda || ''}));
-  const doCal = estado.calendario.filter((p) => p.status === 'aprovado' && !String(p.id).startsWith('tr-') && p.data >= L.mais(estado.hoje, -14) && !ags.some((a) => a.ref === p.id && a.status === 'postado'))
-    .map((p) => ({ref: p.id, cliente: p.cliente, titulo: p.tema, data: p.data, peca: p, legenda: [p.legenda, p.hashtags].filter(Boolean).join('\n\n'), arquivo: p.link_peca || ''}));
-  const todos = [...doTrello, ...doCal];
-  const agendados = todos.filter((i) => agDe(i.ref)).sort((a, b) => agDe(a.ref).quando.localeCompare(agDe(b.ref).quando));
-  const semData = todos.filter((i) => !agDe(i.ref)).sort((a, b) => (a.data || '9').localeCompare(b.data || '9'));
-  const abrir = (i) => (i.card ? revisarCard(i.card, estado.calendario.find((p) => p.id === 'tr-' + i.ref)) : abrirPeca(i.peca));
+  // tudo vem do status único da peça (calendário + Trello + agendamento + o que foi ao ar)
+  const recente = (i) => i.card || !i.data || i.data >= L.mais(estado.hoje, -21);
+  const semData = (estado.pecas || []).filter((i) => i.etapa === 'Aprovada sem data' && recente(i)).sort((a, b) => (a.data || '9').localeCompare(b.data || '9'));
+  const agendados = (estado.pecas || []).filter((i) => i.etapa === 'Agendada' || i.etapa === 'Atrasada').sort((a, b) => a.ag.quando.localeCompare(b.ag.quando));
+  const agDe = (ref) => (estado.pecas || []).find((i) => i.ref === ref)?.ag?.status === 'agendado' ? estado.pecas.find((i) => i.ref === ref).ag : null;
+  const abrir = (i) => (i.card ? revisarCard(i.card, i.cal) : abrirPeca(i.cal));
   const postado = async (i, bt) => {
     bt.disabled = true;
     try {
@@ -1737,14 +1735,15 @@ function telaPostagens() {
       await recarregar('Marcada como postada.');
     } catch (e) { toast(e.message); bt.disabled = false; }
   };
-  const linha = (i) => { const a = agDe(i.ref); const atrasado = a && new Date(a.quando) < Date.now();
+  const linha = (i) => { const a = agDe(i.ref); const atrasado = i.etapa === 'Atrasada';
+    const item = {ref: i.ref, cliente: i.cliente, titulo: i.titulo, legenda: [i.cal?.legenda, i.cal?.hashtags].filter(Boolean).join('\n\n'), arquivo: i.cal?.link_peca || i.card?.link || ''};
     return h('div', {class: 'alerta', style: {alignItems: 'center'}},
       h('span', {class: 'ponto', style: {background: a ? (atrasado ? 'var(--bad)' : 'var(--ok)') : 'var(--warn)'}}),
       h('div', {style: {flex: 1, cursor: 'pointer'}, onclick: () => abrir(i)},
         h('div', {class: 't'}, h('b', {}, nomeCliente(i.cliente)), ' · ', i.titulo || 'Peça'),
         h('div', {class: 'a'}, a ? `${atrasado ? 'Passou do horário: ' : ''}${fmtHora(a.quando)} · ${a.rede}${a.legenda ? '' : ' · sem legenda'}${a.arquivo ? '' : ' · sem arquivo'}`
-          : `Sem dia e hora${i.data ? ' · previsto ' + L.fmtData(i.data) : ''}`)),
-      h('button', {class: 'btn ' + (a ? 'sec' : ''), onclick: () => agendarPeca(i)}, ic('calendar', 14), a ? 'Mudar' : 'Agendar'),
+          : `Sem dia e hora${i.data ? ' · previsto ' + L.fmtData(i.data) : ''}${i.card?.etapa === 'Aguardando cliente' ? ' · aprovada pelo link (Trello ainda em Aguardando)' : ''}`)),
+      h('button', {class: 'btn ' + (a ? 'sec' : ''), onclick: () => agendarPeca(item)}, ic('calendar', 14), a ? 'Mudar' : 'Agendar'),
       h('button', {class: 'btn ok', onclick: (e) => postado(i, e.currentTarget)}, ic('check-check', 14), 'Postado')); };
   const proximos = ags.filter((a) => a.status === 'postado').sort((a, b) => b.quando.localeCompare(a.quando)).slice(0, 8);
   return casca('Postagens', 'Tudo que o cliente aprovou: dê dia, hora e legenda final, e marque quando for ao ar', [
