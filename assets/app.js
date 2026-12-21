@@ -80,7 +80,7 @@ async function carregarDados() {
   // o que o Trello diz + o que de fato foi ao ar (Instagram e fechamento da Luana): o painel conta o real
   estado.cp = L.ajustarRealidade(L.comPrazo(estado.cards), {posts: estado.posts || [], fechamentos: estado.fechamentos || [], hoje: estado.hoje});
   // status único de cada peça: todas as telas perguntam aqui
-  estado.pecas = L.pecasDoPainel({cards: estado.cp, calendario: estado.calendario || [], agendamentos: estado.agendamentos || []});
+  estado.pecas = L.pecasDoPainel({cards: estado.cp, calendario: estado.calendario || [], agendamentos: estado.agendamentos || [], posts: estado.posts || []});
 }
 async function chamarApi(caminho, corpo) {
   if (DEMO) throw new Error('No modo demonstração isso fica desligado.');

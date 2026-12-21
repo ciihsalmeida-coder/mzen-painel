@@ -216,3 +216,10 @@ test('status único: cada fonte leva à etapa certa e o Trello atrasado não eng
     agendamentos: [{ref: 'k9', status: 'cancelado', quando: '2026-12-23T12:00:00Z'}, {ref: 'k9', status: 'agendado', quando: '2026-12-23T13:00:00Z', criado_em: '2026-12-21'}]});
   assert.deepEqual(ps.map((p) => [p.ref, p.etapa]), [['c1', 'Aprovada sem data'], ['k9', 'Agendada']]);   // peça genérica fora; cancelado ignorado
 });
+
+test('status único: artigo sem card vira Postada quando o post do LinkedIn repete o título', async () => {
+  const {pecasDoPainel} = await import('../assets/logic.js');
+  const ps = pecasDoPainel({calendario: [{id: 'a1', cliente: 'FEADUANEIROS', status: 'aprovado', tema: 'DUIMP: o sistema muda, a responsabilidade técnica fica', data: '2026-12-07'}],
+    posts: [{cliente: 'FEADUANEIROS', rede: 'LinkedIn', data: '2026-12-15T13:00:00Z', link: 'L', legenda: 'No artigo "O sistema muda, a responsabilidade técnica fica", Rita Fernandes'}]});
+  assert.equal(ps[0].etapa, 'Postada'); assert.equal(ps[0].evidencia.fonte, 'linkedin');
+});

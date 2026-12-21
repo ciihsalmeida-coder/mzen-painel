@@ -1131,7 +1131,13 @@ export function statusPeca({card, cal, ag, agora = new Date().toISOString()} = {
   return 'Planejada';
 }
 // Lista única de peças dos clientes: cards do Trello + itens do calendário sem card, cada uma com o seu status
-export function pecasDoPainel({cards = [], calendario = [], agendamentos = [], agora = new Date().toISOString()} = {}) {
+// post que repete o título da peça (Instagram ou LinkedIn), a partir da véspera da data prevista
+function postDaPeca(titulo, cliente, data, posts) {
+  const tw = palavrasTitulo(titulo);
+  if (tw.length < 3) return null;
+  return posts.find((x) => x.cliente === cliente && (!data || diaSP(x.data) >= mais(data, -1)) && tw.filter((w) => norm(x.legenda).includes(w)).length / tw.length >= 0.6) || null;
+}
+export function pecasDoPainel({cards = [], calendario = [], agendamentos = [], posts = [], agora = new Date().toISOString()} = {}) {
   const calPor = new Map(calendario.map((p) => [String(p.id), p]));
   const agPor = new Map();
   for (const a of [...agendamentos].filter((a) => a.status !== 'cancelado').sort((x, y) => (x.criado_em || '').localeCompare(y.criado_em || '')))
@@ -1145,7 +1151,10 @@ export function pecasDoPainel({cards = [], calendario = [], agendamentos = [], a
   for (const p of calendario) {
     if (String(p.id).startsWith('tr-') || !ehCliente(p.cliente)) continue;
     const ag = agPor.get(String(p.id)) || null;
-    out.push({ref: p.id, cliente: p.cliente, titulo: p.tema, data: p.data || null, card: null, cal: p, ag, etapa: statusPeca({cal: p, ag, agora})});
+    let etapa = statusPeca({cal: p, ag, agora}); let evidencia = null;
+    // peça sem card (ex.: artigo do LinkedIn): o post publicado prova que foi ao ar
+    if (etapa !== 'Postada' && etapa !== 'Planejada') { const x = postDaPeca(p.tema, p.cliente, p.data, posts); if (x) { etapa = 'Postada'; evidencia = {fonte: (x.rede || 'Instagram').toLowerCase(), quando: diaSP(x.data), link: x.link}; } }
+    out.push({ref: p.id, cliente: p.cliente, titulo: p.tema, data: p.data || null, card: null, cal: p, ag, etapa, evidencia});
   }
   return out;
 }
