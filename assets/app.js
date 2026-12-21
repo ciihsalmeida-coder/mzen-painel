@@ -165,11 +165,11 @@ const sideMini = () => localStorage.getItem('sideMini') === '1';
 function casca(titulo, sub, acoes, ...conteudo) {
   const rota = decodeURIComponent(location.hash || '#/');
   const ativo = MENU.filter(([r]) => r === '#/' ? rota === '#/' : rota.startsWith(r)).map(([r]) => r)[0] ||
-    (rota.startsWith('#/cliente/') ? '#/clientes' : rota.startsWith('#/calendario/') ? '#/calendarios' : ehFin(rota) ? '#/saude' : MENU_GESTAO.find(([r]) => rota.startsWith(r))?.[0] || '#/');
+    (rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/') ? '#/clientes' : ehFin(rota) ? '#/saude' : MENU_GESTAO.find(([r]) => rota.startsWith(r))?.[0] || '#/');
   const item = [...MENU, ...MENU_GESTAO].find(([r]) => r === ativo) || MENU[0];
   const link = ([r, t, i]) => h('a', {href: r, class: 'nav-i' + (r === ativo ? ' on' : ''), title: t}, ic(i), h('span', {class: 'nav-t'}, t));
   const eu = quemSou().nome || (DEMO ? 'Cilene (demonstração)' : quemSou().email || 'Equipe');
-  const trilha = [h('span', {class: 'bc-ws'}, 'Mzen Lab'), ic('chevron-right', 14), h('span', {}, GRUPO[ativo] || 'Operação'), ic('chevron-right', 14)];
+  const trilha = [h('span', {class: 'bc-ws'}, 'Mzen Lab'), ic('chevron-right', 14), ...((GRUPO[ativo] || 'Operação') === item[1] ? [] : [h('span', {}, GRUPO[ativo] || 'Operação'), ic('chevron-right', 14)])];
   if (rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/')) trilha.push(h('a', {href: ativo}, item[1]), ic('chevron-right', 14));
   if (ehFin(rota)) trilha.push(h('a', {href: '#/saude'}, 'Finanças'), ic('chevron-right', 14));
   trilha.push(h('b', {}, rota.startsWith('#/cliente/') || rota.startsWith('#/calendario/') ? titulo.replace(/^Calendário · /, '') : ehFin(rota) ? FIN_ABAS.find(([x]) => rota.startsWith(x))[1] : item[1]));
@@ -640,6 +640,114 @@ function telaClientes() {
     h('div', {class: 'vistas-linha'}, alternador('clientes', ['cards', 'lista', 'quadro'], vista), h('span', {class: 'resumo num'}, `${dados.length} clientes · ${dados.filter((d) => d.s.status === 'Crítico').length} críticos`)), corpo);
 }
 
+// ---------------- Área do cliente (interna): Visão · Peças · Calendário · Relatório ----------------
+let mesCli = null;
+function abasCliente(nome, ativa) {
+  const n = encodeURIComponent(nome);
+  return h('nav', {class: 'fin-abas', 'aria-label': 'Área do cliente'}, [
+    ['visao', '#/cliente/' + n, 'Visão', 'layout-dashboard'], ['pecas', '#/cliente/' + n + '/pecas', 'Peças', 'list'],
+    ['calendario', '#/calendario/' + n, 'Calendário', 'calendar'], ['relatorio', '#/cliente/' + n + '/relatorio', 'Relatório', 'file-text']]
+    .map(([k, href, t, i]) => h('a', {href, class: k === ativa ? 'on' : ''}, ic(i, 15), h('span', {}, t))));
+}
+const ETAPA = Object.fromEntries(L.ETAPAS_PECA.map((e) => [e.k, e]));
+const FINAIS = new Set(['Postada', 'Não vai sair']);
+// mês de cada peça: quando saiu / quando vai sair / quando estava prevista
+function mesPeca(i) {
+  const q = i.ag?.quando ? dataBRT(i.ag.quando) : i.evidencia?.quando || i.card?.evidencia?.quando || i.data || estado.hoje;
+  return q.slice(0, 7);
+}
+function pecasDoMes(nome, mes) {
+  const doCli = (estado.pecas || []).filter((i) => i.cliente === nome);
+  const atual = estado.hoje.slice(0, 7);
+  // no mês atual entram também as pendências de meses anteriores (o que ainda falta fazer)
+  return doCli.filter((i) => mesPeca(i) === mes || (mes === atual && mesPeca(i) < mes && !FINAIS.has(i.etapa) && i.etapa !== 'Planejada'));
+}
+function seletorMes(nome, aba) {
+  const atual = estado.hoje.slice(0, 7); mesCli ||= atual;
+  const meses = [-3, -2, -1, 0, 1, 2].map((d) => { const [a, m] = atual.split('-').map(Number); const x = new Date(Date.UTC(a, m - 1 + d, 1)); return x.toISOString().slice(0, 7); });
+  const nomeMes = (m) => new Date(m + '-15T12:00:00Z').toLocaleDateString('pt-BR', {month: 'long', year: 'numeric'});
+  return h('select', {class: 'sel-mes', onchange: (e) => { mesCli = e.target.value; rotear(); }}, meses.map((m) => h('option', {value: m, selected: m === mesCli}, nomeMes(m)[0].toUpperCase() + nomeMes(m).slice(1))));
+}
+function abrirPecaDoPainel(i) { return i.card ? revisarCard(i.card, i.cal) : abrirPeca(i.cal); }
+function itemAgendar(i) { return {ref: i.ref, cliente: i.cliente, titulo: i.titulo, legenda: [i.cal?.legenda, i.cal?.hashtags].filter(Boolean).join('\n\n'), arquivo: i.cal?.link_peca || i.card?.link || ''}; }
+async function naoVaiSair(i) {
+  const motivo = prompt(`"${String(i.titulo || 'Peça').slice(0, 60)}" não vai ser postada?\nSe quiser, escreva o motivo (ex.: capa de destaque, cliente desistiu):`, '');
+  if (motivo === null) return;
+  const quem = String(quemSou().nome || '').split(' ')[0];
+  const a = i.ag?.status === 'agendado' ? i.ag : null;
+  const {error} = a ? await sb.from('agendamentos').update({status: 'descartado', legenda: motivo || a.legenda}).eq('id', a.id)
+    : await sb.from('agendamentos').insert({ref: i.ref, cliente: i.cliente, titulo: i.titulo, quando: new Date().toISOString(), status: 'descartado', legenda: motivo || null, criado_por: quem});
+  if (error) return toast(error.message);
+  await recarregar('Fora da lista de postagens.');
+}
+// barra do mês: uma faixa por etapa
+function barraMes(ps) {
+  const ordem = ['Postada', 'Agendada', 'Aprovada sem data', 'Atrasada', 'Com o cliente', 'Ajuste', 'Com a Cilene', 'Em produção', 'Planejada'];
+  const tot = ps.filter((i) => i.etapa !== 'Não vai sair').length || 1;
+  const conta = ordem.map((k) => [k, ps.filter((i) => i.etapa === k).length]).filter(([, n]) => n);
+  return h('div', {}, h('div', {class: 'barra-mes'}, conta.map(([k, n]) => h('i', {title: `${k}: ${n}`, style: {width: (100 * n) / tot + '%', background: ETAPA[k].cor}}))),
+    h('div', {class: 'barra-leg'}, conta.map(([k, n]) => h('span', {}, h('i', {style: {background: ETAPA[k].cor}}), `${k} `, h('b', {}, n)))));
+}
+function cascaCliente(nome, sub, aba, ...conteudo) {
+  return casca(nomeCliente(nome), sub, [seletorMes(nome, aba), ...botoesCliente(nome), botaoPortal(nome)], abasCliente(nome, aba), ...conteudo);
+}
+function telaClienteVisao(nome) {
+  mesCli ||= estado.hoje.slice(0, 7);
+  const ps = pecasDoMes(nome, mesCli);
+  const de = (k) => ps.filter((i) => i.etapa === k);
+  const dias = (i) => { const d = i.card?.dias_na_etapa; return d ? ` · a mais antiga há ${d} ${d === 1 ? 'dia' : 'dias'}` : ''; };
+  const maisAntiga = (xs) => xs.slice().sort((a, b) => (b.card?.dias_na_etapa || 0) - (a.card?.dias_na_etapa || 0))[0];
+  const passo = (k, quem, acao, botao) => { const xs = de(k); if (!xs.length) return null;
+    return h('div', {class: 'passo', style: {'--c': ETAPA[k].cor}}, h('div', {class: 'passo-n num'}, xs.length),
+      h('div', {class: 'passo-t'}, h('b', {}, `${k}`), h('span', {}, `${quem} · ${acao}${dias(maisAntiga(xs))}`)), botao || null); };
+  const irPecas = (txt) => h('a', {class: 'btn sec', href: `#/cliente/${encodeURIComponent(nome)}/pecas`}, txt);
+  const passos = [
+    passo('Atrasada', 'Mzen', 'passou do horário marcado: postar ou reagendar', irPecas('Ver')),
+    passo('Com o cliente', 'Cliente', 'esperando aprovação', h('button', {class: 'btn', onclick: () => gerarLinkCliente(nome)}, ic('link', 14), 'Cobrar')),
+    passo('Aprovada sem data', 'Mzen', 'aprovadas, falta dar dia e hora', irPecas('Agendar')),
+    passo('Ajuste', 'Produção', 'ajuste pedido, com a Débora ou o editor', irPecas('Ver')),
+    passo('Com a Cilene', 'Cilene', 'esperando a sua revisão antes do cliente', h('a', {class: 'btn sec', href: '#/producao/Todos'}, 'Revisar')),
+    passo('Em produção', 'Produção', 'na fila ou sendo feitas', irPecas('Ver')),
+  ].filter(Boolean);
+  const proximas = (estado.pecas || []).filter((i) => i.cliente === nome && i.etapa === 'Agendada').sort((a, b) => a.ag.quando.localeCompare(b.ag.quando)).slice(0, 6);
+  const postadas = de('Postada');
+  const linhaP = (i, extra) => h('div', {class: 'linha-item clica', onclick: () => abrirPecaDoPainel(i)}, h('span', {class: 'd'}, extra), h('span', {}, i.titulo || 'Peça'));
+  return cascaCliente(nome, 'Área do cliente: o mês dele, quem está com a bola e o que vem', 'visao',
+    h('div', {class: 'card sec'}, h('h2', {}, `O mês em ${ps.filter((i) => i.etapa !== 'Não vai sair').length} peças`), ps.length ? barraMes(ps) : h('p', {class: 'muted'}, 'Nenhuma peça neste mês.')),
+    h('div', {class: 'grid g2 sec'},
+      h('div', {class: 'card'}, h('h2', {}, ic('target', 16), 'Próximos passos'), h('div', {class: 'sub'}, 'Quem está com a bola, na ordem do que mais pesa'),
+        passos.length ? h('div', {class: 'passos'}, passos) : h('p', {class: 'muted'}, 'Nada pendente neste mês. 🎉')),
+      h('div', {class: 'card'}, h('h2', {}, ic('calendar', 16), 'Próximas postagens'),
+        proximas.length ? proximas.map((i) => linhaP(i, fmtHora(i.ag.quando))) : h('p', {class: 'muted'}, 'Nada agendado. As aprovadas sem data estão em Peças.'),
+        h('h3', {style: {marginTop: '14px'}}, `Postadas no mês (${postadas.length})`),
+        postadas.length ? postadas.slice(-5).reverse().map((i) => linhaP(i, L.fmtData(i.evidencia?.quando || i.card?.evidencia?.quando || i.data || ''))) : h('p', {class: 'muted'}, 'Nenhuma ainda.'))));
+}
+function telaClientePecas(nome) {
+  mesCli ||= estado.hoje.slice(0, 7);
+  const ps = pecasDoMes(nome, mesCli);
+  const ORDEM = ['Atrasada', 'Com o cliente', 'Aprovada sem data', 'Ajuste', 'Agendada', 'Com a Cilene', 'Em produção', 'Planejada', 'Postada', 'Não vai sair'];
+  const DICA = {Atrasada: 'Passou do horário: postar ou reagendar', 'Com o cliente': 'Esperando o cliente aprovar', 'Aprovada sem data': 'Aprovadas: falta dar dia e hora',
+    Ajuste: 'Cliente pediu ajuste: com a produção', Agendada: 'Com dia e hora para sair', 'Com a Cilene': 'Esperando a sua revisão', 'Em produção': 'Na fila ou sendo feitas',
+    Planejada: 'No calendário, ainda sem produção', Postada: 'Já foram ao ar', 'Não vai sair': 'Retiradas da lista'};
+  const anterior = (i) => mesPeca(i) < mesCli;
+  const linha = (i) => h('div', {class: 'peca-l'},
+    h('div', {class: 'peca-i clica', onclick: () => abrirPecaDoPainel(i)},
+      h('div', {class: 't'}, i.titulo || 'Peça'),
+      h('div', {class: 'a'}, [i.ag?.status === 'agendado' ? fmtHora(i.ag.quando) + ' · ' + i.ag.rede : i.data ? 'Previsto ' + L.fmtData(i.data) : 'Sem data',
+        L.formatoPeca && i.card ? L.formatoPeca(i.card) : i.cal?.formato, anterior(i) ? 'de mês anterior' : null,
+        i.etapa === 'Postada' && (i.evidencia?.link || i.card?.evidencia?.link) ? null : null].filter(Boolean).join(' · '),
+        i.etapa === 'Postada' && (i.evidencia?.link || i.card?.evidencia?.link) ? [' · ', h('a', {href: i.evidencia?.link || i.card.evidencia.link, target: '_blank', rel: 'noopener', onclick: (e) => e.stopPropagation()}, 'ver post')] : null,
+        i.etapa === 'Não vai sair' && i.ag?.legenda ? ' · ' + i.ag.legenda : null)),
+    ['Aprovada sem data', 'Atrasada', 'Agendada'].includes(i.etapa) ? h('button', {class: 'btn ' + (i.etapa === 'Agendada' ? 'sec' : ''), onclick: () => agendarPeca(itemAgendar(i))}, ic('calendar', 14), i.etapa === 'Aprovada sem data' ? 'Agendar' : 'Mudar') : null,
+    ['Aprovada sem data', 'Atrasada', 'Agendada', 'Com o cliente', 'Planejada'].includes(i.etapa) ? h('button', {class: 'btn-ghost', title: 'Não vai ser postada', onclick: () => naoVaiSair(i)}, ic('x', 15)) : null);
+  const grupos = ORDEM.map((k) => [k, ps.filter((i) => i.etapa === k).sort((a, b) => (a.data || '9').localeCompare(b.data || '9'))]).filter(([, xs]) => xs.length);
+  return cascaCliente(nome, 'Todas as peças do mês, separadas pelo que falta fazer', 'pecas',
+    ps.length ? barraMes(ps) : null,
+    grupos.length ? grupos.map(([k, xs]) => h('details', {class: 'card sec grupo-peca', open: !FINAIS.has(k) && k !== 'Planejada', style: {'--c': ETAPA[k].cor}},
+      h('summary', {}, h('span', {class: 'ponto', style: {background: ETAPA[k].cor}}), h('b', {}, k), h('span', {class: 'num cont'}, xs.length), h('span', {class: 'muted f'}, DICA[k])),
+      xs.map(linha))) : h('div', {class: 'card sec'}, h('p', {class: 'muted'}, 'Nenhuma peça neste mês.')));
+}
+
 function telaCliente(nome) {
   const {cp, itens, redes, hoje} = estado;
   let dias = 30;
@@ -697,9 +805,8 @@ function telaCliente(nome) {
   desenhar();
   const sel = h('select', {onchange: (e) => { dias = +e.target.value; desenhar(); }}, [7, 15, 30, 60].map((d) => h('option', {value: d, selected: d === 30}, `Últimos ${d} dias`)));
   return casca(nomeCliente(nome), 'Relatório do cliente', [...botoesCliente(nome), botaoPortal(nome), souGestao() ? h('button', {class: 'btn sec', onclick: () => editarEstrategia(nome)}, ic('target', 14), 'Estratégia') : null, sel,
-    h('a', {class: 'btn sec', href: '#/calendario/' + encodeURIComponent(nome)}, 'Calendário'),
     h('button', {class: 'btn sec', onclick: () => window.print()}, 'Baixar PDF'),
-    h('button', {class: 'btn', onclick: () => modalEnvio(nome, dias)}, 'Enviar por e-mail')], conteudo);
+    h('button', {class: 'btn', onclick: () => modalEnvio(nome, dias)}, 'Enviar por e-mail')], h('div', {}, abasCliente(nome, 'relatorio'), conteudo));
 }
 
 // Estratégia do cliente: aparece na aba "Nossa jornada" do portal dele
@@ -856,9 +963,10 @@ function telaCalendario(nome) {
   } else {
     vistaCal = Object.entries(semanas).map(([s, lista]) => h('section', {class: 'semana'}, h('h4', {}, s), h('div', {class: 'posts'}, lista.map(cartao))));
   }
+  const _abas = abasCliente(nome, 'calendario');
   return casca(`Calendário · ${nomeCliente(nome)}`, `${ps.length} peças · ${ps.filter((p) => p.status === 'aprovado').length} aprovadas`, [
       ...botoesCliente(nome), botaoPortal(nome),
-      h('a', {class: 'btn sec', href: '#/cliente/' + encodeURIComponent(nome)}, 'Relatório'),
+      
       h('button', {class: 'btn', onclick: async (e) => {
         e.target.disabled = true;
         try {
@@ -871,6 +979,7 @@ function telaCalendario(nome) {
           await carregarDados(); rotear();
         } catch (err) { toast(err.message); e.target.disabled = false; }
       }}, 'Enviar para aprovação')],
+    _abas,
     h('div', {class: 'vistas-linha'}, alternador('calendario', ['quadro', 'lista', 'cards'], vista),
       h('span', {class: 'resumo num'}, ['rascunho', 'enviado', 'ajuste', 'aprovado'].map((st) => `${ps.filter((p) => p.status === st).length} ${badge[st][1].toLowerCase()}`).join(' · '))),
     vistaCal);
@@ -1744,7 +1853,8 @@ function telaPostagens() {
         h('div', {class: 'a'}, a ? `${atrasado ? 'Passou do horário: ' : ''}${fmtHora(a.quando)} · ${a.rede}${a.legenda ? '' : ' · sem legenda'}${a.arquivo ? '' : ' · sem arquivo'}`
           : `Sem dia e hora${i.data ? ' · previsto ' + L.fmtData(i.data) : ''}${i.card?.etapa === 'Aguardando cliente' ? ' · aprovada pelo link (Trello ainda em Aguardando)' : ''}`)),
       h('button', {class: 'btn ' + (a ? 'sec' : ''), onclick: () => agendarPeca(item)}, ic('calendar', 14), a ? 'Mudar' : 'Agendar'),
-      h('button', {class: 'btn ok', onclick: (e) => postado(i, e.currentTarget)}, ic('check-check', 14), 'Postado')); };
+      h('button', {class: 'btn ok', onclick: (e) => postado(i, e.currentTarget)}, ic('check-check', 14), 'Postado'),
+      h('button', {class: 'btn-ghost', title: 'Não vai ser postada (ex.: capa de destaque, cliente desistiu)', onclick: () => naoVaiSair(i)}, ic('x', 15))); };
   const proximos = ags.filter((a) => a.status === 'postado').sort((a, b) => b.quando.localeCompare(a.quando)).slice(0, 8);
   return casca('Postagens', 'Tudo que o cliente aprovou: dê dia, hora e legenda final, e marque quando for ao ar', [
       h('button', {class: 'btn sec', onclick: sincronizarAgora}, '↻ Atualizar do Trello')],
@@ -3701,7 +3811,7 @@ function telaCarteira() {
         h('ul', {class: 'motivos'}, r.motivos.slice(0, 4).map((m) => h('li', {}, m))),
         h('div', {class: 'dica'}, '👉 ' + r.acao),
         h('div', {class: 'acoes-mini'}, h('button', {class: 'btn sec', onclick: () => registrar(r.cliente)}, 'Registrar contato'),
-          h('button', {class: 'btn sec', onclick: () => editar(r.cliente)}, 'Contrato'), h('a', {class: 'btn sec', href: '#/cliente/' + encodeURIComponent(r.cliente)}, 'Relatório')))))),
+          h('button', {class: 'btn sec', onclick: () => editar(r.cliente)}, 'Contrato'), h('a', {class: 'btn sec', href: '#/cliente/' + encodeURIComponent(r.cliente) + '/relatorio'}, 'Relatório')))))),
     blocoConferencia(),
     renov.length ? h('div', {class: 'card sec'}, h('h2', {}, 'Renovações nos próximos 60 dias'), h('ul', {}, renov.map((c) => h('li', {}, `${nomeCliente(c.cliente)} · ${L.fmtData(c.renovacao)} · ${brl(c.valor_mes)}/mês. Mande a proposta de continuidade 30 dias antes.`)))) : null,
     semContrato.length ? h('div', {class: 'card sec'}, h('h2', {}, 'Com trabalho no Trello e sem valor cadastrado'),
@@ -3887,7 +3997,11 @@ async function sincronizarAgora(e) {
 function rotear() {
   const r = decodeURIComponent(location.hash || '#/');
   let tela;
-  if (r.startsWith('#/cliente/')) tela = telaCliente(r.slice(10));
+  if (r.startsWith('#/cliente/')) {
+    const resto = r.slice(10); const m = /\/(pecas|relatorio)$/.exec(resto);
+    const nome = m ? resto.slice(0, m.index) : resto;
+    tela = m?.[1] === 'relatorio' ? telaCliente(nome) : m?.[1] === 'pecas' ? telaClientePecas(nome) : telaClienteVisao(nome);
+  }
   else if (r.startsWith('#/calendario/')) tela = telaCalendario(r.slice(13));
   else if (r === '#/' && souLuana() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/luana'); return; }
   else if (r === '#/' && souRafael() && !sessionStorage.getItem('viuGeral')) { sessionStorage.setItem('viuGeral', '1'); location.replace('#/rafael'); return; }

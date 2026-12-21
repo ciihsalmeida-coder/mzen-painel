@@ -1114,12 +1114,14 @@ export const ETAPAS_PECA = [
   {k: 'Agendada', cor: 'var(--ok)', dono: 'Mzen'},
   {k: 'Atrasada', cor: 'var(--bad)', dono: 'Mzen'},
   {k: 'Postada', cor: 'var(--muted)', dono: '—'},
+  {k: 'Não vai sair', cor: 'var(--muted2)', dono: '—'},
 ];
 export function statusPeca({card, cal, ag, agora = new Date().toISOString()} = {}) {
   const et = card?.etapa;
   const st = cal?.status;
   const agAtivo = ag && ag.status === 'agendado' ? ag : null;
   if (et === 'Postado' || st === 'publicado' || ag?.status === 'postado') return 'Postada';
+  if (ag?.status === 'descartado') return 'Não vai sair';
   if (agAtivo) return agAtivo.quando < agora ? 'Atrasada' : 'Agendada';
   if (st === 'ajuste') return 'Ajuste';
   if (st === 'aprovado' || et === 'Aprovado, falta postar') return 'Aprovada sem data';

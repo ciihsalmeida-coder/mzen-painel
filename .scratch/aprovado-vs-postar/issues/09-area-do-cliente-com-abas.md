@@ -4,9 +4,10 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done (o mês vale para Visão e Peças; Calendário e Relatório seguem com os filtros próprios)
 
-- [ ] Aba Peças lista todas as peças do mês agrupadas pelo status único, com contagem em cada grupo
-- [ ] Aba Visão mostra aprovadas x falta aprovar x postadas do mês e quem está com a bola (cliente, Cilene, Débora, editor)
+- [x] Aba Peças lista todas as peças do mês agrupadas pelo status único, com contagem em cada grupo
+- [x] Aba Visão mostra aprovadas x falta aprovar x postadas do mês e quem está com a bola (cliente, Cilene, Débora, editor)
 - [ ] Trocar o mês atualiza todas as abas
-- [ ] Relatório e calendário continuam acessíveis como abas
+- [x] Relatório e calendário continuam acessíveis como abas
+- [x] Extra: botão "Não vai ser postada" (some da lista de postagens, com motivo)

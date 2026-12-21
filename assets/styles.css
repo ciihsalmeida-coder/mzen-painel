@@ -1294,3 +1294,26 @@ tr.clica:hover td{background:var(--hover)}
 .lg-g{display:inline-flex}
 .lg-ou{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px;margin:2px 0}
 .lg-ou::before,.lg-ou::after{content:"";flex:1;height:1px;background:var(--linha,#e6e3ee)}
+
+/* Área do cliente */
+.sel-mes{height:38px;border-radius:10px;padding:0 10px;border:1px solid var(--line);background:var(--card,#fff);font:inherit}
+.barra-mes{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--line);gap:2px}
+.barra-mes i{display:block;height:100%}
+.barra-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:13px;color:var(--muted)}
+.barra-leg span{display:inline-flex;align-items:center;gap:6px}.barra-leg i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.barra-leg b{color:var(--ink,#17151F)}
+.passos{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.passo{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);border-left:4px solid var(--c)}
+.passo-n{font-size:22px;font-weight:700;min-width:28px;text-align:center;color:var(--c)}
+.passo-t{flex:1;display:flex;flex-direction:column;font-size:14px}.passo-t span{color:var(--muted);font-size:12.5px}
+.grupo-peca{border-left:4px solid var(--c);padding-top:10px;padding-bottom:10px}
+.grupo-peca summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;font-size:15px}
+.grupo-peca summary::-webkit-details-marker{display:none}
+.grupo-peca .cont{background:var(--line);border-radius:999px;padding:1px 9px;font-size:12.5px}
+.grupo-peca .ponto{width:10px;height:10px;border-radius:50%}
+.peca-l{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line)}
+.peca-l:first-of-type{margin-top:8px}
+.peca-i{flex:1;min-width:0}.peca-i .t{font-weight:500}.peca-i .a{color:var(--muted);font-size:12.5px;margin-top:2px}
+.btn-ghost{border:0;background:none;color:var(--muted);width:34px;height:34px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.btn-ghost:hover{background:var(--line);color:var(--bad)}
+@media (max-width:700px){.peca-l{flex-wrap:wrap}.peca-l .btn{flex:1}}
